@@ -29,10 +29,16 @@ import { InputChatActions } from '@/features/chat/components/InputChatAction';
 import { InputChatBanner } from '@/features/chat/components/InputChatBanner';
 import { ProjectWelcomeMessage } from '@/features/chat/components/ProjectWelcomeMessage';
 import { SuggestionCarousel } from '@/features/chat/components/SuggestionCarousel';
+import { VoicePromptBar } from '@/features/chat/components/VoicePromptBar';
+import { VoicePromptButton } from '@/features/chat/components/VoicePromptButton';
 import { WelcomeMessage } from '@/features/chat/components/WelcomeMessage';
 import { useFileDragDrop } from '@/features/chat/hooks/useFileDragDrop';
 import { useFileUrls } from '@/features/chat/hooks/useFileUrls';
 import { useIsWebSearchAvailable } from '@/features/chat/hooks/useIsWebSearchAvailable';
+import {
+  VoicePromptError,
+  useVoicePrompt,
+} from '@/features/chat/hooks/useVoicePrompt';
 import { useResponsiveStore } from '@/stores';
 
 import FilesIcon from '../assets/files.svg?react';
@@ -54,6 +60,7 @@ interface InputChatProps {
   isNewChat: boolean;
   input: string | null;
   handleInputChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
+  setInput: React.Dispatch<React.SetStateAction<string>>;
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
   status: string | null;
   files: FileList | null;
@@ -76,6 +83,7 @@ interface InputChatProps {
   isRetryingIndexing?: boolean;
   errorType?: ChatErrorType;
   cooldownUntil?: number | null;
+  conversationId?: string;
 }
 
 const STYLES = {
@@ -152,11 +160,19 @@ const SCROLL_DOWN_WRAPPER_CSS = `
   margin: auto;
   max-width: var(--chat-content-max-width, 750px);
 `;
+
+const DEFAULT_VOICE_PROMPT_MAX_DURATION = 300;
+
+// The Transcript goes after whatever the user already typed, never over it.
+const appendTranscript = (current: string, transcript: string) =>
+  current.trim() ? `${current.trimEnd()} ${transcript}` : transcript;
+
 const InputChatComponent = ({
   messagesLength,
   isNewChat,
   input,
   handleInputChange,
+  setInput,
   handleSubmit,
   status,
   files,
@@ -178,6 +194,7 @@ const InputChatComponent = ({
   isRetryingIndexing = false,
   errorType,
   cooldownUntil = null,
+  conversationId,
 }: InputChatProps) => {
   const { t } = useTranslation();
   const { showToast } = useToast();
@@ -335,6 +352,65 @@ const InputChatComponent = ({
   // A message too long to send is the user's to shorten: the input stays open.
   const isInputBlockingError =
     !!errorType && errorType !== 'generic' && errorType !== 'request_too_large';
+
+  // The instance needs a speech model, and the flag picks who may dictate.
+  const voicePromptFlagEnabled = useFeatureEnabled('voice-prompt');
+  const voicePromptEnabled =
+    Boolean(conf?.voice_prompt_enabled) && voicePromptFlagEnabled;
+  const voicePromptMaxDuration =
+    conf?.voice_prompt_max_duration ?? DEFAULT_VOICE_PROMPT_MAX_DURATION;
+
+  const handleTranscript = useCallback(
+    (transcript: string) => {
+      // Functional update: the user may have kept typing while transcribing.
+      setInput((current) => appendTranscript(current, transcript));
+      requestAnimationFrame(() => {
+        const textarea = textareaRef.current;
+        if (!textarea) {
+          return;
+        }
+        textarea.focus();
+        textarea.setSelectionRange(
+          textarea.value.length,
+          textarea.value.length,
+        );
+      });
+    },
+    [setInput],
+  );
+
+  const handleVoicePromptError = useCallback(
+    (error: VoicePromptError) => {
+      const messages: Record<VoicePromptError, string> = {
+        permission: t('Microphone access is needed to dictate your message.'),
+        microphone: t(
+          'Your microphone could not be used. Check that it is connected and not used by another application.',
+        ),
+        empty: t('No speech was recognized in your recording.'),
+        'too-large': t('Your recording is too large to be transcribed.'),
+        throttled: t(
+          'You have dictated too many messages. Please try again later.',
+        ),
+        failed: t(
+          'Your recording could not be transcribed. Please try again or type your message.',
+        ),
+      };
+      showToast('error', messages[error]);
+    },
+    [showToast, t],
+  );
+
+  const voicePrompt = useVoicePrompt({
+    maxDurationSeconds: voicePromptMaxDuration,
+    onTranscript: handleTranscript,
+    onError: handleVoicePromptError,
+  });
+  // Chat stays mounted from one conversation to the next: a dictation must not
+  // follow the user into another conversation.
+  useEffect(() => voicePrompt.cancel, [conversationId, voicePrompt.cancel]);
+  // Sending mid-dictation would lose the Transcript on its way.
+  const isVoicePromptBusy = voicePrompt.state !== 'idle';
+
   // During a cooldown the textarea stays enabled so the user can still draft a
   // message; only sending is blocked (see handleTextareaKeyDown + the send
   // button below). Indexing no longer blocks sending: the banner warns that
@@ -381,10 +457,11 @@ const InputChatComponent = ({
         if (isInputDisabled) return;
         if (status === 'streaming' || status === 'submitted') return;
         if (cooldownRemaining > 0) return;
+        if (isVoicePromptBusy) return;
         e.currentTarget.form?.requestSubmit?.();
       }
     },
-    [isInputDisabled, status, cooldownRemaining],
+    [isInputDisabled, status, cooldownRemaining, isVoicePromptBusy],
   );
 
   const handleFormSubmit = useCallback(
@@ -664,9 +741,29 @@ const InputChatComponent = ({
                 selectedModel={selectedModel || null}
                 status={status}
                 inputHasContent={Boolean(input?.trim())}
-                sendDisabled={cooldownRemaining > 0}
+                sendDisabled={cooldownRemaining > 0 || isVoicePromptBusy}
                 canSendAfterError={errorType === 'request_too_large'}
                 onStop={onStop}
+                voicePrompt={
+                  voicePromptEnabled ? (
+                    <VoicePromptButton
+                      disabled={isInputDisabled}
+                      onStart={() => void voicePrompt.start()}
+                    />
+                  ) : undefined
+                }
+                recordingBar={
+                  voicePrompt.state === 'idle' ? undefined : (
+                    <VoicePromptBar
+                      state={voicePrompt.state}
+                      elapsedSeconds={voicePrompt.elapsedSeconds}
+                      maxDurationSeconds={voicePromptMaxDuration}
+                      getVolume={voicePrompt.getVolume}
+                      onConfirm={voicePrompt.stop}
+                      onCancel={voicePrompt.cancel}
+                    />
+                  )
+                }
               />
             </Box>
           </Box>

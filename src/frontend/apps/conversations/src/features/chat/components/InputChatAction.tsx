@@ -4,7 +4,7 @@ import {
   type DropdownMenuItem,
 } from '@gouvfr-lasuite/ui-components';
 import { Globe, Plus, Upload } from '@gouvfr-lasuite/ui-components/icons';
-import { memo, useMemo, useState } from 'react';
+import { type ReactNode, memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import DatagouvIcon from '@/assets/icons/uikit-custom/datagouv.svg?react';
@@ -54,6 +54,10 @@ interface InputChatActionsProps {
   canSendAfterError?: boolean;
   /** Handler for stop button */
   onStop?: () => void;
+  /** Voice prompt control, rendered next to the send button - hidden if undefined */
+  voicePrompt?: ReactNode;
+  /** Voice prompt recording bar - when set, it replaces every action of the row but Stop */
+  recordingBar?: ReactNode;
 }
 
 const STYLES = {
@@ -106,6 +110,8 @@ export const InputChatActions = memo(
     sendDisabled = false,
     canSendAfterError = false,
     onStop,
+    voicePrompt,
+    recordingBar,
   }: InputChatActionsProps) => {
     const { t } = useTranslation();
     const { spacingsTokens } = useCunninghamTheme();
@@ -183,6 +189,25 @@ export const InputChatActions = memo(
       onDatagouvToggle,
       forceDatagouv,
     ]);
+
+    if (recordingBar) {
+      return (
+        <Box
+          $direction="row"
+          $padding={STYLES.actionsGap}
+          $align="center"
+          $css={ACTIONS_OPACITY_CSS}
+        >
+          {recordingBar}
+          {/* A reply may still be streaming: keep the way to stop it. */}
+          {(status === 'submitted' || status === 'streaming') && (
+            <Box $padding={STYLES.horizontalPadding}>
+              <SendButton status={status} onClick={onStop} />
+            </Box>
+          )}
+        </Box>
+      );
+    }
 
     return (
       <Box
@@ -294,6 +319,8 @@ export const InputChatActions = memo(
               />
             </Box>
           )}
+
+          {voicePrompt}
 
           <SendButton
             status={status}
