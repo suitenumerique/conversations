@@ -86,6 +86,7 @@ const defaultProps = {
   isNewChat: true,
   input: '',
   handleInputChange: vi.fn(),
+  setInput: vi.fn(),
   handleSubmit: vi.fn(),
   status: 'ready' as const,
   files: null,

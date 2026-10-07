@@ -1349,6 +1349,7 @@ export const Chat = ({
           isNewChat={isNewChat}
           input={input}
           handleInputChange={handleInputChange}
+          setInput={setInput}
           handleSubmit={handleSubmitWrapper}
           // A turn running without us is a turn in progress as far as the
           // composer is concerned: Stop rather than Send, and no second
@@ -1373,6 +1374,7 @@ export const Chat = ({
           isRetryingIndexing={reindexAttachment.isPending}
           errorType={status === 'error' ? chatErrorType : undefined}
           cooldownUntil={cooldownUntil}
+          conversationId={conversationId}
         />
       </Box>
       <Modal
