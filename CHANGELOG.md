@@ -20,6 +20,7 @@ and this project adheres to
 - ✨(front) add project settings modal with tabs and per-role views
 - ✨(front) share a project with people, with roles and invitations
 - ✨(back) delete project invitations 30 days after they expire
+- ✨(front) let users dictate their prompt
 
 ### Changed
 
