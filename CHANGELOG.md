@@ -17,6 +17,7 @@ and this project adheres to
 - ✨(back) add, change and remove project accesses, leave a project
 - ✨(back) score the expected spans in the RAG eval
 - ✨(back) search users and invite people to a project by email
+- ✨(front) let users dictate their prompt
 
 ### Changed
 
