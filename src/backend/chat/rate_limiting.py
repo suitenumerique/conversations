@@ -287,3 +287,15 @@ class ProjectShareDailyThrottle(AtomicWindowThrottle):
     """Daily ceiling on adding people to projects, per user: each one sends an email."""
 
     scope = "project_share_daily"
+
+
+class VoicePromptHourlyThrottle(AtomicWindowThrottle):
+    """Hourly ceiling on voice prompt transcriptions, per user."""
+
+    scope = "voice_prompt_hourly"
+
+
+class VoicePromptDailyThrottle(AtomicWindowThrottle):
+    """Daily ceiling on voice prompt transcriptions, per user."""
+
+    scope = "voice_prompt_daily"

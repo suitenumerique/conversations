@@ -17,6 +17,7 @@ from chat.views.health import AssistantHealthView, ModelHealthView
 from chat.views.llm_config import LLMConfigurationView
 from chat.views.project_accesses import ChatProjectAccessViewSet, ChatProjectInvitationViewSet
 from chat.views.projects import ChatProjectViewSet
+from chat.views.voice_prompt import VoicePromptTranscriptionView
 
 __all__ = [
     "AssistantHealthView",
@@ -35,4 +36,5 @@ __all__ = [
     "ModelHealthView",
     "ProjectFilter",
     "TitleSearchFilter",
+    "VoicePromptTranscriptionView",
 ]
