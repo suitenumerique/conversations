@@ -289,8 +289,11 @@ class Base(
         (
             ("en-us", "English"),
             ("fr-fr", "Français"),
+            # Operators opt in to additional languages with the LANGUAGES
+            # environment variable, e.g.
+            # "en-us,English;fr-fr,Français;nl-nl,Nederlands"
+            # ("nl-nl", "Nederlands"),
             # ("de-de", "Deutsch"),
-            ("nl-nl", "Nederlands"),
             # ("es-es", "Español"),
         )
     )

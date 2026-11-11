@@ -6,6 +6,7 @@ import { useConfig } from '@/core';
 import { useAuth } from '@/features/auth/hooks';
 
 import { useSynchronizedLanguage } from '../hooks/useSynchronizedLanguage';
+import { getAvailableLanguageLocales } from '../utils/locale';
 
 export type LanguagePickerTriggerColor = 'brand' | 'neutral';
 
@@ -15,7 +16,6 @@ export type LanguagePickerProps = {
   compact?: boolean;
 };
 
-const ENABLED_LANGUAGE_ISO_CODES = new Set(['fr', 'en']);
 const toIsoCode = (locale: string) => locale.split(/[-_]/)[0].toLowerCase();
 const toUiLocale = (locale: string) => {
   const [lang, region] = locale.split(/[-_]/);
@@ -34,24 +34,14 @@ export const LanguagePicker = ({
   const { user } = useAuth();
   const { changeLanguageSynchronized } = useSynchronizedLanguage();
 
-  const availableLanguages = useMemo(() => {
-    const fromConfig = config?.LANGUAGES?.map(([locale]) => locale) ?? [];
-    const source =
-      fromConfig.length > 0
-        ? fromConfig
-        : Object.keys(i18n?.options?.resources || { en: true });
-
-    const filtered = source.filter((locale) => {
-      const isoCode = locale.split(/[-_]/)[0]?.toLowerCase();
-      return ENABLED_LANGUAGE_ISO_CODES.has(isoCode);
-    });
-
-    if (filtered.length > 0) {
-      return filtered;
-    }
-
-    return ['fr-fr', 'en-us'];
-  }, [config?.LANGUAGES, i18n?.options?.resources]);
+  const availableLanguages = useMemo(
+    () =>
+      getAvailableLanguageLocales(
+        config?.LANGUAGES?.map(([locale]) => locale),
+        i18n?.options?.resources,
+      ),
+    [config?.LANGUAGES, i18n?.options?.resources],
+  );
 
   const currentIsoLanguage = useMemo(() => {
     const sourceLanguage =
@@ -105,6 +95,11 @@ export const LanguagePicker = ({
       document.documentElement.lang = toIsoCode(currentLanguage);
     }
   }, [i18n.language, i18n.resolvedLanguage]);
+
+  // Do not render a picker that cannot offer a language the UI can display.
+  if (optionsPicker.length === 0) {
+    return null;
+  }
 
   return (
     <LanguagePickerUi

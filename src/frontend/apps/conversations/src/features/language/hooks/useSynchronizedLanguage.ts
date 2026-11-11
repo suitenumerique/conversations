@@ -4,7 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useUserUpdate } from '@/core/api/useUserUpdate';
 import { useConfig } from '@/core/config/api/useConfig';
 import { User } from '@/features/auth';
-import { getMatchingLocales } from '@/features/language/utils/locale';
+import {
+  convertLocaleToISO639_1,
+  getAvailableLanguageLocales,
+  getMatchingLocales,
+} from '@/features/language/utils/locale';
 
 export const useSynchronizedLanguage = () => {
   const { i18n } = useTranslation();
@@ -13,8 +17,12 @@ export const useSynchronizedLanguage = () => {
   const isSynchronizingLanguage = useRef(false);
 
   const availableFrontendLanguages = useMemo(
-    () => Object.keys(i18n?.options?.resources || { en: '<- fallback' }),
-    [i18n?.options?.resources],
+    () =>
+      getAvailableLanguageLocales(
+        config?.LANGUAGES?.map(([locale]) => locale),
+        i18n?.options?.resources,
+      ).map(convertLocaleToISO639_1),
+    [config?.LANGUAGES, i18n?.options?.resources],
   );
   const availableBackendLanguages = useMemo(
     () => config?.LANGUAGES?.map(([locale]) => locale) || [],
@@ -28,7 +36,11 @@ export const useSynchronizedLanguage = () => {
         [language],
       )[0];
 
-      if (user && user.language !== closestBackendLanguage) {
+      if (
+        user &&
+        closestBackendLanguage &&
+        user.language !== closestBackendLanguage
+      ) {
         await updateUser({ id: user.id, language: closestBackendLanguage });
       }
     },
@@ -42,6 +54,7 @@ export const useSynchronizedLanguage = () => {
         [language],
       )[0];
       if (
+        closestFrontendLanguage &&
         i18n.isInitialized &&
         i18n.resolvedLanguage !== closestFrontendLanguage
       ) {
