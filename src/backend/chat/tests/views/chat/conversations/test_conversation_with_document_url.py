@@ -589,6 +589,11 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
         ],
     )
     api_client.force_authenticate(user=chat_conversation.owner)
+    ChatConversationAttachmentFactory(  # Must be created by frontend
+        conversation=chat_conversation,
+        uploaded_by=chat_conversation.owner,
+        key=f"{chat_conversation.pk}/sample.pdf",
+    )
 
     document_url = f"/media-key/{chat_conversation.pk}/sample.pdf"
 
@@ -606,7 +611,9 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
 
     async def agent_model(messages: list[ModelMessage], _info: AgentInfo):
         presigned_url = messages[0].parts[0].content[1].url
-        assert presigned_url.startswith("http://localhost:9000/conversations-media-storage/")
+        assert presigned_url.startswith(
+            f"http://localhost:9000/conversations-media-storage/{chat_conversation.pk}/sample.pdf?"
+        )
         assert presigned_url.find("X-Amz-Signature=") != -1
         assert presigned_url.find("X-Amz-Date=") != -1
         assert presigned_url.find("X-Amz-Expires=") != -1
@@ -890,7 +897,7 @@ def test_post_conversation_with_local_not_pdf_document_url(
     chat_conversation = ChatConversationFactory(owner__language="en-us", collection_id="123")
     api_client.force_authenticate(user=chat_conversation.owner)
 
-    file_path = f"{chat_conversation.pk}/sample.pdf"
+    file_path = f"{chat_conversation.pk}/{file_name}"
     ChatConversationAttachmentFactory(  # Must be created by frontend
         conversation=chat_conversation,
         uploaded_by=chat_conversation.owner,

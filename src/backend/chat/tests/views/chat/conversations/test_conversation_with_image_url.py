@@ -3,6 +3,8 @@
 import uuid
 from unittest.mock import ANY
 
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.utils import formats, timezone
 
 import pytest
@@ -19,13 +21,15 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from rest_framework import status
 
+from core.file_upload.enums import FileToLLMMode
+
 from chat.agents.conversation import PREVENT_URL_HALLUCINATION_INSTRUCTION
 from chat.ai_sdk_types import (
     FileUIPart,
     TextUIPart,
     UIMessage,
 )
-from chat.factories import ChatConversationFactory
+from chat.factories import ChatConversationAttachmentFactory, ChatConversationFactory
 from chat.tests.utils import replace_uuids_with_placeholder
 from chat.tools.descriptions import (
     CALCULATE_SYSTEM_PROMPT,
@@ -67,6 +71,11 @@ def test_post_conversation_with_local_image_url(
     """
     chat_conversation = ChatConversationFactory(owner__language="en-us")
     api_client.force_authenticate(user=chat_conversation.owner)
+    ChatConversationAttachmentFactory(  # Must be created by frontend
+        conversation=chat_conversation,
+        uploaded_by=chat_conversation.owner,
+        key=f"{chat_conversation.pk}/sample.png",
+    )
 
     image_url = f"/media-key/{chat_conversation.pk}/sample.png"
 
@@ -351,6 +360,62 @@ def test_post_conversation_with_local_image_wrong_url(
     # normally raise an error when trying to access the image.
 
 
+def test_post_conversation_never_reads_an_image_of_another_conversation(
+    api_client, mock_ai_agent_service, settings
+):
+    """
+    A URL climbing out of the conversation with `..` never resolves to the other
+    user's file, neither in the new message nor when replayed from the history.
+    """
+    settings.FILE_TO_LLM_MODE = FileToLLMMode.BACKEND_BASE64
+    chat_conversation = ChatConversationFactory()
+    api_client.force_authenticate(user=chat_conversation.owner)
+    victim = ChatConversationAttachmentFactory(file_name="secret.png")
+    default_storage.save(victim.key, ContentFile(b"secret image"))
+
+    traversal_url = f"/media-key/{chat_conversation.pk}/../{victim.key}"
+    turns = [
+        [
+            TextUIPart(text="What is in this image?", type="text"),
+            FileUIPart(
+                type="file", filename="secret.png", mediaType="image/png", url=traversal_url
+            ),
+        ],
+        [TextUIPart(text="Describe it again.", type="text")],
+    ]
+    received_urls = []
+
+    async def agent_model(messages: list[ModelMessage], _info: AgentInfo):
+        received_urls.append(
+            [
+                content.url
+                for message in messages
+                for part in message.parts
+                if isinstance(part, UserPromptPart) and not isinstance(part.content, str)
+                for content in part.content
+                if isinstance(content, ImageUrl)
+            ]
+        )
+        yield "cannot read image."
+
+    try:
+        for index, parts in enumerate(turns, start=1):
+            message = UIMessage(id=str(index), role="user", parts=parts)
+            with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
+                response = api_client.post(
+                    f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
+                    data={"message": message.model_dump(mode="json")},
+                    format="json",
+                )
+                assert response.status_code == status.HTTP_200_OK
+                b"".join(response.streaming_content)  # the turn only runs as it is read
+    finally:
+        default_storage.delete(victim.key)
+
+    # Unresolved both times: a resolved image would be a `data:` URL.
+    assert received_urls == [[traversal_url], [traversal_url]]
+
+
 @freeze_time()
 def test_post_conversation_with_remote_image_url(
     api_client,
@@ -566,6 +631,11 @@ def test_post_conversation_with_local_image_url_in_history(
         ],
     )
     api_client.force_authenticate(user=chat_conversation.owner)
+    ChatConversationAttachmentFactory(  # Must be created by frontend
+        conversation=chat_conversation,
+        uploaded_by=chat_conversation.owner,
+        key=f"{chat_conversation.pk}/sample.png",
+    )
 
     image_url = f"/media-key/{chat_conversation.pk}/sample.png"
 

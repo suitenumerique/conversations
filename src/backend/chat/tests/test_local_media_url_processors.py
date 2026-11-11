@@ -4,6 +4,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 import pytest
+from asgiref.sync import sync_to_async
 from pydantic_ai import (
     DocumentUrl,
     ImageUrl,
@@ -17,10 +18,15 @@ from core.file_upload.enums import FileToLLMMode
 
 from chat.agents.local_media_url_processors import (
     _get_file_url_for_llm,
+    conversation_attachment_keys,
     update_history_local_urls,
     update_local_urls,
 )
-from chat.factories import ChatConversationFactory
+from chat.factories import (
+    ChatConversationAttachmentFactory,
+    ChatConversationFactory,
+    ChatProjectAttachmentFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +45,7 @@ def test_update_local_urls(mock_generate_retrieve_policy):
     ]
     updated_urls = {}
 
-    result = list(update_local_urls(conversation, contents, updated_urls))
+    result = list(update_local_urls({key, f"{conversation.pk}/test.pdf"}, contents, updated_urls))
 
     assert len(result) == 3
     assert result[0].url == f"presigned_url-{key}"
@@ -61,10 +67,9 @@ def test_update_local_urls(mock_generate_retrieve_policy):
 @patch("chat.agents.local_media_url_processors.generate_retrieve_policy")
 def test_update_local_urls_security_check(mock_generate_retrieve_policy):
     """Test that update_local_urls performs a security check."""
-    conversation = ChatConversationFactory()
     contents = [ImageUrl(url="/media-key/other_conversation/test.jpg")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls(set(), contents))
 
     assert len(result) == 1
     assert result[0].url == "/media-key/other_conversation/test.jpg"
@@ -74,9 +79,8 @@ def test_update_local_urls_security_check(mock_generate_retrieve_policy):
 @patch("chat.agents.local_media_url_processors.generate_retrieve_policy")
 def test_update_local_urls_no_media(mock_generate_retrieve_policy):
     """Test that update_local_urls handles no media URLs."""
-    conversation = ChatConversationFactory()
     contents = []
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls(set(), contents))
     assert len(result) == 0
     mock_generate_retrieve_policy.assert_not_called()
 
@@ -96,33 +100,31 @@ def test_update_history_local_urls(mock_update_local_urls):
         ModelResponse(parts=[TextPart(content="I see your images.")]),
     ]
 
-    result = update_history_local_urls(conversation, messages)
+    result = update_history_local_urls({key}, messages)
 
     assert len(result) == 2
-    mock_update_local_urls.assert_called_once_with(conversation, user_prompt_content)
+    mock_update_local_urls.assert_called_once_with({key}, user_prompt_content)
 
 
 def test_update_history_local_urls_no_requests():
     """Test that update_history_local_urls handles no ModelRequest messages."""
-    conversation = ChatConversationFactory()
     messages = [
         ModelRequest(parts=["Hello"]),
         ModelResponse(parts=[TextPart(content="Hi there!")]),
     ]
 
     with patch("chat.agents.local_media_url_processors.update_local_urls") as mock:
-        result = update_history_local_urls(conversation, messages)
+        result = update_history_local_urls(set(), messages)
         assert result == messages
         mock.assert_not_called()
 
 
 def test_update_history_local_urls_no_user_prompt_parts():
     """Test that update_history_local_urls handles no UserPromptPart."""
-    conversation = ChatConversationFactory()
     messages = [ModelRequest(parts=[])]
 
     with patch("chat.agents.local_media_url_processors.update_local_urls") as mock:
-        result = update_history_local_urls(conversation, messages)
+        result = update_history_local_urls(set(), messages)
         assert result == messages
         mock.assert_not_called()
 
@@ -136,7 +138,7 @@ def test_update_local_urls_uses_get_file_url_for_llm(mock_get_file_url):
     key = f"{conversation.pk}/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 1
     assert result[0].url == "mode-aware-url"
@@ -219,7 +221,7 @@ def test_update_local_urls_multiple_images_with_modes(mock_get_file_url):
         DocumentUrl(url=f"/media-key/{key3}"),
     ]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key1, key2, key3}, contents))
 
     assert len(result) == 3
     assert result[0].url == "url1"
@@ -241,7 +243,7 @@ def test_update_local_urls_mixed_external_and_local_urls(mock_get_file_url):
         ImageUrl(url="http://another.com/image.png"),  # External URL - kept as is
     ]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 3
     assert result[0].url == "mode-aware-url"
@@ -267,7 +269,7 @@ def test_update_history_local_urls_with_mode_detection(mock_get_file_url):
 
     with patch("chat.agents.local_media_url_processors.update_local_urls") as mock_update:
         mock_update.return_value = iter([ImageUrl(url="mode-aware-url")])
-        result = update_history_local_urls(conversation, messages)
+        result = update_history_local_urls({key}, messages)
 
         assert len(result) == 2
         mock_update.assert_called_once()
@@ -275,7 +277,6 @@ def test_update_history_local_urls_with_mode_detection(mock_get_file_url):
 
 def test_update_local_urls_preserves_other_url_types():
     """Test that update_local_urls preserves other URL types unchanged."""
-    conversation = ChatConversationFactory()
 
     contents = [
         ImageUrl(url="data:image/png;base64,iVBORw0KG..."),  # Already data URL
@@ -283,7 +284,7 @@ def test_update_local_urls_preserves_other_url_types():
         ImageUrl(url="http://example.com/image.jpg"),  # HTTP
     ]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls(set(), contents))
 
     assert len(result) == 3
     assert result[0].url == "data:image/png;base64,iVBORw0KG..."
@@ -302,7 +303,7 @@ def test_update_local_urls_stores_updated_urls_mapping(mock_get_file_url):
     contents = [ImageUrl(url=old_url)]
     updated_urls = {}
 
-    list(update_local_urls(conversation, contents, updated_urls))
+    list(update_local_urls({key}, contents, updated_urls))
 
     assert "new-mode-aware-url" in updated_urls
     assert updated_urls["new-mode-aware-url"] == old_url
@@ -310,14 +311,13 @@ def test_update_local_urls_stores_updated_urls_mapping(mock_get_file_url):
 
 def test_update_local_urls_security_prevents_other_conversation_access():
     """Test that security check prevents accessing other conversation's files."""
-    conversation = ChatConversationFactory()
     other_conversation_key = "other-uuid/attachments/file.jpg"
 
     # Try to access file from different conversation
     contents = [ImageUrl(url=f"/media-key/{other_conversation_key}")]
 
     with patch("chat.agents.local_media_url_processors._get_file_url_for_llm") as mock_get:
-        result = list(update_local_urls(conversation, contents))
+        result = list(update_local_urls(set(), contents))
 
         # URL should not be processed (security check failed)
         assert result[0].url == f"/media-key/{other_conversation_key}"
@@ -334,7 +334,7 @@ def test_get_file_url_is_called_with_correct_arguments(mock_get_file_url):
     key = f"{conversation.pk}/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{key}")]
 
-    list(update_local_urls(conversation, contents))
+    list(update_local_urls({key}, contents))
 
     # Verify the function was called with the S3 key (without /media-key/ prefix)
     mock_get_file_url.assert_called_once()
@@ -355,7 +355,7 @@ def test_update_local_urls_with_presigned_url_mode(mock_policy, settings):
     key = f"{conversation.pk}/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 1
     assert result[0].url == "https://s3.example.com/presigned-url"
@@ -372,7 +372,7 @@ def test_update_local_urls_with_backend_temporary_url_mode(mock_temp_url, settin
     key = f"{conversation.pk}/test.pdf"
     contents = [DocumentUrl(url=f"/media-key/{key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 1
     assert result[0].url == "/api/v1.0/file-stream/temp-token-123/"
@@ -392,7 +392,7 @@ def test_update_local_urls_with_backend_base64_mode(mock_storage, settings):
     key = f"{conversation.pk}/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 1
     # Should be a data URL
@@ -413,7 +413,7 @@ def test_update_local_urls_backend_base64_fallback_on_error(mock_storage, mock_p
     key = f"{conversation.pk}/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 1
     # Should fall back to presigned URL
@@ -442,7 +442,7 @@ def test_update_local_urls_multiple_files_presigned_mode(mock_policy, settings):
         DocumentUrl(url=f"/media-key/{key3}"),
     ]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key1, key2, key3}, contents))
 
     assert len(result) == 3
     assert result[0].url == "https://s3.example.com/image1-presigned"
@@ -472,7 +472,7 @@ def test_update_local_urls_multiple_files_temporary_url_mode(mock_temp_url, sett
         DocumentUrl(url=f"/media-key/{key3}"),
     ]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key1, key2, key3}, contents))
 
     assert len(result) == 3
     assert result[0].url == "/api/v1.0/file-stream/token1/"
@@ -494,7 +494,7 @@ def test_update_local_urls_presigned_mode_preserves_mapping(mock_policy, setting
     contents = [ImageUrl(url=original_url)]
     updated_urls = {}
 
-    list(update_local_urls(conversation, contents, updated_urls))
+    list(update_local_urls({key}, contents, updated_urls))
 
     assert presigned_url in updated_urls
     assert updated_urls[presigned_url] == original_url
@@ -513,7 +513,7 @@ def test_update_local_urls_temporary_url_mode_preserves_mapping(mock_temp_url, s
     contents = [DocumentUrl(url=original_url)]
     updated_urls = {}
 
-    list(update_local_urls(conversation, contents, updated_urls))
+    list(update_local_urls({key}, contents, updated_urls))
 
     assert temp_url in updated_urls
     assert updated_urls[temp_url] == original_url
@@ -534,7 +534,7 @@ def test_update_local_urls_base64_mode_preserves_mapping(mock_storage, settings)
     contents = [ImageUrl(url=original_url)]
     updated_urls = {}
 
-    result = list(update_local_urls(conversation, contents, updated_urls))
+    result = list(update_local_urls({key}, contents, updated_urls))
 
     # Verify mapping was stored
     assert len(updated_urls) == 1
@@ -548,11 +548,10 @@ def test_update_local_urls_base64_mode_preserves_mapping(mock_storage, settings)
 def test_update_local_urls_presigned_mode_security_check(mock_policy, settings):
     """Test that PRESIGNED_URL mode respects security checks."""
     settings.FILE_TO_LLM_MODE = FileToLLMMode.PRESIGNED_URL
-    conversation = ChatConversationFactory()
     other_key = "other-conversation-id/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{other_key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls(set(), contents))
 
     # URL should remain unchanged
     assert result[0].url == f"/media-key/{other_key}"
@@ -564,11 +563,10 @@ def test_update_local_urls_presigned_mode_security_check(mock_policy, settings):
 def test_update_local_urls_temporary_mode_security_check(mock_temp_url, settings):
     """Test that BACKEND_TEMPORARY_URL mode respects security checks."""
     settings.FILE_TO_LLM_MODE = FileToLLMMode.BACKEND_TEMPORARY_URL
-    conversation = ChatConversationFactory()
     other_key = "other-conversation-id/test.pdf"
     contents = [DocumentUrl(url=f"/media-key/{other_key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls(set(), contents))
 
     # URL should remain unchanged
     assert result[0].url == f"/media-key/{other_key}"
@@ -580,11 +578,10 @@ def test_update_local_urls_temporary_mode_security_check(mock_temp_url, settings
 def test_update_local_urls_base64_mode_security_check(mock_storage, settings):
     """Test that BACKEND_BASE64 mode respects security checks."""
     settings.FILE_TO_LLM_MODE = FileToLLMMode.BACKEND_BASE64
-    conversation = ChatConversationFactory()
     other_key = "other-conversation-id/test.jpg"
     contents = [ImageUrl(url=f"/media-key/{other_key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls(set(), contents))
 
     # URL should remain unchanged
     assert result[0].url == f"/media-key/{other_key}"
@@ -618,7 +615,7 @@ def test_update_local_urls_all_modes_with_external_urls(
 
     contents = [ImageUrl(url=f"/media-key/{key}")] + [ImageUrl(url=url) for url in external_urls]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 4
     assert result[0].url == "processed-url"
@@ -647,7 +644,7 @@ def test_update_local_urls_base64_mode_with_different_file_types(mock_storage, s
         key = f"{conversation.pk}/{filename}"
         contents = [ImageUrl(url=f"/media-key/{key}")]
 
-        result = list(update_local_urls(conversation, contents))
+        result = list(update_local_urls({key}, contents))
 
         assert len(result) == 1
         # Should be a data URL
@@ -666,8 +663,70 @@ def test_update_local_urls_presigned_mode_with_special_characters_in_key(mock_po
     key = f"{conversation.pk}/attachments/file (1).pdf"
     contents = [DocumentUrl(url=f"/media-key/{key}")]
 
-    result = list(update_local_urls(conversation, contents))
+    result = list(update_local_urls({key}, contents))
 
     assert len(result) == 1
     assert result[0].url == "https://s3.example.com/presigned"
     mock_policy.assert_called_once_with(key)
+
+
+@pytest.mark.parametrize(
+    "file_to_llm_mode",
+    [
+        FileToLLMMode.PRESIGNED_URL,
+        FileToLLMMode.BACKEND_TEMPORARY_URL,
+        FileToLLMMode.BACKEND_BASE64,
+    ],
+)
+@patch("chat.agents.local_media_url_processors._get_file_url_for_llm")
+def test_update_local_urls_rejects_dot_segment_key_into_another_conversation(
+    mock_get_file_url, file_to_llm_mode, settings
+):
+    """A key that starts with this conversation's id but climbs out with `..` is ignored.
+
+    Storage normalizes `..` when it opens the object, so a prefix check alone would
+    send another user's file to the model.
+    """
+    settings.FILE_TO_LLM_MODE = file_to_llm_mode
+    own = ChatConversationAttachmentFactory(file_name="mine.png")
+    victim = ChatConversationAttachmentFactory(file_name="secret.png")
+    traversal_url = f"/media-key/{own.conversation.pk}/../{victim.key}"
+    contents = [ImageUrl(url=traversal_url)]
+
+    result = list(update_local_urls({own.key}, contents))
+
+    assert result[0].url == traversal_url
+    mock_get_file_url.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_conversation_attachment_keys_lists_only_this_conversation():
+    """The allowed keys are this conversation's attachment rows, nothing else."""
+    own = await sync_to_async(ChatConversationAttachmentFactory)()
+    await sync_to_async(ChatConversationAttachmentFactory)()
+    await sync_to_async(ChatProjectAttachmentFactory)()
+
+    assert await conversation_attachment_keys(own.conversation) == {own.key}
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_conversation_attachment_keys_leaves_out_keys_outside_the_conversation():
+    """A row whose key leads out of the conversation's folder is not trusted.
+
+    Older releases could record a key sent by the client, `..` included.
+    """
+    own = await sync_to_async(ChatConversationAttachmentFactory)()
+    victim = await sync_to_async(ChatConversationAttachmentFactory)()
+    for key in (
+        f"{own.conversation.pk}/../{victim.key}",
+        # Storage turns the backslash into a slash after resolving `..`, then resolves again.
+        f"{own.conversation.pk}/..\\{victim.key}",
+        victim.key,
+    ):
+        await sync_to_async(ChatConversationAttachmentFactory)(
+            conversation=own.conversation, key=key
+        )
+
+    assert await conversation_attachment_keys(own.conversation) == {own.key}

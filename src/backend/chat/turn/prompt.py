@@ -23,6 +23,7 @@ from chat import models
 from chat.agents.conversation import ConversationAgent
 from chat.agents.local_media_url_processors import (
     build_project_image_urls,
+    conversation_attachment_keys,
     project_has_image_attachments,
     update_history_local_urls,
     update_local_urls,
@@ -95,7 +96,8 @@ async def prepare_turn_inputs(
     5. Pre-signs URLs for input images
     6. Checks if conversation already has documents in the vector store
     """
-    history = _load_history(conversation, agent)
+    attachment_keys = await conversation_attachment_keys(conversation)
+    history = _load_history(conversation, agent, attachment_keys)
 
     user_prompt, input_images, input_documents = split_prompt(user_message)
     # Spreadsheets skip RAG parsing: the tabular tools read the originals.
@@ -156,7 +158,7 @@ async def prepare_turn_inputs(
     if input_images:
         # presign URLs for local images
         input_images = update_local_urls(
-            conversation, input_images, updated_url=image_actions.rewrite
+            attachment_keys, input_images, updated_url=image_actions.rewrite
         )
 
     # Pin every project image to the prompt so vision-capable models see them
@@ -189,12 +191,12 @@ async def prepare_turn_inputs(
 
 
 def _load_history(
-    conversation: models.ChatConversation, agent: ConversationAgent
+    conversation: models.ChatConversation, agent: ConversationAgent, attachment_keys: set[str]
 ) -> list[ModelMessage]:
     """The conversation's history, local image URLs presigned, thinking parts
     stripped when the model does not support thinking."""
     history = ModelMessagesTypeAdapter.validate_python(conversation.pydantic_messages)
-    history = update_history_local_urls(conversation, history)  # presign URLs for local images
+    history = update_history_local_urls(attachment_keys, history)  # presign URLs for local images
 
     model = agent.model
     if isinstance(model, Model):

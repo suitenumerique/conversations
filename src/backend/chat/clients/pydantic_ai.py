@@ -88,7 +88,6 @@ from typing import AsyncGenerator, List, Optional
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils.module_loading import import_string
 from django.utils.translation import gettext_lazy as _
@@ -128,6 +127,7 @@ from chat.agents.history_processors import (
     safe_clean_tool_history,
     should_generate_conversation_summary,
 )
+from chat.agents.local_media_url_processors import conversation_attachment_keys
 from chat.ai_sdk_types import (
     SourceUrlUIPart,
     UIMessage,
@@ -997,23 +997,6 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
         return False
 
-    async def _fetch_document_data(
-        self, document: "BinaryContent | DocumentUrl"
-    ) -> tuple[str | None, bytes]:
-        """Return (storage_key, raw_bytes). key is None for BinaryContent inlines."""
-        if isinstance(document, DocumentUrl):
-            if not document.url.startswith(DOCUMENT_URL_PREFIX):
-                raise ValueError("External document URL are not accepted yet.")
-            key = document.url[len(DOCUMENT_URL_PREFIX) :]
-
-            def _read():
-                """Read the document's raw bytes from object storage."""
-                with default_storage.open(key, "rb") as file:
-                    return file.read()
-
-            return key, await asyncio.to_thread(_read)
-        return None, document.data
-
     async def _parse_input_documents(self, documents: List[BinaryContent | DocumentUrl]):
         """
         Parse and store input documents in the conversation's document store.
@@ -1029,7 +1012,8 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                files (PDF → MD) as an attachment row
 
         Security: Documents are validated to ensure their URLs match the pattern
-         `/media-key/{conversation_pk}/...` to prevent cross-conversation access.
+         `/media-key/{key}` where `key` is exactly the key of an attachment row
+         of this conversation, to prevent cross-conversation access.
 
         The parse + store runs in the `index_conversation_document_task`
         Celery task rather than in-process, so the heavy, hostile-input-exposed
@@ -1055,8 +1039,12 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             if isinstance(document, DocumentUrl)
         ):
             raise ValueError("External document URL are not accepted yet.")
+        # Match the exact key of an attachment row, not a prefix: storage
+        # normalizes `..` when it opens a key, so `{own_pk}/../{other_pk}/...`
+        # would pass a prefix check and index another user's file.
+        attachment_keys = await conversation_attachment_keys(self.conversation)
         if any(
-            not document.url.startswith(f"{DOCUMENT_URL_PREFIX}{self.conversation.pk}/")
+            document.url[len(DOCUMENT_URL_PREFIX) :] not in attachment_keys
             for document in documents
             if isinstance(document, DocumentUrl)
         ):
@@ -1081,7 +1069,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                 raise ValueError("Inline document content is not supported for parsing.")
 
             # Extract the storage key; the guard above already asserted every
-            # DocumentUrl belongs to this conversation.
+            # DocumentUrl is an attachment key of this conversation.
             key = document.url[len(DOCUMENT_URL_PREFIX) :]
 
             # Offload parse + RAG store to a Celery worker so the heavy,

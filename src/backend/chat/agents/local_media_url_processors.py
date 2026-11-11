@@ -8,6 +8,7 @@ storing the messages in the database.
 
 import base64
 import mimetypes
+import posixpath
 import secrets
 from typing import Dict, Iterable, List
 
@@ -104,8 +105,30 @@ def _get_file_url_for_llm(key: str, mode: str | None = None) -> str:
     return generate_retrieve_policy(key)
 
 
+async def conversation_attachment_keys(conversation: ChatConversation) -> set[str]:
+    """Return the storage keys of every attachment row recorded on the conversation.
+
+    A client-supplied `/media-key/` URL is only trusted when its key is one of
+    these. Rows are created by the backend (uploads, Markdown companions, Docs
+    snapshots) with a key it generated under the conversation's own folder.
+
+    Older releases recorded Markdown companions under the key sent by the client,
+    so a row may hold a key that climbs out of that folder with `..`: such keys
+    are left out. So are keys with a backslash, which storage turns into a slash
+    when it opens them (`{own_pk}/..\\{other_pk}/...`).
+    """
+    folder = f"{conversation.pk}/"
+    return {
+        key
+        async for key in ChatConversationAttachment.objects.filter(
+            conversation=conversation, key__startswith=folder
+        ).values_list("key", flat=True)
+        if "\\" not in key and posixpath.normpath(key) == key
+    }
+
+
 def update_local_urls(
-    conversation: ChatConversation,
+    attachment_keys: set[str],
     contents: Iterable[ImageUrl | DocumentUrl],
     updated_url: Dict[str, str] | None = None,
 ) -> Iterable[ImageUrl | DocumentUrl]:
@@ -116,7 +139,8 @@ def update_local_urls(
     ⚠️Be careful, `media_contents` are replaced in place.
 
     Args:
-        conversation (ChatConversation): The chat conversation object.
+        attachment_keys (set[str]): Storage keys of the conversation's attachments
+            (see `conversation_attachment_keys`); only these keys are resolved.
         contents (Iterable[ImageUrl | DocumentUrl]): Iterable of UserContent objects.
         updated_url (Dict[str, str], optional): Dictionary to store
             mapping of original URLs to updated URLs.
@@ -144,7 +168,10 @@ def update_local_urls(
 
             # Security check: ensure the image belongs to the conversation, if yes,
             # the user had access to the endpoint, so they have access to the image.
-            if not key.startswith(f"{conversation.pk}/"):
+            # Match the exact key of an attachment row, not a prefix: storage
+            # normalizes `..` when it opens a key, so `{own_pk}/../{other_pk}/...`
+            # would pass a prefix check and reach another user's file.
+            if key not in attachment_keys:
                 # The LLM will throw an error when trying to access the image,
                 # this is not perfect, but this should never happen in practice,
                 # except if the user tampers with the conversation.
@@ -158,7 +185,7 @@ def update_local_urls(
 
 
 def update_history_local_urls(
-    conversation: ChatConversation, messages: list[ModelMessage]
+    attachment_keys: set[str], messages: list[ModelMessage]
 ) -> list[ModelMessage]:
     """
     Replace local image/documents URLs in the message list to use appropriate S3 URLs.
@@ -170,6 +197,7 @@ def update_history_local_urls(
     in the database with local URLs).
 
     Args:
+        attachment_keys (set[str]): Storage keys of the conversation's attachments.
         messages (list[ModelMessage]): List of ModelMessage objects.
     Returns:
         list[ModelMessage]: Updated list of ModelMessage objects with appropriate S3 URLs.
@@ -182,7 +210,7 @@ def update_history_local_urls(
         user_parts = (part for part in message.parts if isinstance(part, UserPromptPart))
 
         for part in user_parts:
-            update_local_urls(conversation, part.content)
+            update_local_urls(attachment_keys, part.content)
 
     return messages
 

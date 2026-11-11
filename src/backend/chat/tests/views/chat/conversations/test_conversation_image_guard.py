@@ -23,6 +23,7 @@ from rest_framework import status
 from chat.ai_sdk_types import FileUIPart, TextUIPart, UIMessage
 from chat.clients.exceptions import StreamCancelException
 from chat.factories import (
+    ChatConversationAttachmentFactory,
     ChatConversationFactory,
     ChatProjectAttachmentFactory,
     ChatProjectFactory,
@@ -410,6 +411,9 @@ def test_image_capable_model_has_no_unreadable_instruction(
     chat_conversation = ChatConversationFactory(owner__language="en-us", model_hrid="default-model")
     api_client.force_login(chat_conversation.owner)
 
+    ChatConversationAttachmentFactory(
+        conversation=chat_conversation, key=f"{chat_conversation.pk}/sample.png"
+    )
     image_url = f"/media-key/{chat_conversation.pk}/sample.png"
     message = _image_message(
         "What is in this image?",
@@ -423,7 +427,9 @@ def test_image_capable_model_has_no_unreadable_instruction(
         api_client, mock_ai_agent_service, chat_conversation, message, _capturing_model(captured)
     )
 
-    assert captured["current_image_urls"]  # the image still reaches the model
+    # The image still reaches the model, under a URL it can fetch.
+    assert len(captured["current_image_urls"]) == 1
+    assert "X-Amz-Signature=" in captured["current_image_urls"][0]
     assert UNREADABLE_MARKER not in captured["instructions"]
 
 
@@ -451,6 +457,9 @@ def test_switch_text_only_to_vision_reads_in_message_image(
     chat_conversation = ChatConversationFactory(owner__language="en-us", model_hrid="default-model")
     api_client.force_login(chat_conversation.owner)
 
+    ChatConversationAttachmentFactory(
+        conversation=chat_conversation, key=f"{chat_conversation.pk}/sample.png"
+    )
     image_url = f"/media-key/{chat_conversation.pk}/sample.png"
     turn1 = _image_message(
         "What is in this image?",
@@ -474,8 +483,9 @@ def test_switch_text_only_to_vision_reads_in_message_image(
         api_client, mock_ai_agent_service, chat_conversation, turn2, _capturing_model(captured)
     )
 
-    # The history image now reaches the vision model...
-    assert captured["image_urls"]
+    # The history image now reaches the vision model, under a URL it can fetch...
+    assert len(captured["image_urls"]) == 1
+    assert "X-Amz-Signature=" in captured["image_urls"][0]
 
     # ...and the current (vision) turn carries no unreadable-images instruction,
     # even though the persisted text-only turn stored one.

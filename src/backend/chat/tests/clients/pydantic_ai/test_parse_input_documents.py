@@ -14,7 +14,7 @@ from pydantic_ai.messages import DocumentUrl
 from chat import models
 from chat.clients.pydantic_ai import DOCUMENT_URL_PREFIX, AIAgentService
 from chat.enums import CollectionIndexState
-from chat.factories import ChatConversationFactory
+from chat.factories import ChatConversationAttachmentFactory, ChatConversationFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -66,6 +66,9 @@ async def test_index_state_set_to_indexed_when_rag_document_id_returned():
     service = AIAgentService(conversation, user=conversation.owner)
 
     url = f"{DOCUMENT_URL_PREFIX}{conversation.pk}/attachments/file.txt"
+    await sync_to_async(ChatConversationAttachmentFactory)(
+        conversation=conversation, key=f"{conversation.pk}/attachments/file.txt"
+    )
     document = DocumentUrl(url=url, media_type="text/plain")
     with (
         patch("chat.clients.pydantic_ai.document_store_backend", _mock_backend_class()),
@@ -90,6 +93,9 @@ async def test_index_state_not_saved_when_rag_document_id_is_none():
     service = AIAgentService(conversation, user=conversation.owner)
 
     url = f"{DOCUMENT_URL_PREFIX}{conversation.pk}/attachments/file.txt"
+    await sync_to_async(ChatConversationAttachmentFactory)(
+        conversation=conversation, key=f"{conversation.pk}/attachments/file.txt"
+    )
     document = DocumentUrl(url=url, media_type="text/plain")
     with (
         patch("chat.clients.pydantic_ai.document_store_backend", _mock_backend_class()),
@@ -115,6 +121,9 @@ async def test_result_is_forgotten_when_parse_task_fails():
     service = AIAgentService(conversation, user=conversation.owner)
 
     url = f"{DOCUMENT_URL_PREFIX}{conversation.pk}/attachments/file.txt"
+    await sync_to_async(ChatConversationAttachmentFactory)(
+        conversation=conversation, key=f"{conversation.pk}/attachments/file.txt"
+    )
     document = DocumentUrl(url=url, media_type="text/plain")
     task = _mock_failing_parse_task(RuntimeError("parse exploded"))
     with (
@@ -138,6 +147,9 @@ async def test_task_is_revoked_when_result_wait_times_out():
     service = AIAgentService(conversation, user=conversation.owner)
 
     url = f"{DOCUMENT_URL_PREFIX}{conversation.pk}/attachments/file.txt"
+    await sync_to_async(ChatConversationAttachmentFactory)(
+        conversation=conversation, key=f"{conversation.pk}/attachments/file.txt"
+    )
     document = DocumentUrl(url=url, media_type="text/plain")
     task = _mock_failing_parse_task(CeleryTimeoutError("result wait timed out"))
     with (
@@ -160,6 +172,7 @@ async def test_a_non_text_document_gets_a_companion_row_for_the_task_written_key
     conversation = await sync_to_async(ChatConversationFactory)(collection_id="col-1")
     service = AIAgentService(conversation, user=conversation.owner)
     key = f"{conversation.pk}/attachments/deck.pptx"
+    await sync_to_async(ChatConversationAttachmentFactory)(conversation=conversation, key=key)
     await sync_to_async(default_storage.save)(key, ContentFile(b"original pptx bytes"))
 
     document = DocumentUrl(
@@ -178,3 +191,50 @@ async def test_a_non_text_document_gets_a_companion_row_for_the_task_written_key
     companion = await models.ChatConversationAttachment.objects.aget(conversion_from=key)
     assert companion.key == f"{key}.md"
     assert await sync_to_async(lambda: default_storage.open(key).read())() == b"original pptx bytes"
+
+
+@pytest.mark.asyncio
+async def test_a_dot_segment_key_into_another_conversation_is_rejected():
+    """A key that starts with this conversation's id but climbs out with `..` is refused.
+
+    Storage normalizes `..` when it opens the object, so a prefix check alone would
+    hand another user's file to the parse task.
+    """
+    conversation = await sync_to_async(ChatConversationFactory)(collection_id="col-1")
+    victim = await sync_to_async(ChatConversationAttachmentFactory)(file_name="secret.txt")
+    service = AIAgentService(conversation, user=conversation.owner)
+
+    document = DocumentUrl(
+        url=f"{DOCUMENT_URL_PREFIX}{conversation.pk}/../{victim.key}",
+        media_type="text/plain",
+    )
+    task = _mock_parse_task("doc-42")
+    with (
+        patch("chat.clients.pydantic_ai.document_store_backend", _mock_backend_class()),
+        patch("chat.clients.pydantic_ai.index_conversation_document_task", task),
+        pytest.raises(ValueError, match="does not belong to the conversation"),
+    ):
+        await service._parse_input_documents([document])
+
+    task.delay.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_key_without_an_attachment_row_on_the_conversation_is_rejected():
+    """Only keys the conversation recorded as attachments can be parsed."""
+    conversation = await sync_to_async(ChatConversationFactory)(collection_id="col-1")
+    service = AIAgentService(conversation, user=conversation.owner)
+
+    document = DocumentUrl(
+        url=f"{DOCUMENT_URL_PREFIX}{conversation.pk}/attachments/never-uploaded.txt",
+        media_type="text/plain",
+    )
+    task = _mock_parse_task("doc-42")
+    with (
+        patch("chat.clients.pydantic_ai.document_store_backend", _mock_backend_class()),
+        patch("chat.clients.pydantic_ai.index_conversation_document_task", task),
+        pytest.raises(ValueError, match="does not belong to the conversation"),
+    ):
+        await service._parse_input_documents([document])
+
+    task.delay.assert_not_called()
