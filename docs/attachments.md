@@ -308,11 +308,11 @@ The `deindex_inactive_collections` management command identifies conversations t
 
 ### Transparent re-indexing on resume
 
-When a user sends a message to a conversation whose `index_state` is `DEINDEXED` or `ERROR` but which has `READY` text attachments, the backend automatically rebuilds the collection before running the agent. This is handled by `reindex_conversation` in `chat/clients/conversation_reindexer.py`.
+When a user sends a message to a conversation whose `index_state` is `DEINDEXED` or `ERROR` but which has `READY` text attachments, the backend automatically rebuilds the collection before running the agent. The chat turn (`reindex_conversation` in `chat/clients/conversation_reindexer.py`) claims the row and picks the attachments; the rebuild runs in `reindex_conversation_task` on a Celery worker (`chat/agent_rag/conversation_reindexing.py`), and the turn waits on its result. Because the rebuild runs on a worker, it completes even if the user closes the tab.
 
 #### `reindex_conversation` — behaviour summary
 
-An async generator that brings a conversation's RAG collection up to date before the agent runs. It emits a `conversation_resume`
+An async generator that brings a conversation's RAG collection up to date before the agent runs, by way of `reindex_conversation_task`. It emits a `conversation_resume`
 tool-call/result pair so the UI can show progress.
 
 **Claim (concurrency guard)**
@@ -320,9 +320,14 @@ tool-call/result pair so the UI can show progress.
 Before doing any work it atomically sets `index_state = INDEXING` on the row, but only if the conversation is in a claimable state:
 
 - `DEINDEXED` or `ERROR` → always claimable
-- `INDEXING` with `updated_at` older than `REINDEX_CLAIM_TIMEOUT_SECONDS` → stale lock, also claimable
+- `INDEXING` with `updated_at` older than `REINDEX_CLAIM_TTL_SECONDS` (`REINDEX_TASK_TIME_LIMIT + 60`, 600 s) → the task holding it is dead, also claimable
 
-If the row is not updated (another process holds a fresh claim), the generator returns immediately with **no events**.
+If the row is not updated (another turn holds a fresh claim), the turn ends with a `document_parsing` tool result `kind: "concurrent_reindex"` and an error finish.
+
+Known gaps, both letting two tasks run at once (the task skips attachments already indexed, which limits the overlap to the documents in flight, possibly stored twice):
+
+- A task started more than the TTL after its claim (worker backlog) is not dead, so it and the new claimer's task can both run.
+- When the result backend fails, the turn cannot tell a dead task from a running one. It treats it as dead and sets `ERROR`, so the next turn can start a second task while the first still runs. A task that had not started yet finds the row no longer `INDEXING` and does nothing.
 
 **Early exits (no events emitted)**
 
@@ -333,16 +338,28 @@ If the row is not updated (another process holds a fresh claim), the generator r
 
 **Main path**
 
-1. **Collection**: reuses `conversation.collection_id` if set (so partial-failure retries add only the missing docs to the existing
-collection). Creates a new collection otherwise; on creation failure → `ERROR`, error event, return.
-2. **Per-attachment loop**: reads the file asynchronously (`asyncio.to_thread`), stores it in the document backend, marks `is_indexed =
-True`. Individual failures are caught and collected; the loop always continues.
-3. **Final state transition**:
+The turn enqueues `reindex_conversation_task(conversation_id, attachment_ids)`, then emits the `conversation_resume` tool call (so a client gone at that event leaves a task that releases the claim) and waits up to `REINDEX_RESULT_TIMEOUT_SECONDS` (`REINDEX_TASK_TIME_LIMIT + 10`). The task:
+
+1. **Re-checks the claim**: a row no longer `INDEXING` (released by the turn, or re-indexed by another task) is left alone, `rag_error` result.
+2. **Re-selects**: ids deleted, no longer READY or already indexed since the selection are skipped. If none is left: `INDEXED` (or `UNINDEXED` without a collection), `{state: "done"}`, no collection created.
+3. **Collection**: reuses `conversation.collection_id` if set (so partial-failure retries add only the missing docs to the existing
+collection). Creates a new collection otherwise; on creation failure → `ERROR`, error result.
+4. **Per-attachment loop**: reads the file from storage, stores it in the document backend, marks `is_indexed = True`. Individual failures are caught and collected; the loop always continues.
+5. **Final state transition**, written only if the row is still `INDEXING`:
     - Zero failures → `index_state = INDEXED`, `collection_id` updated, `{state: "done"}`
     - Partial failure → `index_state = ERROR`, `collection_id` updated, `{state: "partial", failed_documents: [...]}`
     - Total failure → `index_state = ERROR`, `collection_id` updated (collection exists but is empty), `{state: "error"}`
+    - Soft time limit (`REINDEX_TASK_SOFT_TIME_LIMIT`, 480 s) → the loop stops; the document it interrupts and the ones left count as failed
 
-    The only path that leaves `collection_id=None` is a collection *creation* failure, which returns early before the per-attachment loop.
+    Apart from the nothing-left exit, the only path that leaves `collection_id=None` is a collection *creation* failure, which returns early before the per-attachment loop.
+
+**When the turn cannot get the result**
+
+| Case | Row afterwards | Turn |
+|---|---|---|
+| Wait times out (task revoked if still queued) | `INDEXING` until the claim TTL | ends, `concurrent_reindex` + error finish |
+| Task lost (hard time limit, worker lost, result backend failure) | `ERROR` | continues, `rag_error` result |
+| Enqueue fails (broker down) | `ERROR` | continues, `rag_error` result |
 
 `ERROR` always triggers a retry on the next request, and because successful attachments have `is_indexed = True`, only the failed ones are
   attempted again.

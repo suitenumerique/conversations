@@ -15,6 +15,7 @@ from pydantic_ai.messages import BinaryContent
 from chat import models as chat_models
 from chat.ai_sdk_types import TextUIPart, UIMessage
 from chat.clients.pydantic_ai import AIAgentService
+from chat.constants import REINDEX_CLAIM_TTL_SECONDS
 from chat.enums import CollectionIndexState
 from chat.factories import ChatConversationFactory
 from chat.vercel_ai_sdk.core import events_v4
@@ -95,9 +96,9 @@ async def test_no_busy_error_when_indexing_claim_timed_out():
         index_state=CollectionIndexState.INDEXING,
         collection_id="col-stale",
     )
-    # Simulate a timed-out claim (updated_at older than REINDEX_CLAIM_TIMEOUT_SECONDS)
+    # Simulate a timed-out claim (updated_at older than REINDEX_CLAIM_TTL_SECONDS)
     await chat_models.ChatConversation.objects.filter(pk=conversation.pk).aupdate(
-        updated_at=timezone.now() - timedelta(seconds=601)
+        updated_at=timezone.now() - timedelta(seconds=REINDEX_CLAIM_TTL_SECONDS + 1)
     )
     await conversation.arefresh_from_db(fields=["updated_at"])
     service = AIAgentService(conversation, user=conversation.owner)

@@ -45,6 +45,7 @@ and this project adheres to
 - ⬆️(back) upgrade python dependencies
 - ⬆️(front) upgrade javascript dependencies
 - 🚸(front) shorten and shrink the model error message
+- ⚡️(back) re-index conversations in a Celery task
 
 ### Fixed
 
