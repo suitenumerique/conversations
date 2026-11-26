@@ -12,6 +12,7 @@ and this project adheres to
 
 - ⬆️(front) upgrade javascript dependencies and fix CVEs
 - ⬆️(back) upgrade python dependencies
+- ➖(front) draw the loading spinner as an svg and drop lottie-react
 
 ## [0.0.30] - 2026-11-30
 
