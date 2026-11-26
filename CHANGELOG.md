@@ -14,6 +14,10 @@ and this project adheres to
 - ⬆️(back) upgrade python dependencies
 - ➖(front) draw the loading spinner as an svg and drop lottie-react
 
+### Removed
+
+- 🔥(back) drop the unused raw copy of the messages sent by the frontend
+
 ## [0.0.30] - 2026-11-30
 
 ### Added

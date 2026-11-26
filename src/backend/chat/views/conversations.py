@@ -327,12 +327,6 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         if not messages:
             return Response({"error": "No messages provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Warning: the messages should be stored more securely in production
-        conversation.ui_messages = request.data.get("messages", [])
-        # `updated_at` is auto_now; Django skips auto_now fields when
-        # update_fields is set, so list it explicitly to preserve the bump.
-        update_fields = ["ui_messages", "updated_at"]
-
         # Pin the model the first time the conversation is exercised. Existing
         # conversations keep their pinned model so a recovered main model never
         # moves a chat already in progress. A conditional UPDATE with
@@ -348,7 +342,9 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
             else:
                 conversation.refresh_from_db(fields=["model_hrid"])
 
-        conversation.save(update_fields=update_fields)
+        # `updated_at` is auto_now; Django skips auto_now fields when
+        # update_fields is set, so list it explicitly to preserve the bump.
+        conversation.save(update_fields=["updated_at"])
 
         ai_service = AIAgentService(
             conversation=conversation,

@@ -342,18 +342,7 @@ def test_post_conversation_data_protocol_with_history(
 
     # Verify the conversation still has its history plus the new messages
     history_conversation.refresh_from_db()
-    # The UI messages should only include the most recent one (sent from frontend)
-    assert history_conversation.ui_messages == [
-        {
-            "content": "Hello",
-            "createdAt": "2025-07-03T15:22:17.105Z",
-            "id": "yuPoOuBkKA4FnKvk",
-            "parts": [{"text": "Hello", "type": "text"}],
-            "role": "user",
-        }
-    ]
-
-    # But the history should now have 6 messages - 4 from history + 2 new ones
+    # The history should now have 6 messages - 4 from history + 2 new ones
     assert len(history_conversation.messages) == 6
 
     # Verify the most recent message is the new one
@@ -452,29 +441,7 @@ def test_post_conversation_with_image_with_history(
 
     # Verify the conversation still has its history plus the new messages
     history_conversation.refresh_from_db()
-    # The UI messages should only include the most recent one (sent from frontend)
-    assert history_conversation.ui_messages == [
-        {
-            "content": "Hello, what do you see on this picture?",
-            "createdAt": "2025-07-07T15:52:27.822Z",
-            "experimental_attachments": [
-                {
-                    "contentType": "image/png",
-                    "name": "FELV-cat.jpg",
-                    "url": (
-                        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
-                        "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
-                        "YII="
-                    ),
-                }
-            ],
-            "id": "7x3hLsq6rB3xp91T",
-            "parts": [{"text": "Hello, what do you see on this picture?", "type": "text"}],
-            "role": "user",
-        }
-    ]
-
-    # But the messages field should have 6 messages - 4 from history + 2 new ones
+    # The messages field should have 6 messages - 4 from history + 2 new ones
     assert len(history_conversation.messages) == 6
 
     # Verify the most recent message has the image attachment
@@ -506,6 +473,59 @@ def test_post_conversation_with_image_with_history(
         role="assistant",
         parts=[TextUIPart(type="text", text="I see a cat in the picture.")],
     )
+
+
+def _assert_tool_call_with_history_persisted(
+    mock_openai_stream_tool, history_conversation, assistant_text
+):
+    """Check the request sent to the LLM and the turn persisted after a tool call."""
+    # --- Verify the outgoing HTTP request body ---
+    request_sent = mock_openai_stream_tool.calls[0].request
+    body = json.loads(request_sent.content)
+
+    # Check that the history is included in the messages sent to OpenAI
+    assert len(body["messages"]) >= 4  # System prompt + at least 3 more messages from history
+
+    # Check the most recent message contains the weather question
+    assert "content" in body["messages"][-1]
+    assert isinstance(body["messages"][-1]["content"], list)
+    assert body["messages"][-1]["content"][0]["text"] == "Weather in Paris?"
+
+    history_conversation.refresh_from_db()
+    # The messages field should have 6 messages - 4 from history + 2 new ones
+    assert len(history_conversation.messages) == 6
+
+    # Verify the most recent message is the new one with tool invocation
+    assert history_conversation.messages[4].id == IsUUID(4)
+    assert history_conversation.messages[4] == UIMessage(
+        id=history_conversation.messages[4].id,
+        createdAt=timezone.now(),  # Mocked timestamp
+        content="Weather in Paris?",
+        role="user",
+        parts=[TextUIPart(type="text", text="Weather in Paris?")],
+    )
+
+    assert history_conversation.messages[5].id == IsUUID(4)
+    assert history_conversation.messages[5] == UIMessage(
+        id=history_conversation.messages[5].id,
+        createdAt=timezone.now(),  # Mocked timestamp
+        content=assistant_text,
+        role="assistant",
+        parts=[
+            ToolUIPart(
+                type="tool-get_current_weather",
+                toolCallId="xLDcIljdsDrz0idal7tATWSMm2jhMj47",
+                state="input-available",
+                input={"unit": "celsius", "location": "Paris"},
+            ),
+            TextUIPart(type="text", text=assistant_text),
+        ],
+    )
+
+    # Verify that the pydantic_messages were appended correctly
+    assert (
+        len(history_conversation.pydantic_messages) == 8
+    )  # Original 4 + 4 new ones (2 tool requests)
 
 
 @freeze_time("2025-07-25T10:36:35.297675Z")
@@ -562,64 +582,9 @@ def test_post_conversation_tool_call_with_history(
         "data: [DONE]\n\n"
     )
 
-    # --- Verify the outgoing HTTP request body ---
-    request_sent = mock_openai_stream_tool.calls[0].request
-    body = json.loads(request_sent.content)
-
-    # Check that the history is included in the messages sent to OpenAI
-    assert len(body["messages"]) >= 4  # System prompt + at least 3 more messages from history
-
-    # Check the most recent message contains the weather question
-    assert "content" in body["messages"][-1]
-    assert isinstance(body["messages"][-1]["content"], list)
-    assert body["messages"][-1]["content"][0]["text"] == "Weather in Paris?"
-
-    history_conversation.refresh_from_db()
-    # The UI messages should only include the most recent one (sent from frontend)
-    assert history_conversation.ui_messages == [
-        {
-            "content": "Weather in Paris?",
-            "createdAt": "2025-07-18T12:00:00Z",
-            "id": "tool-msg-1",
-            "parts": [{"text": "Weather in Paris?", "type": "text"}],
-            "role": "user",
-        }
-    ]
-
-    # But the messages field should have 6 messages - 4 from history + 2 new ones
-    assert len(history_conversation.messages) == 6
-
-    # Verify the most recent message is the new one with tool invocation
-    assert history_conversation.messages[4].id == IsUUID(4)
-    assert history_conversation.messages[4] == UIMessage(
-        id=history_conversation.messages[4].id,
-        createdAt=timezone.now(),  # Mocked timestamp
-        content="Weather in Paris?",
-        role="user",
-        parts=[TextUIPart(type="text", text="Weather in Paris?")],
+    _assert_tool_call_with_history_persisted(
+        mock_openai_stream_tool, history_conversation, "The current weather in Paris is nice"
     )
-
-    assert history_conversation.messages[5].id == IsUUID(4)
-    assert history_conversation.messages[5] == UIMessage(
-        id=history_conversation.messages[5].id,
-        createdAt=timezone.now(),  # Mocked timestamp
-        content="The current weather in Paris is nice",
-        role="assistant",
-        parts=[
-            ToolUIPart(
-                type="tool-get_current_weather",
-                toolCallId="xLDcIljdsDrz0idal7tATWSMm2jhMj47",
-                state="input-available",
-                input={"unit": "celsius", "location": "Paris"},
-            ),
-            TextUIPart(type="text", text="The current weather in Paris is nice"),
-        ],
-    )
-
-    # Verify that the pydantic_messages were appended correctly
-    assert (
-        len(history_conversation.pydantic_messages) == 8
-    )  # Original 4 + 4 new ones (2 tool requests)
 
 
 @freeze_time("2025-07-25T10:36:35.297675Z")
@@ -663,64 +628,9 @@ def test_post_conversation_tool_call_fails_with_history(
     assert "self_documentation" in response_content
     assert '"delta":"I cannot give you an answer to that."' in response_content
 
-    # --- Verify the outgoing HTTP request body ---
-    request_sent = mock_openai_stream_tool.calls[0].request
-    body = json.loads(request_sent.content)
-
-    # Check that the history is included in the messages sent to OpenAI
-    assert len(body["messages"]) >= 4  # System prompt + at least 3 more messages from history
-
-    # Check the most recent message contains the weather question
-    assert "content" in body["messages"][-1]
-    assert isinstance(body["messages"][-1]["content"], list)
-    assert body["messages"][-1]["content"][0]["text"] == "Weather in Paris?"
-
-    history_conversation.refresh_from_db()
-    # The UI messages should only include the most recent one (sent from frontend)
-    assert history_conversation.ui_messages == [
-        {
-            "content": "Weather in Paris?",
-            "createdAt": "2025-07-18T12:00:00Z",
-            "id": "tool-msg-1",
-            "parts": [{"text": "Weather in Paris?", "type": "text"}],
-            "role": "user",
-        }
-    ]
-
-    # But the messages field should have 6 messages - 4 from history + 2 new ones
-    assert len(history_conversation.messages) == 6
-
-    # Verify the most recent message is the new one with tool invocation
-    assert history_conversation.messages[4].id == IsUUID(4)
-    assert history_conversation.messages[4] == UIMessage(
-        id=history_conversation.messages[4].id,
-        createdAt=timezone.now(),  # Mocked timestamp
-        content="Weather in Paris?",
-        role="user",
-        parts=[TextUIPart(type="text", text="Weather in Paris?")],
+    _assert_tool_call_with_history_persisted(
+        mock_openai_stream_tool, history_conversation, "I cannot give you an answer to that."
     )
-
-    assert history_conversation.messages[5].id == IsUUID(4)
-    assert history_conversation.messages[5] == UIMessage(
-        id=history_conversation.messages[5].id,
-        createdAt=timezone.now(),  # Mocked timestamp
-        content="I cannot give you an answer to that.",
-        role="assistant",
-        parts=[
-            ToolUIPart(
-                type="tool-get_current_weather",
-                toolCallId="xLDcIljdsDrz0idal7tATWSMm2jhMj47",
-                state="input-available",
-                input={"unit": "celsius", "location": "Paris"},
-            ),
-            TextUIPart(type="text", text="I cannot give you an answer to that."),
-        ],
-    )
-
-    # Verify that the pydantic_messages were appended correctly
-    assert (
-        len(history_conversation.pydantic_messages) == 8
-    )  # Original 4 + 4 new ones (2 tool requests)
 
 
 @pytest.fixture(name="history_conversation_with_image")
