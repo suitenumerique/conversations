@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- 🔧(back) make the chat request body size limit configurable
+
 ### Security
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
