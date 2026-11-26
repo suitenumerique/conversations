@@ -42,6 +42,8 @@ interface InputChatActionsProps {
   inputHasContent: boolean;
   /** Whether sending is blocked (e.g. during an inference-load cooldown) */
   sendDisabled?: boolean;
+  /** The last send failed, but in a way a new send can fix */
+  canSendAfterError?: boolean;
   /** Handler for stop button */
   onStop?: () => void;
 }
@@ -85,6 +87,7 @@ export const InputChatActions = memo(
     status,
     inputHasContent,
     sendDisabled = false,
+    canSendAfterError = false,
     onStop,
   }: InputChatActionsProps) => {
     const { t } = useTranslation();
@@ -270,6 +273,7 @@ export const InputChatActions = memo(
           <SendButton
             status={status}
             disabled={!inputHasContent || isUploadingFiles || sendDisabled}
+            canSendAfterError={canSendAfterError}
             onClick={onStop}
           />
         </Box>

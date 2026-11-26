@@ -14,7 +14,16 @@ import { KEY_LIST_CONVERSATION } from '@/features/chat/api/useConversations';
 import { KEY_LIST_PROJECT } from '@/features/chat/api/useProjects';
 import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 
-const fetchAPIAdapter = (input: RequestInfo | URL, init?: RequestInit) => {
+// The transport turns a failed response into an Error carrying only the body
+// text, so the status is lost by the time `onError` sees it. A 413 can come
+// from the ingress (an HTML page) as well as from the backend, so it is told
+// apart here, by status, and reported as a code the chat knows.
+export const REQUEST_TOO_LARGE_ERROR = 'request_too_large';
+
+const fetchAPIAdapter = async (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => {
   let url: string;
   if (typeof input === 'string') {
     url = input;
@@ -50,7 +59,11 @@ const fetchAPIAdapter = (input: RequestInfo | URL, init?: RequestInit) => {
     url = `${url}${separator}${searchParams.toString()}`;
   }
 
-  return fetchAPI(url, init);
+  const response = await fetchAPI(url, init);
+  if (response.status === 413) {
+    throw new Error(REQUEST_TOO_LARGE_ERROR);
+  }
+  return response;
 };
 
 interface ConversationMetadataEvent {

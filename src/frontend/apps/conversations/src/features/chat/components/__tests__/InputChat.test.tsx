@@ -181,6 +181,22 @@ describe('InputChat', () => {
     ).toBeEnabled();
   });
 
+  // The message is the user's to shorten, so the input stays open.
+  it('should keep textarea enabled on a request_too_large error', () => {
+    render(
+      <InputChat
+        {...defaultProps}
+        status="error"
+        errorType="request_too_large"
+      />,
+      { wrapper: AppWrapper },
+    );
+
+    expect(
+      screen.getByRole('textbox', { name: 'Enter your message or a question' }),
+    ).toBeEnabled();
+  });
+
   it('should keep textarea enabled when status is streaming', () => {
     render(<InputChat {...defaultProps} status="streaming" />, {
       wrapper: AppWrapper,

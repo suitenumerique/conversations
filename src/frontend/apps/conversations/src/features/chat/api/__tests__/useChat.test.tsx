@@ -11,6 +11,7 @@ import { fetchAPI } from '@/api';
 import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 
 import {
+  REQUEST_TOO_LARGE_ERROR,
   isConnectorUnavailableEvent,
   isImagesSkippedEvent,
   stampImagesSkippedOnLatestUserMessage,
@@ -212,46 +213,54 @@ const streamOf = (payload: string) =>
     },
   });
 
-describe('useChat multi-step continuation', () => {
-  // Cast away the signature: the stubs below return partial Response objects,
-  // as they did under the previous `jest.Mock` cast.
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
+// Cast away the signature: the stubs below return partial Response objects,
+// as they did under the previous `jest.Mock` cast.
+const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
 
-  const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {children}
-    </QueryClientProvider>
+// Answers the chat-cooldown query with no cooldown, and every other call with
+// what `respond` returns.
+const mockFetchAPI = (respond: (url: string, init?: RequestInit) => unknown) =>
+  fetchAPIMock.mockImplementation((url: string, init?: RequestInit) =>
+    Promise.resolve(
+      url.startsWith('chat-cooldown')
+        ? { ok: true, json: () => Promise.resolve({ cooldown_seconds: 0 }) }
+        : respond(url, init),
+    ),
   );
 
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider
+    client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+  >
+    {children}
+  </QueryClientProvider>
+);
+
+const renderUseChat = (options: Partial<Parameters<typeof useChat>[0]> = {}) =>
+  renderHook(() => useChat({ id: 'conv-1', api: CHAT_API, ...options }), {
+    wrapper,
+  });
+
+const sendHello = async (
+  result: ReturnType<typeof renderUseChat>['result'],
+) => {
+  await act(async () => {
+    await result.current.sendMessage({ text: 'hello' });
+  });
+};
+
+describe('useChat multi-step continuation', () => {
   it('does not re-POST the turn when a stream ends on a resolved tool call', async () => {
     const chatCalls: string[] = [];
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
+    mockFetchAPI((url) => {
       chatCalls.push(url);
-      return Promise.resolve({
-        ok: true,
-        body: streamOf(INTERRUPTED_AFTER_SUMMARY),
-      });
+      return { ok: true, body: streamOf(INTERRUPTED_AFTER_SUMMARY) };
     });
 
     const onError = vi.fn();
-    const { result } = renderHook(
-      () => useChat({ id: 'conv-1', api: CHAT_API, onError }),
-      { wrapper },
-    );
+    const { result } = renderUseChat({ onError });
 
-    await act(async () => {
-      await result.current.sendMessage({ text: 'hello' });
-    });
+    await sendHello(result);
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(onError).not.toHaveBeenCalled();
 
@@ -283,34 +292,11 @@ const FULL_TURN = [
 ].join('');
 
 describe('useChat against a backend stream', () => {
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
-
-  const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {children}
-    </QueryClientProvider>
-  );
-
   it('builds the message, its metadata and the transient notices', async () => {
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
-      return Promise.resolve({ ok: true, body: streamOf(FULL_TURN) });
-    });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(FULL_TURN) }));
 
     const onImagesSkipped = vi.fn();
-    const { result } = renderHook(
-      () => useChat({ id: 'conv-1', api: CHAT_API, onImagesSkipped }),
-      { wrapper },
-    );
+    const { result } = renderUseChat({ onImagesSkipped });
 
     // Let the chat-cooldown query settle first: it resets cooldownUntil, and
     // landing after the stream would clobber the value the frame carries.
@@ -318,9 +304,7 @@ describe('useChat against a backend stream', () => {
       expect(fetchAPIMock).toHaveBeenCalledWith('chat-cooldown/'),
     );
 
-    await act(async () => {
-      await result.current.sendMessage({ text: 'hello' });
-    });
+    await sendHello(result);
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     const assistant = result.current.messages.at(-1)!;
@@ -355,18 +339,6 @@ describe('useChat against a backend stream', () => {
 // The force toggles are only worth anything if they reach the backend. The
 // request is built in `fetchAPIAdapter` from the store, read at request time.
 describe('useChat forwards the force toggles', () => {
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
-
-  const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {children}
-    </QueryClientProvider>
-  );
-
   afterEach(() => {
     useChatPreferencesStore.setState({
       forceWebSearch: false,
@@ -376,25 +348,14 @@ describe('useChat forwards the force toggles', () => {
 
   const postUrlAfterSend = async () => {
     const chatCalls: string[] = [];
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
+    mockFetchAPI((url) => {
       chatCalls.push(url);
-      return Promise.resolve({ ok: true, body: streamOf(FULL_TURN) });
+      return { ok: true, body: streamOf(FULL_TURN) };
     });
 
-    const { result } = renderHook(
-      () => useChat({ id: 'conv-1', api: CHAT_API }),
-      { wrapper },
-    );
+    const { result } = renderUseChat();
 
-    await act(async () => {
-      await result.current.sendMessage({ text: 'hello' });
-    });
+    await sendHello(result);
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     return chatCalls[0];
@@ -430,30 +391,34 @@ describe('useChat forwards the force toggles', () => {
   });
 });
 
+// The transport only passes the body text on, and a 413 from the ingress is an
+// HTML page: the status has to be read before it is lost.
+describe('useChat on a 413', () => {
+  it('reports the request_too_large code to onError', async () => {
+    mockFetchAPI(() => ({
+      ok: false,
+      status: 413,
+      text: () => Promise.resolve('<html>413 Request Entity Too Large</html>'),
+    }));
+    const onError = vi.fn();
+
+    const { result } = renderUseChat({ onError });
+
+    await sendHello(result);
+    await waitFor(() => expect(result.current.status).toBe('error'));
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: REQUEST_TOO_LARGE_ERROR }),
+    );
+  });
+});
+
 // Reloading mid-stream cuts the response body. Firefox and Chrome report it as
 // a network TypeError, not an abort, so the turn would flash as failed.
 describe('useChat on a page reload', () => {
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
-
-  const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {children}
-    </QueryClientProvider>
-  );
-
   it('ends the turn quietly instead of as an error', async () => {
     let cutByBrowser: () => void = () => {};
-    fetchAPIMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
+    mockFetchAPI((_url, init) => {
       // Stays open like a running turn; honors the abort signal like fetch.
       const body = new ReadableStream({
         start(controller) {
@@ -473,14 +438,11 @@ describe('useChat on a page reload', () => {
             controller.error(new TypeError('Error in input stream'));
         },
       });
-      return Promise.resolve({ ok: true, body });
+      return { ok: true, body };
     });
 
     const onError = vi.fn();
-    const { result } = renderHook(
-      () => useChat({ id: 'conv-1', api: CHAT_API, onError }),
-      { wrapper },
-    );
+    const { result } = renderUseChat({ onError });
 
     act(() => {
       void result.current.sendMessage({ text: 'hello' });
@@ -499,29 +461,16 @@ describe('useChat on a page reload', () => {
   // Firefox keeps a page with a `beforeunload` listener out of the
   // back/forward cache, so it must not outlive the turn.
   it('listens for the unload only while a turn runs', async () => {
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
-      return Promise.resolve({ ok: true, body: streamOf(FULL_TURN) });
-    });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(FULL_TURN) }));
     const addSpy = vi.spyOn(window, 'addEventListener');
     const removeSpy = vi.spyOn(window, 'removeEventListener');
     const beforeUnloadCalls = (spy: typeof addSpy) =>
       spy.mock.calls.filter(([type]) => type === 'beforeunload');
 
-    const { result } = renderHook(
-      () => useChat({ id: 'conv-1', api: CHAT_API }),
-      { wrapper },
-    );
+    const { result } = renderUseChat();
     expect(beforeUnloadCalls(addSpy)).toHaveLength(0);
 
-    await act(async () => {
-      await result.current.sendMessage({ text: 'hello' });
-    });
+    await sendHello(result);
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     expect(beforeUnloadCalls(addSpy)).toHaveLength(1);

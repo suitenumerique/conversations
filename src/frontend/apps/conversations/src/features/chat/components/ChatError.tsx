@@ -16,7 +16,8 @@ export type ChatErrorType =
   | 'model_not_found'
   | 'model_wrong_type'
   | 'model_busy'
-  | 'summarization_failed';
+  | 'summarization_failed'
+  | 'request_too_large';
 
 interface ChatErrorProps {
   errorType: ChatErrorType;

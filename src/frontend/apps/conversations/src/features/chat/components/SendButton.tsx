@@ -22,12 +22,15 @@ const StopIcon = () => (
 interface SendButtonProps {
   status: string | null;
   disabled?: boolean;
+  /** The last send failed, but in a way a new send can fix */
+  canSendAfterError?: boolean;
   onClick?: () => void;
 }
 
 export const SendButton = ({
   status,
   disabled = false,
+  canSendAfterError = false,
   onClick,
 }: SendButtonProps) => {
   const { t } = useTranslation();
@@ -43,7 +46,7 @@ export const SendButton = ({
             disabled ? 'c__button--stop c__button--send' : 'c__button--send'
           }
           aria-label={t('Send')}
-          disabled={disabled || status === 'error'}
+          disabled={disabled || (status === 'error' && !canSendAfterError)}
           variant="primary"
           icon={<Icon $theme="primary-text" iconName="arrow_upward" />}
         />

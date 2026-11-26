@@ -5,7 +5,7 @@ import { deserialize, serialize } from 'node:v8';
 
 import { CunninghamProvider } from '@gouvfr-lasuite/cunningham-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -135,24 +135,26 @@ const HISTORY = [
   },
 ];
 
+const chatTree = (conversationId: string | undefined) => (
+  <MemoryRouter>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <CunninghamProvider>
+        <ToastProvider>
+          <Suspense fallback={null}>
+            <Chat initialConversationId={conversationId} />
+          </Suspense>
+        </ToastProvider>
+      </CunninghamProvider>
+    </QueryClientProvider>
+  </MemoryRouter>
+);
+
 const renderChat = (conversationId: string | undefined = 'conv-1') =>
-  render(
-    <MemoryRouter>
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <CunninghamProvider>
-          <ToastProvider>
-            <Suspense fallback={null}>
-              <Chat initialConversationId={conversationId} />
-            </Suspense>
-          </ToastProvider>
-        </CunninghamProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
+  render(chatTree(conversationId));
 
 const chatPostCount = (mock: Mock) =>
   mock.mock.calls.filter((call) => String(call[0]).includes('/conversation/'))
@@ -169,10 +171,50 @@ const ask = async (text: string) => {
   await userEvent.keyboard('{Enter}');
 };
 
-describe('a turn that runs without us', () => {
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
-  const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
+const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
+const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
 
+// Answers the chat-cooldown query with no cooldown, and every other call with
+// what `respond` returns.
+const mockFetchAPI = (respond: (url: string, init?: RequestInit) => unknown) =>
+  fetchAPIMock.mockImplementation((url: string, init?: RequestInit) =>
+    Promise.resolve(
+      url.startsWith('chat-cooldown')
+        ? { ok: true, json: () => Promise.resolve({ cooldown_seconds: 0 }) }
+        : respond(url, init),
+    ),
+  );
+
+const TOO_LARGE = {
+  ok: false,
+  status: 413,
+  text: () => Promise.resolve('<html>413</html>'),
+};
+
+const TOO_LONG_NOTICE =
+  'Your message is too long to be sent. Please shorten it.';
+
+const HISTORY_TEXTS = [
+  'You said: An older question',
+  'Assistant IA replied: An older answer',
+];
+
+const renderHistory = async () => {
+  getConversationMock.mockResolvedValue({ messages: HISTORY });
+  renderChat();
+  await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+};
+
+// Sends `text` into a 413 and waits for the user to be told.
+const askTooLarge = async (text: string) => {
+  mockFetchAPI(() => TOO_LARGE);
+  await act(async () => {
+    await ask(text);
+  });
+  await screen.findByText(TOO_LONG_NOTICE);
+};
+
+describe('a turn that runs without us', () => {
   const QUESTION = {
     id: 'server-u1',
     role: 'user' as const,
@@ -193,15 +235,7 @@ describe('a turn that runs without us', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     usePendingChatStore.setState({ input: '', files: null });
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
-      return Promise.resolve({ ok: true, body: streamOf(ANSWER_STREAM) });
-    });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(ANSWER_STREAM) }));
   });
 
   it('waits on a checkpoint the backend still reports as streaming', async () => {
@@ -277,21 +311,10 @@ describe('a turn that runs without us', () => {
 });
 
 describe('Chat message ownership', () => {
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
-  const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
-
   beforeEach(() => {
     vi.clearAllMocks();
     usePendingChatStore.setState({ input: '', files: null });
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
-      return Promise.resolve({ ok: true, body: streamOf(ANSWER_STREAM) });
-    });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(ANSWER_STREAM) }));
   });
 
   it('keeps the question on screen when a stale snapshot resolves mid-turn', async () => {
@@ -365,25 +388,9 @@ describe('Chat message ownership', () => {
     // Retry used to remove the last assistant message, which is the previous
     // successful answer whenever the attempt failed before producing one, and
     // it left the question on screen twice.
-    getConversationMock.mockResolvedValue({ messages: HISTORY });
+    await renderHistory();
 
-    renderChat();
-    await waitFor(() =>
-      expect(messageTexts()).toEqual([
-        'You said: An older question',
-        'Assistant IA replied: An older answer',
-      ]),
-    );
-
-    const cooldown = {
-      ok: true,
-      json: () => Promise.resolve({ cooldown_seconds: 0 }),
-    };
-    fetchAPIMock.mockImplementation((url: string) =>
-      url.startsWith('chat-cooldown')
-        ? Promise.resolve(cooldown)
-        : Promise.resolve({ ok: false, status: 500 }),
-    );
+    mockFetchAPI(() => ({ ok: false, status: 500 }));
 
     await act(async () => {
       await ask('Second question');
@@ -391,11 +398,7 @@ describe('Chat message ownership', () => {
 
     const retry = await screen.findByRole('button', { name: 'Retry' });
 
-    fetchAPIMock.mockImplementation((url: string) =>
-      url.startsWith('chat-cooldown')
-        ? Promise.resolve(cooldown)
-        : Promise.resolve({ ok: true, body: streamOf(ANSWER_STREAM) }),
-    );
+    mockFetchAPI(() => ({ ok: true, body: streamOf(ANSWER_STREAM) }));
 
     await act(async () => {
       await userEvent.click(retry);
@@ -403,12 +406,132 @@ describe('Chat message ownership', () => {
 
     await waitFor(() =>
       expect(messageTexts()).toEqual([
-        'You said: An older question',
-        'Assistant IA replied: An older answer',
+        ...HISTORY_TEXTS,
         'You said: Second question',
         'Assistant IA replied: An answer.',
       ]),
     );
+  });
+
+  it('gives a message too large to send back to the input', async () => {
+    // Sending cleared the input; the user is asked to shorten the message, so
+    // it has to be there to shorten. The sent bubble stays: removing it right
+    // after it was added flashed it and scrolled the view back.
+    await renderHistory();
+
+    await askTooLarge('A very long question');
+
+    expect(screen.getByRole('textbox')).toHaveValue('A very long question');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(messageTexts()).toEqual([
+      ...HISTORY_TEXTS,
+      'You said: A very long question',
+    ]);
+    expect(
+      screen.queryByRole('button', { name: 'Retry' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not send a message refused as too large again', async () => {
+    // Every request carries the whole list: left in it, the refused message
+    // got the next one refused too, however short.
+    await renderHistory();
+
+    await askTooLarge('A very long question');
+
+    const sentBodies: string[] = [];
+    mockFetchAPI((_url, init) => {
+      sentBodies.push(init?.body as string);
+      return { ok: true, body: streamOf(ANSWER_STREAM) };
+    });
+
+    const box = screen.getByRole('textbox');
+    await userEvent.clear(box);
+    await userEvent.type(box, 'hello');
+    await userEvent.keyboard('{Enter}');
+
+    await waitFor(() =>
+      expect(messageTexts()).toEqual([
+        ...HISTORY_TEXTS,
+        'You said: hello',
+        'Assistant IA replied: An answer.',
+      ]),
+    );
+    expect(sentBodies).toHaveLength(1);
+    expect(sentBodies[0]).not.toContain('A very long question');
+  });
+
+  it('keeps the files of a message refused as too large', async () => {
+    // The files are cleared shortly after a send; a refusal arriving first
+    // gives them back, and that clearing used to take them away again.
+    // jsdom has no DataTransfer, which the composer builds its FileList with.
+    vi.stubGlobal(
+      'DataTransfer',
+      class {
+        private list: File[] = [];
+        items = { add: (file: File) => this.list.push(file) };
+        get files() {
+          return this.list;
+        }
+      },
+    );
+    // Nor object URLs, which the attachment preview asks for.
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:notes');
+    const revokeObjectURL = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    });
+    await renderHistory();
+
+    await userEvent.upload(
+      screen.getByTestId('chat-file-input'),
+      new File(['some notes'], 'notes.txt', { type: 'text/plain' }),
+    );
+    await screen.findByText('notes.txt');
+
+    await askTooLarge('A very long question');
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    const composer = screen.getByRole('textbox').closest('form')!;
+    expect(within(composer).getByText('notes.txt')).toBeInTheDocument();
+  });
+
+  it('keeps a refusal in one conversation out of the next', async () => {
+    // The chat component is reused across conversations: a refusal left
+    // pending in the first one used to drop the second one's question.
+    getConversationMock.mockResolvedValue({ messages: HISTORY });
+
+    const { rerender } = render(chatTree('conv-1'));
+    await waitFor(() => expect(messageTexts()).toHaveLength(2));
+    await askTooLarge('A very long question');
+
+    const sentBodies: string[] = [];
+    mockFetchAPI((url, init) => {
+      if (url.includes('/conversation/')) {
+        sentBodies.push(init?.body as string);
+      }
+      return { ok: true, body: streamOf(ANSWER_STREAM) };
+    });
+
+    rerender(chatTree('conv-2'));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+
+    const box = screen.getByRole('textbox');
+    await userEvent.clear(box);
+    await act(async () => {
+      await ask('hello');
+    });
+
+    await waitFor(() => expect(sentBodies).toHaveLength(1));
+    expect(sentBodies[0]).toContain('An older question');
   });
 
   it('applies the fetched history even when a message is sent while it loads', async () => {
@@ -435,8 +558,7 @@ describe('Chat message ownership', () => {
 
     await waitFor(() =>
       expect(messageTexts()).toEqual([
-        'You said: An older question',
-        'Assistant IA replied: An older answer',
+        ...HISTORY_TEXTS,
         'You said: Sent while loading',
         'Assistant IA replied: An answer.',
       ]),
@@ -445,9 +567,6 @@ describe('Chat message ownership', () => {
 });
 
 describe('Chat connector notices', () => {
-  const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
-  const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
-
   beforeEach(() => {
     vi.clearAllMocks();
     usePendingChatStore.setState({ input: '', files: null });
@@ -458,18 +577,10 @@ describe('Chat connector notices', () => {
     // Drives the real stream-parsing path (DefaultChatTransport -> useChat's
     // onData -> Chat's onConnectorUnavailable -> showToast), the same one the
     // app uses, rather than calling the handler directly.
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
-      return Promise.resolve({
-        ok: true,
-        body: streamOf(CONNECTOR_UNAVAILABLE_STREAM),
-      });
-    });
+    mockFetchAPI(() => ({
+      ok: true,
+      body: streamOf(CONNECTOR_UNAVAILABLE_STREAM),
+    }));
 
     renderChat();
 
@@ -487,15 +598,7 @@ describe('Chat connector notices', () => {
   });
 
   it('raises no toast when the connector was reachable', async () => {
-    fetchAPIMock.mockImplementation((url: string) => {
-      if (url.startsWith('chat-cooldown')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ cooldown_seconds: 0 }),
-        });
-      }
-      return Promise.resolve({ ok: true, body: streamOf(ANSWER_STREAM) });
-    });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(ANSWER_STREAM) }));
 
     renderChat();
 

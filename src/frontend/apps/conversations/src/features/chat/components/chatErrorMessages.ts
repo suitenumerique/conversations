@@ -25,6 +25,9 @@ export const getChatErrorMessage = (
     ),
     model_busy: t('The AI model did not respond. Please try again later.'),
     summarization_failed: t('Summarization failed. Please try again later.'),
+    request_too_large: t(
+      'Your message is too long to be sent. Please shorten it.',
+    ),
   };
   return messages[errorType];
 };

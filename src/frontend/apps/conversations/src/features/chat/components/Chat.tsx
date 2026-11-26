@@ -36,6 +36,7 @@ import { useUploadFile } from '@/features/attachments/hooks/useUploadFile';
 import { getUploadContentType } from '@/features/attachments/utils/fileTypes';
 import {
   ImagesSkippedEventKind,
+  REQUEST_TOO_LARGE_ERROR,
   stampImagesSkippedOnLatestUserMessage,
   useChat,
 } from '@/features/chat/api/useChat';
@@ -76,6 +77,7 @@ const PROVIDER_ERROR_CODES = new Set<ChatErrorType>([
   'model_wrong_type',
   'model_busy',
   'summarization_failed',
+  'request_too_large',
 ]);
 
 const IMAGES_BANNER_STORAGE_PREFIX = 'conversations:images-banner-dismissed:';
@@ -240,6 +242,13 @@ export const Chat = ({
     input: string;
     files: FileList | null;
   } | null>(null);
+  // A message refused as too large is left on screen, but every request
+  // carries the whole list: it is taken off at the next send, or the next
+  // message would be refused with it.
+  const dropRefusedMessageRef = useRef(false);
+  // The files of a sent message are cleared shortly after the send; a refused
+  // send gives them back, and that clearing must not take them away again.
+  const filesCleanupTimeoutRef = useRef<number | null>(null);
   // Whether anything has been sent into the conversation currently loaded. Once
   // it has, the client is authoritative and a fetched snapshot must not replace
   // it. Reset when the conversation changes, below.
@@ -332,6 +341,23 @@ export const Chat = ({
         message: <Text>{t('The summary feature is not supported yet.')}</Text>,
       });
       return;
+    }
+
+    // Sending cleared the input: put the message back so it can be shortened
+    // and sent again. Its bubble stays until then: taking it off the list
+    // right after it was added flashes it and scrolls the view back.
+    if (
+      error.message === REQUEST_TOO_LARGE_ERROR &&
+      lastSubmissionRef.current
+    ) {
+      const { input: lastInput, files: lastFiles } = lastSubmissionRef.current;
+      if (filesCleanupTimeoutRef.current !== null) {
+        window.clearTimeout(filesCleanupTimeoutRef.current);
+        filesCleanupTimeoutRef.current = null;
+      }
+      setInput(lastInput);
+      setFiles(lastFiles);
+      dropRefusedMessageRef.current = true;
     }
 
     if (PROVIDER_ERROR_CODES.has(error.message as ChatErrorType)) {
@@ -811,6 +837,8 @@ export const Chat = ({
     if (loadedConversationIdRef.current !== initialConversationId) {
       loadedConversationIdRef.current = initialConversationId;
       hasSentRef.current = false;
+      // A message refused in the previous conversation is not in this one.
+      dropRefusedMessageRef.current = false;
       setInitialConversationMessages(undefined);
       setMessages([]);
     }
@@ -980,6 +1008,15 @@ export const Chat = ({
 
   const send = (text: string, attachments: Attachment[]) => {
     hasSentRef.current = true;
+    if (dropRefusedMessageRef.current) {
+      dropRefusedMessageRef.current = false;
+      setMessages((current) => {
+        const lastUserIndex = current.findLastIndex(
+          (msg) => msg.role === 'user',
+        );
+        return lastUserIndex === -1 ? current : current.slice(0, lastUserIndex);
+      });
+    }
     void sendMessage({ text, files: toFileParts(attachments) });
     setInput('');
   };
@@ -1116,7 +1153,8 @@ export const Chat = ({
 
     send(input, attachments);
     // Attendre un peu avant de vider les fichiers pour s'assurer qu'ils sont traités
-    setTimeout(() => {
+    filesCleanupTimeoutRef.current = window.setTimeout(() => {
+      filesCleanupTimeoutRef.current = null;
       setFiles(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';

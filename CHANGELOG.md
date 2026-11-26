@@ -11,6 +11,7 @@ and this project adheres to
 ### Changed
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector
+- 🔧(back) make the chat request body size limit configurable
 
 ### Security
 

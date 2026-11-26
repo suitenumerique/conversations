@@ -110,6 +110,30 @@ describe('ChatError', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', mockStatusPageUrl);
   });
 
+  // Retrying would resend the same message: the user shortens it instead.
+  it('renders request_too_large without retry', () => {
+    render(
+      <ChatError
+        errorType="request_too_large"
+        hasLastSubmission={true}
+        onRetry={vi.fn()}
+      />,
+      { wrapper: AppWrapper },
+    );
+    expect(
+      screen.getByText(
+        'Your message is too long to be sent. Please shorten it.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /retry/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /start a new conversation/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('renders provider error without status link when statusPageUrl is not configured', () => {
     mockStatusPageUrl = undefined;
     render(

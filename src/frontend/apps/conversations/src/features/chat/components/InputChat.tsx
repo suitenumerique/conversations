@@ -289,6 +289,9 @@ export const InputChat = ({
     return () => clearInterval(interval);
   }, [cooldownUntil]);
 
+  // A message too long to send is the user's to shorten: the input stays open.
+  const isInputBlockingError =
+    !!errorType && errorType !== 'generic' && errorType !== 'request_too_large';
   // During a cooldown the textarea stays enabled so the user can still draft a
   // message; only sending is blocked (see handleTextareaKeyDown + the send
   // button below). Indexing no longer blocks sending: the banner warns that
@@ -299,12 +302,11 @@ export const InputChat = ({
     ) ||
     isUploadingFiles ||
     isAssistantBlocked ||
-    (!!errorType && errorType !== 'generic');
+    isInputBlockingError;
 
-  const textareaPlaceholder =
-    errorType && errorType !== 'generic'
-      ? getChatErrorMessage(t, errorType)
-      : undefined;
+  const textareaPlaceholder = isInputBlockingError
+    ? getChatErrorMessage(t, errorType)
+    : undefined;
 
   const containerCss = useMemo(
     () => `
@@ -616,6 +618,7 @@ export const InputChat = ({
                 status={status}
                 inputHasContent={Boolean(input?.trim())}
                 sendDisabled={cooldownRemaining > 0}
+                canSendAfterError={errorType === 'request_too_large'}
                 onStop={onStop}
               />
             </Box>
