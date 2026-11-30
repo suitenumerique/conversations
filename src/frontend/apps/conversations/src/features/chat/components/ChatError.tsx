@@ -51,8 +51,8 @@ export const ChatError = ({
       $padding={{ left: '13px' }}
     >
       {isProviderError ? (
-        <Box $direction="row" $gap="12px" $align="center">
-          <Text $variation="700" $size="1.375rem" $theme="greyscale">
+        <Box $direction="row" $gap="6px" $align="center">
+          <Text $variation="550" $theme="greyscale">
             {getChatErrorMessage(t, errorType)}
           </Text>
           {statusPageUrl && showStatusLink && (
@@ -68,7 +68,7 @@ export const ChatError = ({
                 textDecoration: 'none',
               }}
             >
-              <Icon iconName="info" $size="1.375rem" $withThemeInherited />
+              <Icon iconName="info" $size="1em" $withThemeInherited />
             </a>
           )}
         </Box>

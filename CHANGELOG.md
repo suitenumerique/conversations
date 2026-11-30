@@ -28,6 +28,7 @@ and this project adheres to
 - 🚸(front) make the whole sidebar row clickable
 - ⬆️(back) upgrade python dependencies
 - ⬆️(front) upgrade javascript dependencies
+- 🚸(front) shorten and shrink the model error message
 
 ### Fixed
 
