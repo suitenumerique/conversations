@@ -517,6 +517,24 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
       <Box
         $display="block"
         $width={`${message.role === 'user' ? 'auto' : '100%'}`}
+        $css={
+          message.role === 'user'
+            ? `
+              /* The prompt's copy button shows only while the message is
+                 hovered or focused, on devices that can hover. */
+              @media (hover: hover) {
+                .user-message-actions {
+                  opacity: 0;
+                  transition: opacity 0.15s ease;
+                }
+                &:hover .user-message-actions,
+                &:focus-within .user-message-actions {
+                  opacity: 1;
+                }
+              }
+            `
+            : undefined
+        }
       >
         {attachments.length > 0 && (
           <Box>
@@ -748,6 +766,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
         </Box>
         {message.role === 'user' && hasTextContent && (
           <Box
+            className="user-message-actions"
             $direction="row"
             $justify="flex-end"
             $margin={{ top: 'tiny' }}
