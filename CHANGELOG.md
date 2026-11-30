@@ -21,6 +21,7 @@ and this project adheres to
 
 ### Changed
 
+- ♻️(back) move the generic connector code into chat/connectors
 - 🔨(project) bump backend, publiccode and changelog on release
 - 📝(doc) redraw the architecture diagram
 - ⚡️(back) speed up the sidebar conversation list

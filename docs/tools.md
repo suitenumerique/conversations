@@ -297,8 +297,9 @@ goes away mid-turn owes the same notice as one that never answered, but a tool
 that simply replies with an error, or a call the model got the arguments wrong
 for, does not — the server was reached. Both reach the stream as the same
 retryable tool error, so the two are told apart at the tool-call boundary
-instead: `ConnectorToolset` wraps the connector's toolset and reports only the
-failures that never got an answer (`is_connector_unreachable`). Argument
+instead: `ConnectorToolset` (`chat/connectors/runtime.py`) wraps the connector's
+toolset and reports only the failures that never got an answer
+(`is_connector_unreachable`, `chat/connectors/errors.py`). Argument
 validation fails before the call reaches that wrapper, so it cannot be mistaken
 for an outage.
 
