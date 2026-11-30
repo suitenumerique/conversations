@@ -1,3 +1,5 @@
+import { getCSRFToken } from '@/api';
+
 import { User } from './api/types';
 import { LOGIN_URL, LOGOUT_URL, PATH_AUTH_LOCAL_STORAGE } from './conf';
 
@@ -30,6 +32,22 @@ export const gotoLogin = (withRedirect = true) => {
   window.location.replace(LOGIN_URL);
 };
 
+/**
+ * Log out with a POST form submission: the backend refuses GET logout (CSRF),
+ * and a navigation (not fetch) lets it redirect to the identity provider.
+ */
 export const gotoLogout = () => {
-  window.location.replace(LOGOUT_URL);
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = LOGOUT_URL;
+  form.style.display = 'none';
+
+  const csrfInput = document.createElement('input');
+  csrfInput.type = 'hidden';
+  csrfInput.name = 'csrfmiddlewaretoken';
+  csrfInput.value = getCSRFToken() ?? '';
+  form.appendChild(csrfInput);
+
+  document.body.appendChild(form);
+  form.submit();
 };

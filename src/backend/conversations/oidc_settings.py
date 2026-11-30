@@ -124,6 +124,8 @@ class OIDCSettings:
         environ_prefix=None,
     )
 
+    # Logout must stay POST-only (CSRF-protected): a GET logout lets any site
+    # log users out (and start IdP logout) with a plain link.
     ALLOW_LOGOUT_GET_METHOD = values.BooleanValue(
-        default=True, environ_name="ALLOW_LOGOUT_GET_METHOD", environ_prefix=None
+        default=False, environ_name="ALLOW_LOGOUT_GET_METHOD", environ_prefix=None
     )
