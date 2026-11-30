@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- 🔧(project) pin node 24 in a .nvmrc shared by CI and local dev
+
+## [Unreleased]
+
 ### Added
 
 - ✨(back) read La Suite Docs documents from pasted Docs links
