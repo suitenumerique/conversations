@@ -186,7 +186,7 @@ async def test_instrumentation_brave_is_measured_by_endpoint(metrics_enabled):
 async def test_instrumentation_staan_is_measured(metrics_enabled):
     """A Staan search is measured."""
     metrics_enabled.STAAN_API_KEY = "a-key"
-    respx.get(STAAN_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
+    respx.post(STAAN_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
     labels = {"service": "staan", "operation": "search", "status": "200"}
     before = sample(OUTGOING_DURATION, **labels)
 

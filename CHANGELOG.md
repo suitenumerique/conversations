@@ -32,6 +32,7 @@ and this project adheres to
 
 ### Fixed
 
+- 🐛(back) allow routing Staan searches to its fresher index
 - 🐛(back) list pasted Docs links that were read as sources of the answer
 - 🔒️(back) match emails ignoring the ASCII case only
 - 🐛(back) stop claiming a template or style was applied to a slide deck

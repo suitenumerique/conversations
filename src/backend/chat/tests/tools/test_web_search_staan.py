@@ -1,7 +1,7 @@
 """Tests for the Staan web search tool."""
 
+import json
 from unittest.mock import Mock
-from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -63,24 +63,37 @@ def test_resolve_staan_market_from_language(settings, language, expected_market)
 @pytest.mark.asyncio
 @respx.mock
 async def test_staan_search_sends_search_parameters():
-    """Market and the API-side limits must be forwarded to the Staan API."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    """The query, market and API-side limits go in a JSON body, no domain filter by default."""
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(status_code=200, json={"web": {"results": []}}),
     )
 
     await staan_search("climate tech", "en-us")
 
     request = respx.calls[0].request
-    query_string = parse_qs(request.url.query.decode("utf-8"))
-
-    assert query_string["q"] == ["climate tech"]
-    assert query_string["market"] == ["en-us"]
-    assert query_string["extra_snippets"] == ["true"]
-    assert query_string["max_snippets"] == ["3"]
-    assert query_string["min_score"] == ["0.1"]
+    assert json.loads(request.content) == {
+        "q": "climate tech",
+        "market": "en-us",
+        "extra_snippets": True,
+        "max_snippets": 3,
+        "min_score": 0.1,
+    }
     assert request.headers["Authorization"] == "Bearer test-staan-key"
-    # The API rejects any count other than 10, so we must not send one at all.
-    assert "count" not in query_string
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_staan_search_sends_exclude_domains(settings):
+    """STAAN_EXCLUDE_DOMAINS is forwarded as exclude_domains."""
+    settings.STAAN_EXCLUDE_DOMAINS = ["example.invalid"]
+    respx.post(STAAN_SEARCH_URL).mock(
+        return_value=httpx.Response(status_code=200, json={"web": {"results": []}}),
+    )
+
+    await staan_search("climate tech", "en-us")
+
+    body = json.loads(respx.calls[0].request.content)
+    assert body["exclude_domains"] == ["example.invalid"]
 
 
 @pytest.mark.asyncio
@@ -204,7 +217,7 @@ def test_format_staan_tolerates_a_null_web_block(payload):
 @respx.mock
 async def test_web_search_staan_success(mocked_context):
     """A successful search returns the formatted results and their sources."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(
             status_code=200,
             json={
@@ -233,7 +246,7 @@ async def test_web_search_staan_success(mocked_context):
 @respx.mock
 async def test_web_search_staan_empty_results(mocked_context):
     """No usable result must let the model retry instead of answering from memory."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(status_code=200, json={"web": {"results": []}}),
     )
 
@@ -247,7 +260,7 @@ async def test_web_search_staan_empty_results(mocked_context):
 @respx.mock
 async def test_web_search_staan_missing_web_key(mocked_context):
     """An unexpected payload must not crash the tool."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(status_code=200, json={"query": {"market": "fr-fr"}}),
     )
 
@@ -261,7 +274,7 @@ async def test_web_search_staan_missing_web_key(mocked_context):
 @respx.mock
 async def test_web_search_staan_tolerates_a_null_query_block(mocked_context):
     """A null `query` must not turn a usable search into an unexpected-error dead end."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(
             status_code=200,
             json={
@@ -289,7 +302,7 @@ async def test_web_search_staan_tolerates_a_null_query_block(mocked_context):
 @pytest.mark.parametrize("status_code", [429, 500, 503])
 async def test_web_search_staan_retryable_http_errors(mocked_context, status_code):
     """Rate limiting and server errors must be retryable."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(status_code=status_code, json={"error": "nope"}),
     )
 
@@ -301,7 +314,7 @@ async def test_web_search_staan_retryable_http_errors(mocked_context, status_cod
 @respx.mock
 async def test_web_search_staan_client_error_is_not_retryable(mocked_context):
     """A client error must stop the search and be explained to the user."""
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(status_code=400, json={"error": "bad request"}),
     )
 
@@ -319,7 +332,7 @@ async def test_web_search_staan_client_error_is_not_retryable(mocked_context):
 )
 async def test_web_search_staan_network_errors_are_retryable(mocked_context, side_effect):
     """Transient network failures must be retryable, not dead ends."""
-    respx.get(STAAN_SEARCH_URL).mock(side_effect=side_effect)
+    respx.post(STAAN_SEARCH_URL).mock(side_effect=side_effect)
 
     with pytest.raises(ModelRetry):
         await web_search_staan(mocked_context, "network error")
@@ -331,7 +344,7 @@ async def test_web_search_staan_soft_fails_on_last_retry(mocked_context):
     """On the last retry the tool must return a message instead of raising."""
     mocked_context.tool_name = "web_search"
     mocked_context.retries = {"web_search": 1}
-    respx.get(STAAN_SEARCH_URL).mock(
+    respx.post(STAAN_SEARCH_URL).mock(
         return_value=httpx.Response(status_code=200, json={"web": {"results": []}}),
     )
 

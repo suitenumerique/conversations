@@ -35,6 +35,36 @@ def test_out_of_range_min_snippet_score_raises(min_score):
     assert "STAAN_MIN_SNIPPET_SCORE" in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    "exclude_domains",
+    [[f"site{index}.fr" for index in range(21)], ["http:example.com"], ["example.com/?q=1"]],
+)
+def test_invalid_exclude_domains_raises(exclude_domains):
+    """The API answers 400 above 20 domains or on a malformed one: fail at boot."""
+
+    class TestSettings(Base):
+        """Fake test settings with an invalid domain filter."""
+
+        STAAN_EXCLUDE_DOMAINS = exclude_domains
+
+    with pytest.raises(ValueError) as excinfo:
+        TestSettings().post_setup()
+
+    assert "STAAN_EXCLUDE_DOMAINS" in str(excinfo.value)
+
+
+def test_valid_exclude_domains_do_not_raise():
+    """Staan's documented formats, example.com and example.com/path, are accepted."""
+
+    class TestSettings(Base):
+        """Fake test settings with a valid domain filter."""
+
+        STAAN_EXCLUDE_DOMAINS = ["example.invalid", "service-public.gouv.fr/particuliers"]
+
+    # Should not raise
+    TestSettings().post_setup()
+
+
 def test_default_snippet_limits_do_not_raise():
     """The shipped defaults must be inside the range the API accepts."""
 
