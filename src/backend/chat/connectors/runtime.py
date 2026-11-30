@@ -17,7 +17,7 @@ from chat.connectors.errors import CONNECTOR_UNAVAILABLE_ERRORS, is_connector_un
 # What the model is shown in place of a tool result the connector never gave.
 # Still worded for data.gouv, the only connector so far.
 UNREACHABLE_MESSAGE = (
-    "data.gouv.fr could not be reached. Do not call its tools again for this request."
+    "Connector could not be reached. Do not call its tools again for this request."
 )
 
 # Named after the module this code came from, so log filters and alerts keyed
