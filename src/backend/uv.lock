@@ -575,7 +575,7 @@ wheels = [
 
 [[package]]
 name = "conversations"
-version = "0.0.29"
+version = "0.0.30"
 source = { editable = "." }
 dependencies = [
     { name = "argon2-cffi" },

@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.0.30] - 2026-11-30
+
 ### Added
 
 - ✨(back) read La Suite Docs documents from pasted Docs links
@@ -650,7 +652,9 @@ and this project adheres to
 - ✨(onboarding) add activation code logic for launch #62
 - 💄(chat) add code highlighting for LLM responses #67
 
-[unreleased]: https://github.com/suitenumerique/conversations/compare/v0.0.29...main
+[unreleased]: https://github.com/suitenumerique/conversations/compare/v0.0.30...main
+
+[0.0.30]: https://github.com/suitenumerique/conversations/compare/v0.0.29...v0.0.30
 
 [0.0.29]: https://github.com/suitenumerique/conversations/compare/v0.0.28...v0.0.29
 
