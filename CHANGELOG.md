@@ -13,6 +13,7 @@ and this project adheres to
 - ⬆️(front) upgrade javascript dependencies and fix CVEs
 - ⬆️(back) upgrade python dependencies
 - ➖(front) draw the loading spinner as an svg and drop lottie-react
+- ⬆️(front) upgrade nginx base image to alpine3.24
 
 ### Removed
 

@@ -48,7 +48,7 @@ ENV VITE_PRODUCT_NAME=${PRODUCT_NAME}
 RUN yarn build
 
 # ---- Front-end image ----
-FROM nginxinc/nginx-unprivileged:alpine3.22 AS frontend-production
+FROM nginx/nginx-unprivileged:alpine3.24 AS frontend-production
 
 # Upgrade system packages to install security updates
 USER root
