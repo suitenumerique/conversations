@@ -7,6 +7,7 @@ from lasuite.oidc_login.urls import urlpatterns as oidc_urls
 from rest_framework.routers import DefaultRouter
 
 from core.api import viewsets
+from core.authentication.views import OIDCLogoutCallbackView, OIDCLogoutView
 from core.file_upload.enums import FileToLLMMode
 
 from chat.views import (
@@ -41,6 +42,13 @@ urlpatterns = [
         include(
             [
                 *router.urls,
+                # Before oidc_urls so they take precedence over the library views.
+                path("logout/", OIDCLogoutView.as_view(), name="oidc_logout_custom"),
+                path(
+                    "logout-callback/",
+                    OIDCLogoutCallbackView.as_view(),
+                    name="oidc_logout_callback",
+                ),
                 *oidc_urls,
                 path(
                     "llm-configuration/", LLMConfigurationView.as_view(), name="llm-configuration"

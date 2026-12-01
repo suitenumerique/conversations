@@ -12,6 +12,7 @@ and this project adheres to
 
 - ⬆️(front) upgrade javascript dependencies and fix CVEs
 - ⬆️(back) upgrade python dependencies
+- ✨(back) restrict sign-in to allowed email domains
 
 ## [0.0.30] - 2026-11-30
 
