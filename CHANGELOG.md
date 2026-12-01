@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.0.31] - 2026-12-01
+
 ### Changed
 
 - ⬆️(front) upgrade javascript dependencies and fix CVEs
@@ -663,7 +665,9 @@ and this project adheres to
 - ✨(onboarding) add activation code logic for launch #62
 - 💄(chat) add code highlighting for LLM responses #67
 
-[unreleased]: https://github.com/suitenumerique/conversations/compare/v0.0.30...main
+[unreleased]: https://github.com/suitenumerique/conversations/compare/v0.0.31...main
+
+[0.0.31]: https://github.com/suitenumerique/conversations/compare/v0.0.30...v0.0.31
 
 [0.0.30]: https://github.com/suitenumerique/conversations/compare/v0.0.29...v0.0.30
 
