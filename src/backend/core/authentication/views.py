@@ -5,6 +5,8 @@ from django.http import HttpResponseRedirect
 from lasuite.oidc_login.views import (
     OIDCAuthenticationCallbackView as LaSuiteOIDCAuthenticationCallbackView,
 )
+from lasuite.oidc_login.views import OIDCLogoutCallbackView as LaSuiteOIDCLogoutCallbackView
+from lasuite.oidc_login.views import OIDCLogoutView as LaSuiteOIDCLogoutView
 
 from core.authentication.backends import OIDCRoleAccessDenied
 
@@ -32,3 +34,40 @@ class OIDCAuthenticationCallbackView(LaSuiteOIDCAuthenticationCallbackView):
             return super().get(request)
         except OIDCRoleAccessDenied:
             return HttpResponseRedirect(f"{self.failure_url.rstrip('/')}{ACCESS_DENIED_PATH}")
+
+
+class OIDCLogoutView(LaSuiteOIDCLogoutView):
+    """Logout view that also ends the identity provider session of a denied user.
+
+    A user denied by the access policy never gets a Django login, but the OIDC
+    flow has already stored their ID token in the session and the identity
+    provider session stays open. The parent view only logs out authenticated
+    users, so signing in again would silently reuse the denied account. When an
+    ID token is in the session, send the user to the provider's logout endpoint
+    anyway so they can sign in with another account.
+    """
+
+    def post(self, request):
+        """Start the provider logout for a denied user, else defer to the parent."""
+        if not request.user.is_authenticated and request.session.get("oidc_id_token"):
+            logout_response = self.construct_oidc_logout_response(request)
+            if logout_response is not None:
+                request.session.modified = True
+                request.session.save()
+                return logout_response
+        return super().post(request)
+
+
+class OIDCLogoutCallbackView(LaSuiteOIDCLogoutCallbackView):
+    """Logout callback that clears the session of a denied user.
+
+    The parent view only cleans up authenticated sessions; a denied user's
+    session would keep their ID token after the provider logout.
+    """
+
+    def get(self, request):
+        """Flush an unauthenticated session, else defer to the parent."""
+        if not request.user.is_authenticated:
+            request.session.flush()
+            return HttpResponseRedirect(self.redirect_url)
+        return super().get(request)
