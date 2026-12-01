@@ -12,6 +12,7 @@ from pydantic_ai.exceptions import ModelHTTPError, ToolFailed
 from pydantic_ai.messages import ToolCallPart
 
 from chat import models
+from chat.docs_client import docs_document_url
 from chat.tools.exceptions import ModelCannotRetry, UserContentModelRetry
 
 logger = structlog.get_logger(__name__)
@@ -127,3 +128,10 @@ def soft_fail_last_invalid_tool_call(
         "probably needs something this tool cannot do. You must explain this to the user "
         "and not try to answer based on your knowledge."
     )
+
+
+def attachment_source(attachment: models.ChatConversationAttachment) -> str:
+    """The source a tool cites for an attachment: a Docs snapshot is its Docs URL."""
+    if attachment.docs_document_id:
+        return docs_document_url(attachment.docs_document_id)
+    return attachment.file_name

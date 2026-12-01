@@ -86,7 +86,7 @@ def _setup_conversation(attachment_specs):
     Build a conversation, attachments, and a real RunContext in one sync block.
 
     `attachment_specs` is a list of dicts with keys: file_name, content,
-    write (optional, default True).
+    write (optional, default True), docs_document_id (optional).
     Returns (ctx, attachments) where attachments preserves the input order.
     """
     user = UserFactory()
@@ -98,6 +98,7 @@ def _setup_conversation(attachment_specs):
             uploaded_by=user,
             file_name=spec["file_name"],
             content_type="text/plain",
+            docs_document_id=spec.get("docs_document_id"),
         )
         if spec.get("write", True):
             default_storage.save(attachment.key, ContentFile(spec["content"].encode("utf-8")))
@@ -234,6 +235,27 @@ async def test_document_summarize_multiple_documents(mock_summarization_agent):
 
     assert result.return_value == "Combined summary"
     assert result.metadata["sources"] == {"doc1.txt", "doc2.txt"}
+
+
+@pytest.mark.asyncio
+async def test_document_summarize_cites_docs_snapshot_by_url(mock_summarization_agent, settings):
+    """A Docs snapshot is cited by its Docs URL, any other attachment by its name."""
+    settings.DOCS_BASE_URL = "https://docs.example.com/"
+    docs_id = uuid.uuid4()
+    ctx, _ = await _setup_conversation(
+        [
+            {"file_name": "Note.md", "content": "alpha " * 30, "docs_document_id": docs_id},
+            {"file_name": "report.txt", "content": "beta " * 30},
+        ]
+    )
+
+    with mock_summarization_agent(FunctionModel(mocked_summary)):
+        result = await document_summarize(ctx, instructions=None)
+
+    assert result.metadata["sources"] == {
+        f"https://docs.example.com/docs/{docs_id}/",
+        "report.txt",
+    }
 
 
 @pytest.mark.asyncio

@@ -522,6 +522,20 @@ async def test_conversation_documents_reach_the_agent_verbatim():
 
 
 @pytest.mark.asyncio
+async def test_a_docs_snapshot_is_cited_by_its_docs_url(settings):
+    """The deck cites a Docs snapshot by its URL; the model still reads its name."""
+    settings.DOCS_BASE_URL = "https://docs.example.com/"
+    docs_id = uuid.uuid4()
+    ctx, conversation, _user = await setup_context()
+    await add_document(conversation, "Le budget.", file_name="Note.md", docs_document_id=docs_id)
+
+    result = await run_tool(ctx)
+
+    assert result.metadata["sources"] == [f"https://docs.example.com/docs/{docs_id}/"]
+    assert '["Note.md"]' in result.return_value
+
+
+@pytest.mark.asyncio
 async def test_documents_cannot_break_out_of_their_tags():
     """
     The tags wrapping the sources end with a secret drawn for every deck, so
@@ -912,8 +926,10 @@ async def test_a_style_change_keeps_the_content_word_for_word():
     asking the agent to write it again.
     """
     ctx, conversation, _user = await setup_context()
+    # Stored before decks kept their source URLs: cited by name.
     await persist_tool_returns(
-        conversation, stored_deck(style=PresentationStyle(title_color="#000091"))
+        conversation,
+        stored_deck(style=PresentationStyle(title_color="#000091"), source_names=["rapport.md"]),
     )
 
     def respond(_messages, _info):
@@ -925,7 +941,7 @@ async def test_a_style_change_keeps_the_content_word_for_word():
     assert stored.presentation == Presentation.model_validate(DECK)
     assert stored.style == PresentationStyle(title_color="#000091", text_size=20)
     assert "was updated" in result.return_value
-    assert result.metadata["sources"] == []
+    assert result.metadata["sources"] == ["rapport.md"]
 
     deck = await sync_to_async(read_deck)(result.metadata["url"])
     title_run = deck.slides[1].shapes[0].text_frame.paragraphs[0].runs[0]

@@ -13,7 +13,7 @@ from chat.tools.descriptions import (
     DOCUMENT_SEARCH_RAG_SYSTEM_PROMPT,
     DOCUMENT_SEARCH_RAG_TOOL_DESCRIPTION,
 )
-from chat.tools.utils import resolve_attachment_by_id
+from chat.tools.utils import attachment_source, resolve_attachment_by_id
 
 
 def add_document_rag_search_tool(agent: Agent) -> None:
@@ -60,24 +60,22 @@ def add_document_rag_search_tool(agent: Agent) -> None:
             read_only_collection_id=read_only_collection_id,
         )
 
-        document_name: str | None = None
-        rag_document_id: str | None = None
-        if document_id is not None:
-            conv_attachments = await sync_to_async(list)(
-                conversation.attachments.filter(content_type__startswith=TEXT_MIME_PREFIX).order_by(
+        attachments = await sync_to_async(list)(
+            conversation.attachments.filter(content_type__startswith=TEXT_MIME_PREFIX).order_by(
+                "created_at", "id"
+            )
+        )
+        if project is not None:
+            attachments += await sync_to_async(list)(
+                project.attachments.filter(content_type__startswith=TEXT_MIME_PREFIX).order_by(
                     "created_at", "id"
                 )
             )
-            project_attachments: list = []
-            if project is not None:
-                project_attachments = await sync_to_async(list)(
-                    project.attachments.filter(content_type__startswith=TEXT_MIME_PREFIX).order_by(
-                        "created_at", "id"
-                    )
-                )
-            selected_attachment = resolve_attachment_by_id(
-                conv_attachments + project_attachments, document_id
-            )
+
+        document_name: str | None = None
+        rag_document_id: str | None = None
+        if document_id is not None:
+            selected_attachment = resolve_attachment_by_id(attachments, document_id)
 
             # Converted attachments are stored as markdown blobs (e.g. "report.pdf.md")
             # while RAG metadata keeps the original file name (e.g. "report.pdf").
@@ -115,10 +113,22 @@ def add_document_rag_search_tool(agent: Agent) -> None:
                 "information."
             )
 
+        # A hit on a Docs snapshot is cited by its Docs URL. Any other keeps the
+        # name the backend gave it: "report.pdf", not its "report.pdf.md" companion.
+        docs_sources_by_rag_id = {
+            attachment.rag_document_id: attachment_source(attachment)
+            for attachment in attachments
+            if attachment.rag_document_id and attachment.docs_document_id
+        }
         return ToolReturn(
             return_value=rag_results.data,
             content="",
-            metadata={"sources": {result.url for result in rag_results.data}},
+            metadata={
+                "sources": {
+                    docs_sources_by_rag_id.get(result.document_id, result.url)
+                    for result in rag_results.data
+                }
+            },
         )
 
     @agent.instructions

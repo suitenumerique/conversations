@@ -100,6 +100,24 @@ describe('SourceItem', () => {
     });
   });
 
+  it('prefers the title sent with the source over the fetched one', () => {
+    render(
+      <SourceItem
+        index={1}
+        url="https://docs.example.com/docs/1/"
+        sourceTitle="Meeting notes"
+        metadata={{
+          title: 'docs.example.com',
+          favicon: null,
+          loading: false,
+          error: false,
+        }}
+      />,
+    );
+    expect(screen.getByText('Meeting notes')).toBeInTheDocument();
+    expect(screen.queryByText('docs.example.com')).not.toBeInTheDocument();
+  });
+
   describe('favicon rendering', () => {
     it('shows Website label while loading', () => {
       render(

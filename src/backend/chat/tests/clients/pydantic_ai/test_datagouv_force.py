@@ -240,6 +240,8 @@ async def test_a_failed_tool_result_streams_the_notice(service):
         supports_streaming=True,
         fake_streaming_delay=0,
         datagouv=service._datagouv,
+        seen_source_urls=set(),
+        source_titles={},
     )
     events = [
         event async for event in mapper._handle_call_tools_node(MagicMock(stream=stream), None)

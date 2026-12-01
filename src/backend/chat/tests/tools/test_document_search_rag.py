@@ -36,10 +36,15 @@ def _albert_response(*, data=None, usage=None):
     }
 
 
-def _albert_chunk(content="snippet", document_name="doc.pdf", score=0.9):
+def _albert_chunk(content="snippet", document_name="doc.pdf", score=0.9, document_id=None):
     return {
         "method": "semantic",
-        "chunk": {"id": 1, "content": content, "metadata": {"document_name": document_name}},
+        "chunk": {
+            "id": 1,
+            "document_id": document_id,
+            "content": content,
+            "metadata": {"document_name": document_name},
+        },
         "score": score,
     }
 
@@ -101,6 +106,53 @@ def _tool_function():
     add_document_rag_search_tool(agent)
     # pylint: disable=protected-access
     return agent._function_toolset.tools["document_search_rag"].function
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_cites_docs_snapshot_by_docs_url(albert_settings):
+    """Only a Docs snapshot is cited by URL; other hits keep the name Albert gives."""
+    albert_settings.DOCS_BASE_URL = "https://docs.example.com/"
+    docs_id = uuid.uuid4()
+    _, conversation, _, _ = await _make_conversation_and_attachments()
+    await sync_to_async(ChatConversationAttachmentFactory)(
+        conversation=conversation,
+        uploaded_by=conversation.owner,
+        file_name="Note.md",
+        content_type="text/markdown",
+        rag_document_id="42",
+        docs_document_id=docs_id,
+    )
+    # Re-indexing a conversation puts the id on the Markdown companion of a PDF.
+    await sync_to_async(ChatConversationAttachmentFactory)(
+        conversation=conversation,
+        uploaded_by=conversation.owner,
+        file_name="converted.pdf.md",
+        content_type="text/markdown",
+        conversion_from="123/attachments/converted.pdf",
+        rag_document_id="43",
+    )
+    respx.post(_search_url(albert_settings)).mock(
+        return_value=Response(
+            200,
+            json=_albert_response(
+                data=[
+                    _albert_chunk(document_name="Note.md", document_id=42),
+                    _albert_chunk(document_name="Note.md", document_id=42),
+                    _albert_chunk(document_name="converted.pdf", document_id=43),
+                    _albert_chunk(document_name="other.pdf", document_id=99),
+                ]
+            ),
+        )
+    )
+
+    result = await _tool_function()(
+        _run_context(conversation, conversation.owner), query="what is the deadline?"
+    )
+
+    assert result.metadata == {
+        "sources": {f"https://docs.example.com/docs/{docs_id}/", "converted.pdf", "other.pdf"}
+    }
 
 
 def test_document_search_rag_schema_accepts_document_id():

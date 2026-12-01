@@ -85,12 +85,15 @@ interface SourceMetadata {
 interface SourceItemProps {
   index: number;
   url: string;
+  /** Title sent with the source, shown instead of the one fetched from the page. */
+  sourceTitle?: string;
   metadata?: SourceMetadata;
 }
 
 export const SourceItem: React.FC<SourceItemProps> = ({
   index,
   url,
+  sourceTitle,
   metadata,
 }) => {
   const [title, setTitle] = useState<string | null>(metadata?.title || null);
@@ -302,7 +305,7 @@ export const SourceItem: React.FC<SourceItemProps> = ({
             {index} · {renderWebType()}{' '}
             {new URL(url).hostname ? `| ${new URL(url).hostname}` : ''}
           </Box>
-          <Text style={webDescriptionStyle}>{title}</Text>
+          <Text style={webDescriptionStyle}>{sourceTitle || title}</Text>
         </StyledLink>
       </Box>
     </Box>

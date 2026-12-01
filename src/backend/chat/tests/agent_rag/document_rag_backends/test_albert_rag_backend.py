@@ -47,6 +47,7 @@ def _one_result_albert_response():
                 "method": "semantic",
                 "chunk": {
                     "id": 1,
+                    "document_id": 42,
                     "content": "snippet from doc",
                     "metadata": {"document_name": "report.pdf"},
                 },
@@ -140,6 +141,9 @@ def test_search_returns_results_with_usage(albert_backend):
     assert results.data[0].url == "report.pdf"
     assert results.data[0].content == "snippet from doc"
     assert results.data[0].score == pytest.approx(0.9)
+    # Kept to cite the attachment, never shown to the model.
+    assert results.data[0].document_id == "42"
+    assert "document_id" not in results.data[0].model_dump()
     assert results.usage.prompt_tokens == 10
     assert results.usage.completion_tokens == 20
 

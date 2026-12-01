@@ -12,6 +12,7 @@ class Chunk(BaseModel):
 
     object: Literal["chunk"] = "chunk"
     id: int
+    document_id: int | None = None
     metadata: Dict[str, Any]
     content: str
 

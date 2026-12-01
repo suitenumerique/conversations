@@ -43,6 +43,7 @@ from chat.tokens import compute_document_budget, count_approx_tokens, truncate_t
 from chat.tools.document_summarize import read_document_content, summarize_documents
 from chat.tools.exceptions import ModelCannotRetry
 from chat.tools.utils import (
+    attachment_source,
     last_model_retry_soft_fail,
     prompt_boundary,
     resolve_attachment_by_id,
@@ -101,6 +102,9 @@ class StoredPresentation(BaseModel):
     # Storage key of the user's pptx the deck copies its slides from, if any.
     template_key: str = ""
     source_names: list[str] = []
+    # What the deck cites: a Docs snapshot by its URL. Empty on decks stored
+    # before it was kept, which cite `source_names`.
+    source_urls: list[str] = []
     # Undo steps back from a version to the one it was made from; a restored
     # version keeps its id, so undoing again goes one step further back.
     version_id: str = Field(default_factory=lambda: secrets.token_hex(8))
@@ -274,10 +278,10 @@ async def condense_sources(ctx: RunContext, documents: list[tuple[str, str]]) ->
 
 async def build_sources(
     ctx: RunContext, attachments: list, boundary: str, budget: int
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[models.ChatConversationAttachment]]:
     """
     Return the source material for the deck, within ``budget`` tokens, and the
-    names of the documents used.
+    attachments used.
 
     Documents are given verbatim when they all fit the budget. Otherwise, those
     within their fair share of the budget stay verbatim and the longer ones go
@@ -285,10 +289,11 @@ async def build_sources(
     the summary is cut to the remaining budget should it still exceed it. An
     unreadable document is skipped rather than failing the whole deck.
     """
-    documents = []
+    documents, read = [], []
     for attachment in attachments:
         try:
             documents.append(await read_document_content(attachment))
+            read.append(attachment)
         except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             # Not the traceback: a parsing error can quote the document.
             logger.warning(
@@ -305,16 +310,17 @@ async def build_sources(
     ]
     verbatim = "\n\n".join(blocks)
     if count_approx_tokens(verbatim) <= budget:
-        return verbatim, [name for name, _content in documents]
+        return verbatim, read
 
     share = budget // len(documents)
-    kept, kept_names, too_long = [], [], []
-    for document, block in zip(documents, blocks, strict=True):
+    kept, kept_attachments, too_long, too_long_attachments = [], [], [], []
+    for document, block, attachment in zip(documents, blocks, read, strict=True):
         if count_approx_tokens(block) <= share:
             kept.append(block)
-            kept_names.append(document[0])
+            kept_attachments.append(attachment)
         else:
             too_long.append(document)
+            too_long_attachments.append(attachment)
 
     # The verbatim documents and the wrapping tags count against the budget too.
     summary_budget = (
@@ -326,7 +332,7 @@ async def build_sources(
         # No room left to summarize the long documents: leave them out rather
         # than citing documents the agent never saw.
         logger.warning("presentation_sources_no_budget")
-        return "\n\n".join(kept), kept_names
+        return "\n\n".join(kept), kept_attachments
 
     logger.info("presentation_sources_condensing")
     summary = await condense_sources(ctx, too_long)
@@ -335,15 +341,15 @@ async def build_sources(
         summary = truncate_to_tokens(summary, summary_budget)
     return (
         "\n\n".join([*kept, SUMMARY_WRAPPER.format(boundary=boundary, summary=summary)]),
-        kept_names + [name for name, _content in too_long],
+        kept_attachments + too_long_attachments,
     )
 
 
 async def prepare_sources(
     ctx: RunContext, attachments: list, template: TemplateOutline | None = None
-) -> tuple[str, str, list[str]]:
+) -> tuple[str, str, list[models.ChatConversationAttachment]]:
     """
-    Return the source material, the secret suffix of its tags and the document names.
+    Return the source material, the secret suffix of its tags and the attachments used.
 
     The user's slides share the prompt with the sources: the sources get the budget
     the slides leave.
@@ -353,13 +359,13 @@ async def prepare_sources(
     if template is not None:
         budget -= count_approx_tokens(template.description)
     try:
-        sources, source_names = await build_sources(ctx, attachments, boundary, budget)
+        sources, used = await build_sources(ctx, attachments, boundary, budget)
     except ModelRetry, ModelCannotRetry:
         raise
     except Exception as exc:
         logger.exception("presentation_sources_unexpected_error")
         raise ModelCannotRetry("The source documents could not be prepared.") from exc
-    return sources, boundary, source_names
+    return sources, boundary, used
 
 
 def build_agent_prompt(
@@ -581,7 +587,7 @@ async def save_presentation(
         ),
         metadata={
             "url": url,
-            "sources": stored.source_names,
+            "sources": stored.source_urls or stored.source_names,
             PRESENTATION_METADATA_KEY: stored.model_dump(mode="json"),
         },
     )
@@ -639,7 +645,8 @@ async def generate_presentation(  # noqa: PLR0913 # pylint: disable=too-many-arg
         for attachment in await get_source_attachments(ctx.deps.conversation, document_ids)
         if not template_key or attachment.conversion_from != template_key
     ]
-    sources, boundary, source_names = await prepare_sources(ctx, attachments, template)
+    sources, boundary, used = await prepare_sources(ctx, attachments, template)
+    source_names = [attachment.file_name for attachment in used]
 
     presentation = await run_presentation_agent(
         ctx,
@@ -678,6 +685,7 @@ async def generate_presentation(  # noqa: PLR0913 # pylint: disable=too-many-arg
             style=style or PresentationStyle(),
             source_ids=[str(attachment.id) for attachment in attachments],
             source_names=source_names,
+            source_urls=[attachment_source(attachment) for attachment in used],
             template_key=template_key,
         ),
         f"The presentation was generated with {len(presentation.slides)} slides"
@@ -731,7 +739,11 @@ async def update_presentation(
 
     stored = decks[-1]
     presentation, template = stored.presentation, None
-    source_ids, source_names = stored.source_ids, stored.source_names
+    source_ids, source_names, source_urls = (
+        stored.source_ids,
+        stored.source_names,
+        stored.source_urls,
+    )
     missing_note = ""
     if instructions:
         # Content changes go through the agent, with the deck's sources read
@@ -745,7 +757,9 @@ async def update_presentation(
             )
         if stored.template_key:
             template = await load_template_outline(stored.template_key)
-        sources, boundary, source_names = await prepare_sources(ctx, attachments, template)
+        sources, boundary, used = await prepare_sources(ctx, attachments, template)
+        source_names = [attachment.file_name for attachment in used]
+        source_urls = [attachment_source(attachment) for attachment in used]
         source_ids = [str(attachment.id) for attachment in attachments]
         presentation = await run_presentation_agent(
             ctx,
@@ -759,6 +773,7 @@ async def update_presentation(
             "style": stored.style.updated_with(style) if style else stored.style,
             "source_ids": source_ids,
             "source_names": source_names,
+            "source_urls": source_urls,
             "version_id": secrets.token_hex(8),
             "parent_id": stored.version_id,
         }

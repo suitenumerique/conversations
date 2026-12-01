@@ -12,6 +12,11 @@ and this project adheres to
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
 
+### Fixed
+
+- 🐛(back) cite each source once per turn, Docs documents by URL #982
+- 🚸(front) show the title of a Docs document in the sources
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

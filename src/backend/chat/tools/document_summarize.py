@@ -20,6 +20,7 @@ from chat.agents.summarize import SummarizationAgent
 from chat.constants import TABULAR_MIME_TYPES, TEXT_MIME_PREFIX
 from chat.tools.exceptions import ModelCannotRetry
 from chat.tools.utils import (
+    attachment_source,
     last_model_retry_soft_fail,
     prompt_boundary,
     resolve_attachment_by_id,
@@ -37,7 +38,9 @@ def read_document_content(doc):
 
 async def _read_documents_safely(text_attachment, document_id):
     """
-    Read each attachment from object storage individually so that one
+    Return the `(name, content)` and the sources of the readable attachments.
+
+    Each one is read from object storage individually so that one
     unreadable file (missing key, transient S3 error, decoding failure)
     does not abort the whole summarization. Behavior depends on whether
     the user targeted a specific document:
@@ -47,10 +50,11 @@ async def _read_documents_safely(text_attachment, document_id):
       - document_id None -> degrade gracefully: log the failure and skip the
         bad doc; keep summarizing the others.
     """
-    documents = []
+    documents, sources = [], set()
     for doc in text_attachment:
         try:
             documents.append(await read_document_content(doc))
+            sources.add(attachment_source(doc))
         except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.warning("summarize_attachment_read_failed", attachment_id=doc.id, exc_info=True)
             if document_id is not None:
@@ -62,7 +66,7 @@ async def _read_documents_safely(text_attachment, document_id):
                     "or provide the document again."
                 ) from exc
             # All-docs summarization: skip this one and keep going.
-    return documents
+    return documents, sources
 
 
 async def _summarize_documents_chunks(documents_chunks, summarization_agent, ctx):
@@ -151,7 +155,7 @@ async def _summarize_text_attachments(
     if document_id is not None:
         text_attachment = [resolve_attachment_by_id(text_attachment, document_id)]
 
-    documents = await _read_documents_safely(text_attachment, document_id)
+    documents, sources = await _read_documents_safely(text_attachment, document_id)
 
     # If every attachment failed to read we have nothing to summarize.
     # Stop here with a clear message rather than feeding an empty list to
@@ -167,7 +171,7 @@ async def _summarize_text_attachments(
 
     return ToolReturn(
         return_value=final_summary,
-        metadata={"sources": {doc[0] for doc in documents}},
+        metadata={"sources": sources},
     )
 
 

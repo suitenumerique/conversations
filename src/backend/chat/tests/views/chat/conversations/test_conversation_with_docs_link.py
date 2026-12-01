@@ -13,8 +13,8 @@ import httpx
 import pytest
 import respx
 from botocore.exceptions import ClientError
-from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.messages import ModelMessage, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from rest_framework import status
 
 from core.feature_flags.flags import FeatureToggle
@@ -193,6 +193,59 @@ def test_docs_link_success_creates_indexed_snapshot(
         assert file.read() == b"# Meeting notes\n\nThe budget is 42 euros."
 
     assert "The budget is 42 euros." in model_instructions[0]
+
+
+@respx.mock
+def test_docs_link_read_by_rag_is_cited_once(
+    api_client,
+    conversation,
+    albert_api,  # pylint: disable=unused-argument
+    mock_ai_agent_service,
+):
+    """
+    A Docs document too large to inline, then searched, is cited once by its Docs URL
+    and title, in the turn that links it and in a later one that does not.
+    """
+    respx.get(_formatted_content_url(DOCUMENT_ID)).mock(
+        return_value=_docs_response(content="The budget is 42 euros. " * 2000)
+    )
+    hit = {
+        "method": "semantic",
+        "chunk": {
+            "id": 1,
+            "document_id": 456,
+            "content": "The budget is 42 euros.",
+            "metadata": {"document_name": "Meeting notes.md"},
+        },
+        "score": 0.9,
+    }
+    respx.post(f"{ALBERT_URL}/search").mock(
+        return_value=httpx.Response(
+            status.HTTP_200_OK,
+            json={"data": [hit, hit], "usage": {"prompt_tokens": 1, "completion_tokens": 0}},
+        )
+    )
+
+    async def agent_model(messages: list[ModelMessage], _info: AgentInfo):
+        if any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
+            yield "The budget is 42 euros."
+        else:
+            yield {0: DeltaToolCall(name="document_search_rag", json_args='{"query": "budget"}')}
+
+    docs_url = f"{DOCS_BASE_URL}docs/{DOCUMENT_ID}/"
+    with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
+        for question in (f"What is the budget in {docs_url}", "Check the budget again"):
+            content = _post_message(api_client, conversation, question)
+
+            assert content.count('"type":"source-url"') == 1
+            assert f'"url":"{docs_url}","title":"Meeting notes"}}' in content
+            conversation.refresh_from_db()
+            sources = [
+                (part.url, part.title)
+                for part in conversation.messages[-1].parts
+                if part.type == "source-url"
+            ]
+            assert sources == [(docs_url, "Meeting notes")]
 
 
 @respx.mock

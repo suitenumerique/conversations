@@ -35,6 +35,7 @@ const SourceItemListComponent: React.FC<SourceItemListProps> = ({
           index={index + 1}
           key={part.sourceId}
           url={part.url}
+          sourceTitle={part.title}
           metadata={getMetadata(part.url)}
         />
       ))}

@@ -22,6 +22,11 @@ class RAGWebResult(BaseModel):
     score: float = Field(
         ..., description="Relevance score of the web result, typically between 0 and 1."
     )
+    document_id: str | None = Field(
+        default=None,
+        exclude=True,
+        description="RAG backend id of the document the chunk comes from, to cite it.",
+    )
 
 
 class RAGWebResults(BaseModel):

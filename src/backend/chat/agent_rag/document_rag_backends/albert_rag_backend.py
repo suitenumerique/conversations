@@ -268,6 +268,11 @@ class AlbertRagBackend(BaseRagBackend):  # pylint: disable=too-many-instance-att
                     url=result.chunk.metadata["document_name"],
                     content=result.chunk.content,
                     score=result.score,
+                    document_id=(
+                        str(result.chunk.document_id)
+                        if result.chunk.document_id is not None
+                        else None
+                    ),
                 )
                 for result in searches.data
             ],

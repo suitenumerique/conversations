@@ -1482,11 +1482,22 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                 type="source-url",
                 sourceId=str(uuid.uuid4()),
                 url=docs_document_url(snapshot.docs_document_id),
+                title=snapshot.file_name.removesuffix(".md"),
             )
             self._docs_link_sources.append(source)
-            yield events_v4.SourcePart(id=source.sourceId, url=source.url)
+            yield events_v4.SourcePart(id=source.sourceId, url=source.url, title=source.title)
         yield events_v4.ToolResultPart(tool_call_id=_tool_call_id, result={"state": "done"})
         yield DocumentParsingResult(success=True, has_documents=True)
+
+    async def _docs_source_titles(self) -> dict[str, str]:
+        """Titles of the conversation's Docs snapshots, by Docs URL."""
+        snapshots = self.conversation.attachments.filter(docs_document_id__isnull=False)
+        return {
+            docs_document_url(document_id): file_name.removesuffix(".md")
+            async for document_id, file_name in snapshots.order_by("created_at").values_list(
+                "docs_document_id", "file_name"
+            )
+        }
 
     def _update_langfuse_trace(self, run_output) -> None:
         """Update the Langfuse trace with the final output, if analytics are enabled."""
@@ -1809,6 +1820,8 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                     supports_streaming=self._support_streaming,
                     fake_streaming_delay=self._fake_streaming_delay,
                     datagouv=self._datagouv,
+                    seen_source_urls={source.url for source in self._docs_link_sources},
+                    source_titles=await self._docs_source_titles(),
                 )
                 try:
                     async for event in mapper.events(run):

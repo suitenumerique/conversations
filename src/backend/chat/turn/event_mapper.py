@@ -72,6 +72,8 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
         supports_streaming: bool,
         fake_streaming_delay: float,
         datagouv: DataGouvConnector,
+        seen_source_urls: set[str],
+        source_titles: dict[str, str],
     ):
         self._trail = trail
         self._meter = meter
@@ -80,6 +82,10 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
         self._supports_streaming = supports_streaming
         self._fake_streaming_delay = fake_streaming_delay
         self._datagouv = datagouv
+        # Each source is cited once a turn, even when several tools return it.
+        self._seen_source_urls = seen_source_urls
+        # Titles by URL, for the sources the browser cannot read the title of.
+        self._source_titles = source_titles
         self.state = StreamingState()
 
     async def events(self, run) -> AsyncGenerator[events_v4.Event, None]:
@@ -243,11 +249,17 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
         if isinstance(event.part, ToolReturnPart):
             if event.part.metadata and (sources := event.part.metadata.get("sources")):
                 for source_url in sources:
+                    if source_url in self._seen_source_urls:
+                        continue
+                    self._seen_source_urls.add(source_url)
                     source_id = str(uuid.uuid4())
+                    title = self._source_titles.get(source_url)
                     self.state.ui_sources.append(
-                        SourceUrlUIPart(type="source-url", sourceId=source_id, url=source_url)
+                        SourceUrlUIPart(
+                            type="source-url", sourceId=source_id, url=source_url, title=title
+                        )
                     )
-                    yield events_v4.SourcePart(id=source_id, url=source_url)
+                    yield events_v4.SourcePart(id=source_id, url=source_url, title=title)
             # The UI gets the chart instead of the text the model reads.
             chart = tool_chart(event.part)
             yield events_v4.ToolResultPart(
