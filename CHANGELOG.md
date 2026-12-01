@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ⬆️(front) upgrade javascript dependencies and fix CVEs
+
 ## [0.0.30] - 2026-11-30
 
 ### Added
