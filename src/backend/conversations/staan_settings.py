@@ -38,3 +38,13 @@ class StaanSettings:
         environ_name="STAAN_MIN_SNIPPET_SCORE",
         environ_prefix=None,
     )
+    STAAN_EXCLUDE_DOMAINS = values.ListValue(
+        default=None,
+        help_text=(
+            "Domains sent as exclude_domains on every search (max 20, lowercase, no scheme "
+            "or www). Any value routes Staan to its fresher index: example.invalid (RFC "
+            "2606) gets it without excluding a real site. Unset, no filter is sent."
+        ),
+        environ_name="STAAN_EXCLUDE_DOMAINS",
+        environ_prefix=None,
+    )

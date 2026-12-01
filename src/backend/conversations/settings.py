@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/3.1/ref/settings/
 # pylint: disable=too-many-lines
 
 import os
+import re
 import stat
 import tempfile
 import tomllib
@@ -1137,6 +1138,19 @@ class Base(
                 "STAAN_MIN_SNIPPET_SCORE must be between 0 and 1, "
                 f"got {cls.STAAN_MIN_SNIPPET_SCORE}."
             )
+
+        exclude_domains = cls.STAAN_EXCLUDE_DOMAINS or []
+        if len(exclude_domains) > 20:
+            raise ValueError(
+                f"STAAN_EXCLUDE_DOMAINS accepts at most 20 domains, got {len(exclude_domains)}."
+            )
+
+        for domain in exclude_domains:
+            if not re.fullmatch(r"(?!www\.)[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9._/-]*)?", domain):
+                raise ValueError(
+                    "STAAN_EXCLUDE_DOMAINS entries must look like example.com or "
+                    f"example.com/path (lowercase, no scheme, no www), got {domain!r}."
+                )
 
     @classmethod
     def setup_prometheus_metrics(cls):

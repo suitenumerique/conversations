@@ -64,10 +64,14 @@ async def staan_search(query: str, market: str) -> dict:
     params = {
         "q": query,
         "market": market,
-        "extra_snippets": "true" if settings.STAAN_SEARCH_EXTRA_SNIPPETS else "false",
+        "extra_snippets": settings.STAAN_SEARCH_EXTRA_SNIPPETS,
         "max_snippets": settings.STAAN_MAX_SNIPPETS_PER_URL,
         "min_score": settings.STAAN_MIN_SNIPPET_SCORE,
     }
+    # Undocumented Staan behaviour: any domain filter routes the search to a fresher
+    # index, even one naming a domain that cannot exist.
+    if settings.STAAN_EXCLUDE_DOMAINS:
+        params["exclude_domains"] = settings.STAAN_EXCLUDE_DOMAINS
 
     headers = {
         "Authorization": f"Bearer {settings.STAAN_API_KEY}",
@@ -76,17 +80,17 @@ async def staan_search(query: str, market: str) -> dict:
     try:
         async with httpx.AsyncClient(timeout=settings.STAAN_API_TIMEOUT) as client:
             with instrumentation.outgoing_request("staan", "search") as observed:
-                response = await client.get(
+                response = await client.post(
                     STAAN_SEARCH_URL,
-                    params=params,
+                    json=params,
                     headers=headers,
                 )
                 observed.status = response.status_code
                 response.raise_for_status()
             return response.json()
 
-    # httpx renders the failing request url, query string included, into str(exc), so
-    # the logs below report the status and the endpoint instead: never the user's query.
+    # The query travels in the POST body, so it is not in the url; the logs below still
+    # report only the status and the endpoint, never the exception or the response body.
     except httpx.HTTPStatusError as exc:
         status_code = exc.response.status_code
         if status_code == 429:

@@ -145,6 +145,7 @@ from chat.clients.schema import (
     ImagePostRunActions,
     PreparedHistory,
 )
+from chat.connectors.runtime import enter_mcp_toolsets
 from chat.constants import (
     ACCESS_FULL_CONTEXT,
     HISTORY_SUMMARY_CLAIM_DEAD_GRACE_SECONDS,
@@ -168,7 +169,7 @@ from chat.document_context_builder import (
 )
 from chat.enums import CollectionIndexState
 from chat.llm_configuration import get_model_configuration
-from chat.mcp_servers import DataGouvConnector, enter_mcp_toolsets
+from chat.mcp_servers import DataGouvConnector
 from chat.rate_limiting import get_cooldown_remaining
 from chat.stream_chunks import persist as persist_leftover_chunks
 from chat.tasks import index_conversation_document_task, summarize_conversation_history
@@ -185,12 +186,13 @@ from chat.tools.descriptions import (
     SELF_DOCUMENTATION_SYSTEM_PROMPT,
     SELF_DOCUMENTATION_TOOL_DESCRIPTION,
     TABULAR_SYSTEM_PROMPT,
+    UPDATE_PRESENTATION_TOOL_DESCRIPTION,
     WEB_SEARCH_TOOL_DESCRIPTION,
 )
 from chat.tools.document_generic_search_rag import add_document_rag_search_tool_from_setting
 from chat.tools.document_search_rag import add_document_rag_search_tool
 from chat.tools.document_summarize import document_summarize, document_summarize_project
-from chat.tools.generate_presentation import generate_presentation
+from chat.tools.generate_presentation import generate_presentation, update_presentation
 from chat.tools.self_documentation import build_self_documentation_payload
 from chat.tools.tabular import describe_tables, query_table
 from chat.tools.utils import soft_fail_last_invalid_tool_call
@@ -294,6 +296,8 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self._turn_started_at = 0.0
         # Per-turn chunk state, replaced by _clean at the start of every stream.
         self._trail = TurnTrail(conversation, log=self._turn_log)
+        # Docs documents read before the run: sources no tool result reports.
+        self._docs_link_sources: List[SourceUrlUIPart] = []
 
         self._langfuse_available = settings.LANGFUSE_ENABLED
         self._store_analytics = self._langfuse_available and user.allow_conversation_analytics
@@ -639,6 +643,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         """
         self._last_stop_check = 0
         self._last_finish_reason = None
+        self._docs_link_sources = []
         self._meter = TokenMeter(self.user.pk, self.conversation_agent.configuration)
         self._turn_started_at = time.monotonic()
         # A new run id scopes this turn's chunks, so a turn running at the same
@@ -1289,7 +1294,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self._web_search_tool_registered = True
 
     def _setup_presentation_tool(self) -> None:
-        """Register the slide deck generation tool when the feature is enabled."""
+        """Register the slide deck generation and update tools when the feature is enabled."""
         if self._presentation_tool_registered or not self._is_presentation_generation_enabled:
             return
 
@@ -1302,6 +1307,16 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         async def generate_presentation_tool(ctx: RunContext, *args, **kwargs) -> ToolReturn:
             """Wrap the generate_presentation tool to provide context and add the tool."""
             return await generate_presentation(ctx, *args, **kwargs)
+
+        @self.conversation_agent.tool(
+            name="update_presentation",
+            retries=1,
+            description=UPDATE_PRESENTATION_TOOL_DESCRIPTION,
+        )
+        @functools.wraps(update_presentation)
+        async def update_presentation_tool(ctx: RunContext, *args, **kwargs) -> ToolReturn:
+            """Wrap the update_presentation tool to provide context and add the tool."""
+            return await update_presentation(ctx, *args, **kwargs)
 
         self._presentation_tool_registered = True
 
@@ -1462,6 +1477,14 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             yield DocumentParsingResult(success=False, has_documents=conversation_has_own_documents)
             return
         await delete_replaced_snapshots(self.conversation, snapshots)
+        for snapshot in snapshots:
+            source = SourceUrlUIPart(
+                type="source-url",
+                sourceId=str(uuid.uuid4()),
+                url=docs_document_url(snapshot.docs_document_id),
+            )
+            self._docs_link_sources.append(source)
+            yield events_v4.SourcePart(id=source.sourceId, url=source.url)
         yield events_v4.ToolResultPart(tool_call_id=_tool_call_id, result={"state": "done"})
         yield DocumentParsingResult(success=True, has_documents=True)
 
@@ -1806,7 +1829,11 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                 usage = AgentUsage.from_run(run.usage)
 
         async for event in self._finalize_conversation(
-            new_messages, run_output, usage, mapper.state.ui_sources, image_actions
+            new_messages,
+            run_output,
+            usage,
+            self._docs_link_sources + mapper.state.ui_sources,
+            image_actions,
         ):
             yield event
 

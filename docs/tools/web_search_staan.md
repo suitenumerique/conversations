@@ -32,8 +32,10 @@ never fetches or extracts anything on its own.
 | `STAAN_SEARCH_EXTRA_SNIPPETS` | `True` | Ask the API to fetch the pages and return scored chunks |
 | `STAAN_MAX_SNIPPETS_PER_URL` | `3` | Sent as `max_snippets` (the API accepts 1 to 10). The only lever on search size — see below |
 | `STAAN_MIN_SNIPPET_SCORE` | `0.1` | Sent as `min_score`; chunks below it are filtered by the API |
+| `STAAN_EXCLUDE_DOMAINS` | `None` | Comma-separated domains sent as `exclude_domains` (max 20, lowercase, no scheme or `www.`). Unset, no filter is sent — see below |
 
-The endpoint is not configurable: `STAAN_SEARCH_URL` pins
+The search is sent as a `POST` with a JSON body (Staan documents `GET` and `POST` as otherwise
+identical, but `exclude_domains` is `POST`-only). The endpoint is not configurable: `STAAN_SEARCH_URL` pins
 `https://api.staan.ai/v2/search/web` because `format_staan` parses that version's response
 shape, and every environment talks to the same Staan instance.
 
@@ -60,6 +62,23 @@ documented chunk size, and it does not cover the main snippets at all. Raising `
 raises the cost of every search in proportion, and a larger tool response also counts toward the
 conversation summarization budget, so it can trigger summarization earlier in a conversation.
 
+### Why a placeholder domain filter
+
+Plain Staan searches return stale results: on our evaluation queries, the same query sent with
+any `exclude_domains` filter came back with results months to years fresher, sharing almost no
+urls with the plain search. Any domain filter — even one naming a domain that cannot exist —
+switches Staan to this fresher path. This is **undocumented Staan behaviour**, used as a quick
+win while we ask Staan for a supported option.
+
+- Set `STAAN_EXCLUDE_DOMAINS=example.invalid` to opt in: `.invalid` is reserved (RFC 2606), so no
+  real site is ever excluded.
+- The same setting can later carry a real blocklist without new code.
+- `site:` / `-site:` operators in the query are merged with the filter by Staan and count toward
+  the same 20-entry limit; `site:` searches keep working unchanged.
+- Trade-offs: the fresh path is slower (up to ~4 s observed, well under `STAAN_API_TIMEOUT`) and
+  returns more results Staan cannot read, so some sources come with less page text.
+- **Rollback**: unset `STAAN_EXCLUDE_DOMAINS` and restart; the key is then not sent.
+
 ## Behaviour
 
 - **Market**: resolved per conversation from the UI language (`ContextDeps.language`), falling
@@ -77,9 +96,8 @@ conversation summarization budget, so it can trigger summarization earlier in a 
   never surfaces that exception to its caller. A `ModelRetry` raised on the last allowed attempt
   is returned the same way.
 - **Logging**: search failures log the status code and the bare endpoint only. Neither the user's
-  query nor the provider's response body is logged — httpx renders the full request url, query
-  string included, into `str(exc)`, so the exception is deliberately not interpolated into the
-  log line.
+  query nor the provider's response body is logged. The query travels in the `POST` body, not in
+  the url, and the exception is still deliberately not interpolated into the log line.
 
 ## Limitations compared to Brave
 
@@ -88,7 +106,7 @@ conversation summarization budget, so it can trigger summarization earlier in a 
 | `safesearch` (we run `moderate`) | **none** — switching to Staan means no SafeSearch filtering |
 | `spellcheck` | **none** |
 | `country` | covered by `market` |
-| `result_filter` | only `include_domains` / `exclude_domains`, POST-only, not implemented here |
+| `result_filter` | only `include_domains` / `exclude_domains`; `exclude_domains` is set from `STAAN_EXCLUDE_DOMAINS` |
 
 **Supported markets**: `fr-fr`, `en-us`, `de-de`. Any other UI language silently falls back to
 `en-us`.

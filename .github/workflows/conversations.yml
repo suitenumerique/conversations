@@ -261,6 +261,7 @@ jobs:
         uses: numerique-gouv/action-trivy-cache/security-trivy-critical@d6e94cfb488f03a0b3e8b8739aad94e74d24d8da # main
         with:
           skip-files: src/mail/yarn.lock
+          trivyignores: .trivyignore.yaml
 
   security-trivy:
     permissions:
@@ -272,3 +273,4 @@ jobs:
         uses: numerique-gouv/action-trivy-cache/security-trivy@d6e94cfb488f03a0b3e8b8739aad94e74d24d8da # main
         with:
           skip-files: src/mail/yarn.lock
+          trivyignores: .trivyignore.yaml

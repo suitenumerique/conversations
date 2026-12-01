@@ -8,8 +8,9 @@ assertions run against the same shape types production uses.
 
 import pptx
 import pytest
+from pptx.util import Pt
 
-from chat.file_generation.renderer import render
+from chat.file_generation.renderer import render, render_into_table
 from chat.file_generation.templates.generic import TEMPLATE_PATH
 
 BODY_LAYOUT = "Titre et textes 1 colonne"
@@ -131,6 +132,46 @@ def test_nested_bullets_keep_their_level(placeholder):
     assert levels == [0, 0, 1]
 
 
+@pytest.mark.parametrize(
+    "markdown,expected",
+    [
+        pytest.param(
+            "- un\n  - imbriqué\n    - très imbriqué\n- deux",
+            [(0, "un"), (1, "imbriqué"), (2, "très imbriqué"), (0, "deux")],
+            id="two-space-nesting",
+        ),
+        pytest.param(
+            "**Pour les agents** :\n- moins de trajets\n- plus de souplesse",
+            [(0, "Pour les agents :"), (0, "moins de trajets"), (0, "plus de souplesse")],
+            id="list-under-text",
+        ),
+        pytest.param(
+            "1. Sobriété numérique\n- Rationaliser les usages\n- Limiter le stockage",
+            [
+                (0, "1. Sobriété numérique"),
+                (0, "Rationaliser les usages"),
+                (0, "Limiter le stockage"),
+            ],
+            id="bullets-after-numbered",
+        ),
+        pytest.param(
+            "1. Sobriété\n    - usages\n    - stockage\n2. Éco-conception",
+            [(0, "1. Sobriété"), (1, "usages"), (1, "stockage"), (0, "2. Éco-conception")],
+            id="bullets-nested-in-numbered",
+        ),
+        pytest.param("2. Les trois scénarios", [(0, "2. Les trois scénarios")], id="start-number"),
+    ],
+)
+def test_lists_written_loosely_render_as_lists(placeholder, markdown, expected):
+    """
+    Lists as models write them (nested by 2 spaces, with no blank line before
+    them or between kinds, numbered from any start) render as proper lists.
+    """
+    render(placeholder, markdown)
+
+    assert [(p.level, p.text) for p in placeholder.text_frame.paragraphs] == expected
+
+
 def test_ordered_lists_are_numbered(placeholder):
     """Ordered items are prefixed with their number as plain text."""
     render(placeholder, "1. un\n2. deux")
@@ -160,3 +201,31 @@ def test_a_table_takes_over_the_whole_field(slide, placeholder):
     render(placeholder, "Du texte avant\n\n| A |\n|---|\n| 1 |")
 
     assert "Du texte avant" not in table_of(slide).cell(0, 0).text
+
+
+def test_refilling_a_table_keeps_the_cells_that_do_not_change(slide, placeholder):
+    """Only the cells whose text changes are rewritten, the others keep their formatting."""
+    render(placeholder, "| A | B |\n|---|---|\n| 1 | 2 |")
+    table = table_of(slide)
+    table.cell(1, 0).text_frame.paragraphs[0].runs[0].font.size = Pt(9)
+
+    render_into_table(table, "| A | B |\n|---|---|\n| 1 | 3 |")
+
+    assert table.cell(1, 0).text_frame.paragraphs[0].runs[0].font.size == Pt(9)
+    assert table.cell(1, 1).text == "3"
+
+
+def test_refilling_a_table_adds_the_rows_it_lacks(slide, placeholder):
+    """A refilled table grows with copies of its last row, sized as its rewritten cells were."""
+    render(placeholder, "| A | B |\n|---|---|\n| 1 | 2 |")
+    table = table_of(slide)
+    table.cell(1, 1).text_frame.paragraphs[0].runs[0].font.size = Pt(9)
+
+    render_into_table(table, "| A | B |\n|---|---|\n| 1 | 3 |\n| 4 | 5 |")
+
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["A", "B"],
+        ["1", "3"],
+        ["4", "5"],
+    ]
+    assert table.cell(2, 1).text_frame.paragraphs[0].runs[0].font.size == Pt(9)

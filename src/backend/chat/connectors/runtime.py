@@ -1,0 +1,94 @@
+"""The toolset the agent sees for a connector, and how it is entered."""
+
+import asyncio
+from collections.abc import Callable
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
+from typing import Any
+
+import structlog
+from pydantic_ai import RunContext
+from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.toolsets import AbstractToolset, ToolsetTool, WrapperToolset
+
+from chat.clients.schema import ContextDeps
+from chat.connectors.errors import CONNECTOR_UNAVAILABLE_ERRORS, is_connector_unreachable
+
+# What the model is shown in place of a tool result the connector never gave.
+# Still worded for data.gouv, the only connector so far.
+UNREACHABLE_MESSAGE = (
+    "Connector could not be reached. Do not call its tools again for this request."
+)
+
+# Named after the module this code came from, so log filters and alerts keyed
+# on it keep matching.
+logger = structlog.get_logger("chat.mcp_servers")
+
+
+@dataclass
+class ConnectorToolset(WrapperToolset[ContextDeps]):
+    """A connector's toolset as the agent sees it: its tools and their instruction.
+
+    It is the tool-call boundary: an outage is reported once, then returned to
+    the model as a failed result rather than a retry, and the server is not
+    called again for the rest of the turn.
+    """
+
+    on_unreachable: Callable[[str], None]
+    instructions: Callable[[], str]
+    down: bool = field(default=False, init=False)
+
+    @property
+    def prefix(self) -> str:
+        """The wrapped connector's prefix, so logs still name the connector."""
+        return getattr(self.wrapped, "prefix", "unknown")
+
+    async def get_instructions(self, ctx: RunContext[ContextDeps]) -> str:
+        """The connector's instruction, read on every model request.
+
+        Never the server's own (`include_instructions=False`).
+        """
+        return self.instructions()
+
+    async def call_tool(
+        self,
+        name: str,
+        tool_args: dict[str, Any],
+        ctx: RunContext[ContextDeps],
+        tool: ToolsetTool[ContextDeps],
+    ) -> Any:
+        if self.down:
+            raise ToolFailed(UNREACHABLE_MESSAGE)
+        try:
+            return await super().call_tool(name, tool_args, ctx, tool)
+        except Exception as error:
+            if not is_connector_unreachable(error):
+                raise
+            self.down = True
+            self.on_unreachable(name)
+            raise ToolFailed(UNREACHABLE_MESSAGE) from error
+
+
+async def enter_mcp_toolsets(
+    stack: AsyncExitStack,
+    toolsets: list[AbstractToolset[ContextDeps]],
+    timeout: float | None,
+) -> list[AbstractToolset[ContextDeps]]:
+    """Connect to each toolset, dropping the ones that cannot be reached.
+
+    A connector that is down is logged and left out of the turn, never failing it.
+    `timeout` (None for no limit) bounds the whole connection, transport included,
+    which the MCP client's own init_timeout does not.
+    """
+    connected = []
+    for toolset in toolsets:
+        try:
+            async with asyncio.timeout(timeout):
+                connected.append(await stack.enter_async_context(toolset))
+        except CONNECTOR_UNAVAILABLE_ERRORS:
+            logger.warning(
+                "connector_unavailable",
+                connector_id=getattr(toolset, "prefix", "unknown"),
+                exc_info=True,
+            )
+    return connected

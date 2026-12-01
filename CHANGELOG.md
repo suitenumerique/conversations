@@ -8,25 +8,48 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ⬆️(front) upgrade javascript dependencies and fix CVEs
+- ⬆️(back) upgrade python dependencies
+- ✨(back) restrict sign-in to allowed email domains
+
+## [0.0.30] - 2026-11-30
+
 ### Added
 
 - ✨(back) read La Suite Docs documents from pasted Docs links
 - 🔊(back) correlate Sentry, Langfuse and logs through the request id
 - 📝(project) add publiccode.yml
 - ✨(back) build slide decks from attached documents at the requested length
-- ✨(back) restrict sign-in to allowed email domains
+- ✨(back) build a generated slide deck out of the user's own pptx
+- ✨(back) restyle and edit a generated slide deck from the conversation
+- 🔒️(front) add security headers to frontend responses
+- ✨(front) add a copy button to user messages
 
 ### Changed
 
+- ♻️(back) move the generic connector code into chat/connectors
 - 🔨(project) bump backend, publiccode and changelog on release
 - 📝(doc) redraw the architecture diagram
+- ⚡️(back) speed up the sidebar conversation list
+- ⚡️(back) speed up the job that de-indexes inactive collections
+- 🚸(front) make the whole sidebar row clickable
+- ⬆️(back) upgrade python dependencies
+- ⬆️(front) upgrade javascript dependencies
+- 🚸(front) shorten and shrink the model error message
 
 ### Fixed
 
+- 🐛(back) allow routing Staan searches to its fresher index
+- 🐛(back) list pasted Docs links that were read as sources of the answer
 - 🔒️(back) match emails ignoring the ASCII case only
 - 🐛(back) stop claiming a template or style was applied to a slide deck
 - 🔒️(back) keep untrusted text inside its summary prompt blocks
 - ✅(back) scope the admin stored size test to its own rows
+- 🐛(front) show the thinking spinner whenever the answer is not moving
+- 🐛(front) translate the user menu in the user's language
+- 🐛(front) read the terms of service link from the theme customization
 
 ## [0.0.29] - 2026-11-15
 
@@ -635,7 +658,9 @@ and this project adheres to
 - ✨(onboarding) add activation code logic for launch #62
 - 💄(chat) add code highlighting for LLM responses #67
 
-[unreleased]: https://github.com/suitenumerique/conversations/compare/v0.0.29...main
+[unreleased]: https://github.com/suitenumerique/conversations/compare/v0.0.30...main
+
+[0.0.30]: https://github.com/suitenumerique/conversations/compare/v0.0.29...v0.0.30
 
 [0.0.29]: https://github.com/suitenumerique/conversations/compare/v0.0.28...v0.0.29
 

@@ -47,6 +47,10 @@ const chatActionIconProps = {
 
 type TruncationMetadata = { truncated?: boolean };
 
+// How long streaming text may stay unchanged before the answer says it is
+// still working.
+const TEXT_STALL_MS = 3000;
+
 const isMessageTruncated = (message: UIMessage): boolean =>
   (message.metadata as TruncationMetadata | undefined)?.truncated === true;
 
@@ -195,6 +199,7 @@ const getStreamingToolLabel = (
     case 'summarize':
       return t('Summarizing...');
     case 'generate_presentation':
+    case 'update_presentation':
       return t('Generating the slides...');
     case 'calculate':
       return t('Calculating...');
@@ -378,15 +383,57 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
     [],
   );
 
-  // Once the summary lands, the turn keeps streaming with an empty bubble until
-  // the model emits its first answer token. Without this the progress bar just
-  // vanishes and nothing replaces it, which reads as a stall.
-  const showPostSummarizationLoader =
+  // v5 flips the status to 'streaming' on the first chunk that touches the
+  // message, which is often not visible text: reasoning (never rendered), a
+  // tool that has finished while the model reads its output, or an empty text
+  // part. The conversation-level "Thinking..." is gone by then, so the turn
+  // must say it is still working until text is the latest thing on screen.
+  // The same holds once the summary lands: the progress bar vanishes and
+  // nothing else replaces it.
+  const isWaitingForText = React.useMemo(() => {
+    const lastContentPart = [...message.parts]
+      .reverse()
+      .find(
+        (part) =>
+          part.type === 'text' ||
+          part.type === 'reasoning' ||
+          isToolUIPart(part),
+      );
+    return !(lastContentPart?.type === 'text' && lastContentPart.text.trim());
+  }, [message.parts]);
+
+  // A running tool shows its own loader, and so does the summary bar until it
+  // hides itself.
+  const hasToolLoader = toolInvocationParts.some(
+    (part) => part.state !== 'output-available',
+  );
+  const isSummarizationBarVisible =
+    !!conversationSummarizeInvocation && !isSummarizationBarHidden;
+
+  // Streaming text is its own progress signal, until it stops growing: a
+  // provider slowdown mid-answer otherwise reads as a frozen, finished reply.
+  // Holds the text the timer last fired on, so any new token clears it.
+  const [stalledText, setStalledText] = React.useState<string | null>(null);
+  const isStreamingText =
+    isCurrentlyStreaming && status === 'streaming' && !isWaitingForText;
+  React.useEffect(() => {
+    if (!isStreamingText) {
+      return;
+    }
+    const timeout = window.setTimeout(
+      () => setStalledText(textContent),
+      TEXT_STALL_MS,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [isStreamingText, textContent]);
+  const isTextStalled = isStreamingText && stalledText === textContent;
+
+  const showThinkingLoader =
     isCurrentlyStreaming &&
     status === 'streaming' &&
-    isSummarizationBarHidden &&
-    !textContent &&
-    !activeToolInvocation;
+    (isWaitingForText || isTextStalled) &&
+    !hasToolLoader &&
+    !isSummarizationBarVisible;
 
   // Memoize the streaming content split to avoid recreating components in JSX
   const { completedBlocks, pending } = React.useMemo(() => {
@@ -430,6 +477,24 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
     onOpenSources(message.id);
   }, [onOpenSources, message.id]);
 
+  const copyButton = (
+    <Button
+      size="nano"
+      color="neutral"
+      variant="tertiary"
+      onClick={handleCopy}
+      aria-label={isCopied ? t('Copied') : t('Copy')}
+      icon={
+        isCopied ? (
+          <CheckmarkIcon {...chatActionIconProps} />
+        ) : (
+          <ClipboardIcon {...chatActionIconProps} />
+        )
+      }
+      className="c__button--neutral action-chat-button"
+    ></Button>
+  );
+
   return (
     <Box
       data-message-id={message.id}
@@ -452,6 +517,24 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
       <Box
         $display="block"
         $width={`${message.role === 'user' ? 'auto' : '100%'}`}
+        $css={
+          message.role === 'user'
+            ? `
+              /* The prompt's copy button shows only while the message is
+                 hovered or focused, on devices that can hover. */
+              @media (hover: hover) {
+                .user-message-actions {
+                  opacity: 0;
+                  transition: opacity 0.15s ease;
+                }
+                &:hover .user-message-actions,
+                &:focus-within .user-message-actions {
+                  opacity: 1;
+                }
+              }
+            `
+            : undefined
+        }
       >
         {attachments.length > 0 && (
           <Box>
@@ -468,34 +551,46 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
         >
           {/* Message content */}
           {textContent && (
-            <Box
-              ref={contentRef}
-              className="mainContent-chat"
-              data-testid={
-                message.role === 'assistant'
-                  ? 'assistant-message-content'
-                  : undefined
-              }
-            >
+            <>
+              {/* Kept outside the copied subtree so rich-text pastes don't
+                  include the accessibility label. */}
               <p className="sr-only">
                 {message.role === 'user'
                   ? t('You said: ')
                   : t('Assistant IA replied: ')}
               </p>
-              {message.role === 'user' ? (
-                <Text
-                  as="p"
-                  $css="white-space: pre-wrap; display: block;"
-                  $theme="greyscale"
-                  $variation="850"
-                >
-                  {textContent}
-                </Text>
-              ) : (
-                // Render completed blocks as markdown, pending block as plain text
-                <BlocksList blocks={completedBlocks} pending={pending} />
-              )}
-            </Box>
+              <Box
+                ref={contentRef}
+                className="mainContent-chat"
+                data-testid={
+                  message.role === 'assistant'
+                    ? 'assistant-message-content'
+                    : undefined
+                }
+              >
+                {message.role === 'user' ? (
+                  <Text
+                    as="p"
+                    $css="white-space: pre-wrap; display: block;"
+                    $theme="greyscale"
+                    $variation="850"
+                  >
+                    {/* Explicit <br> so line breaks survive rich-text copy:
+                        editors like Docs collapse newlines in pasted HTML
+                        and ignore the white-space style. */}
+                    {textContent.split('\n').map((line, index) => (
+                      <React.Fragment key={index}>
+                        {index > 0 && <br />}
+                        {line}
+                      </React.Fragment>
+                    ))}
+                  </Text>
+                ) : (
+                  // Render completed blocks as markdown, pending block as plain text
+                  <BlocksList blocks={completedBlocks} pending={pending} />
+                )}
+              </Box>
+            </>
           )}
 
           <Box $direction="column" $gap="2">
@@ -521,7 +616,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
                   />
                 </Box>
               )}
-            {showPostSummarizationLoader && (
+            {showThinkingLoader && (
               <Box
                 $direction="row"
                 $align="center"
@@ -622,21 +717,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
                 $margin={{ top: 'base' }}
               >
                 <Box $direction="row" $gap="4px">
-                  <Button
-                    size="nano"
-                    color="neutral"
-                    variant="tertiary"
-                    onClick={handleCopy}
-                    aria-label={isCopied ? t('Copied') : t('Copy')}
-                    icon={
-                      isCopied ? (
-                        <CheckmarkIcon {...chatActionIconProps} />
-                      ) : (
-                        <ClipboardIcon {...chatActionIconProps} />
-                      )
-                    }
-                    className="c__button--neutral action-chat-button"
-                  ></Button>
+                  {copyButton}
                   {docsBaseUrl &&
                     conversationId &&
                     message.id &&
@@ -683,6 +764,17 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
               </Box>
             )}
         </Box>
+        {message.role === 'user' && hasTextContent && (
+          <Box
+            className="user-message-actions"
+            $direction="row"
+            $justify="flex-end"
+            $margin={{ top: 'tiny' }}
+            $css="clear: both;"
+          >
+            {copyButton}
+          </Box>
+        )}
       </Box>
     </Box>
   );

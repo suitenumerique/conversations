@@ -11,7 +11,7 @@ from io import BytesIO
 
 import pptx
 import pytest
-from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 
 from chat.file_generation.builder import (
     PresentationBuildError,
@@ -20,6 +20,7 @@ from chat.file_generation.builder import (
 )
 from chat.file_generation.entities import Presentation, Slide, SlideType
 from chat.file_generation.templates import GENERIC_TEMPLATE
+from chat.file_generation.templates.generic import TEMPLATE_PATH
 
 
 def build_deck(slides):
@@ -48,6 +49,27 @@ def test_every_slide_type_has_a_layout():
         assert GENERIC_TEMPLATE.get_layout(slide_type) is not None
 
 
+def test_the_template_has_the_edited_layouts():
+    """
+    The bundled template was edited by hand: the cover and section layouts each
+    gained a `Sous-titre` placeholder, and the section layout lost its photo area.
+    """
+    layouts = {
+        layout.name: layout for layout in pptx.Presentation(str(TEMPLATE_PATH)).slide_layouts
+    }
+
+    def subtitle_idx(layout_name):
+        (subtitle,) = [p for p in layouts[layout_name].placeholders if p.name == "Sous-titre"]
+        return subtitle.placeholder_format.idx
+
+    assert subtitle_idx("Titre et sous-titre") == 17
+    assert subtitle_idx("Chapitre") == 14
+    assert all(
+        p.placeholder_format.type != PP_PLACEHOLDER.PICTURE
+        for p in layouts["Chapitre"].placeholders
+    )
+
+
 def test_check_template_rejects_an_unknown_layout():
     """A layout name absent from the pptx file is reported, not silently skipped."""
     broken_layout = dataclasses.replace(GENERIC_TEMPLATE.layouts[0], layout_name="Nonexistent")
@@ -72,9 +94,9 @@ def test_check_template_rejects_an_out_of_range_placeholder():
     "slide,expected_layout,expected_texts",
     [
         (
-            Slide(type=SlideType.COVER, title="Titre"),
+            Slide(type=SlideType.COVER, title="Titre", subtitle="Sous-titre"),
             "Titre et sous-titre",
-            {"Titre"},
+            {"Titre", "Sous-titre"},
         ),
         (
             Slide(type=SlideType.SECTION, title="Partie", subtitle="Sous-titre"),
@@ -115,6 +137,20 @@ def test_each_slide_type_uses_its_layout(slide, expected_layout, expected_texts)
     assert set(shape_texts(rendered)) == expected_texts
 
 
+def test_empty_placeholders_are_removed():
+    """No empty placeholder is left for PowerPoint to show as a prompt when editing."""
+    deck = build_deck(
+        [
+            Slide(type=SlideType.COVER, title="Couverture"),
+            Slide(type=SlideType.SECTION, title="Partie"),
+            Slide(type=SlideType.TITLE_ONE_COLUMN, title="Titre", content="Corps"),
+        ]
+    )
+
+    for slide in deck.slides:
+        assert all(shape.text_frame.text.strip() for shape in slide.placeholders)
+
+
 def test_slides_keep_their_order():
     """Slides appear in the order the spec declares them."""
     deck = build_deck(
@@ -129,10 +165,13 @@ def test_slides_keep_their_order():
 
 
 def test_presenter_notes_are_attached():
-    """Slide notes land on the slide's notes page."""
-    deck = build_deck([Slide(type=SlideType.COVER, title="Titre", slide_notes="À dire à l'oral")])
+    """Slide notes land on the slide's notes page, a table as lines of text."""
+    notes = "À dire à l'oral\n\n| Poste | Montant |\n|---|---|\n| Total | 2 M€ |"
+    deck = build_deck([Slide(type=SlideType.COVER, title="Titre", slide_notes=notes)])
 
-    assert deck.slides[0].notes_slide.notes_text_frame.text == "À dire à l'oral"
+    assert deck.slides[0].notes_slide.notes_text_frame.text == (
+        "À dire à l'oral\nPoste | Montant\nTotal | 2 M€"
+    )
 
 
 def test_slides_without_notes_are_left_alone():
@@ -167,9 +206,9 @@ def test_the_placeholder_image_is_stripped_from_generated_decks():
     """The template's dummy mountain graphic never reaches a generated deck."""
     deck = build_deck([Slide(type=SlideType.COVER, title="Titre")])
 
-    cover_layout = deck.slides[0].slide_layout
-    pictures = [s for s in cover_layout.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
-    assert pictures == []
+    for master_or_layout in [*deck.slide_masters, *deck.slide_layouts]:
+        pictures = [s for s in master_or_layout.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
+        assert pictures == []
 
 
 def test_a_deck_needs_at_least_one_slide():

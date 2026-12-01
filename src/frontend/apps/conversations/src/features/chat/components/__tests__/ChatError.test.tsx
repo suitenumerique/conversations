@@ -66,9 +66,7 @@ describe('ChatError', () => {
       { wrapper: AppWrapper },
     );
     expect(
-      screen.getByText(
-        'The AI inference provider is temporarily unavailable. Please try again later.',
-      ),
+      screen.getByText('The AI model did not respond. Please try again later.'),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /retry/i }),
@@ -86,9 +84,7 @@ describe('ChatError', () => {
       { wrapper: AppWrapper },
     );
     expect(
-      screen.getByText(
-        'The AI inference provider is overloaded. Please try again in a few minutes.',
-      ),
+      screen.getByText('The AI model did not respond. Please try again later.'),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /retry/i }),
@@ -106,9 +102,7 @@ describe('ChatError', () => {
       { wrapper: AppWrapper },
     );
     expect(
-      screen.getByText(
-        'Unable to reach the AI inference provider. Please try again later.',
-      ),
+      screen.getByText('The AI model did not respond. Please try again later.'),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /retry/i }),
@@ -127,9 +121,7 @@ describe('ChatError', () => {
       { wrapper: AppWrapper },
     );
     expect(
-      screen.getByText(
-        'The AI inference provider is temporarily unavailable. Please try again later.',
-      ),
+      screen.getByText('The AI model did not respond. Please try again later.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
