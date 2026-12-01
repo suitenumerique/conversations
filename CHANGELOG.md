@@ -11,6 +11,7 @@ and this project adheres to
 ### Changed
 
 - ⬆️(front) upgrade javascript dependencies and fix CVEs
+- ⬆️(back) upgrade python dependencies
 
 ## [0.0.30] - 2026-11-30
 
