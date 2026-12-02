@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) keep deleted projects and chats from being restored #1064
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
