@@ -148,9 +148,10 @@ def test_edit_in_docs_user_message_not_exportable(api_client, conversation_with_
 # ---------------------------------------------------------------------------
 # Successful export
 # ---------------------------------------------------------------------------
-def test_edit_in_docs_success(api_client, settings, conversation_with_messages):
+@pytest.mark.parametrize("prefix", ["", "/impress", "/impress/"])
+def test_edit_in_docs_success(api_client, settings, conversation_with_messages, prefix):
     """A valid request creates a Docs document and returns 201 with docId and docUrl."""
-    settings.DOCS_BASE_URL = "http://docs.example.com/"
+    settings.DOCS_BASE_URL = f"http://docs.example.com{prefix}"
     settings.OIDC_STORE_ACCESS_TOKEN = True
 
     conversation = conversation_with_messages
@@ -170,7 +171,7 @@ def test_edit_in_docs_success(api_client, settings, conversation_with_messages):
     assert response.status_code == status.HTTP_201_CREATED
     data = response.json()
     assert data["docId"] == "doc-abc"
-    assert data["docUrl"] == "http://docs.example.com/docs/doc-abc/"
+    assert data["docUrl"] == f"http://docs.example.com{prefix.rstrip('/')}/docs/doc-abc/"
     mock_create.assert_called_once()
 
 

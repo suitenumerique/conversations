@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) retain the Docs deployment path in generated and pasted URLs #1067
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

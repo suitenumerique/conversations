@@ -14,6 +14,7 @@ from chat.docs_client import (
     DocsDocument,
     DocsFetchError,
     DocsFetchFailure,
+    docs_document_url,
     extract_docs_document_ids,
 )
 
@@ -53,6 +54,15 @@ def test_docs_client_init_api_url_without_trailing_slash(settings):
     # urljoin("http://docs.example.com", "external_api/v1.0/") →
     # "http://docs.example.com/external_api/v1.0/"
     assert client.api_url == "http://docs.example.com/external_api/v1.0/"
+
+
+@pytest.mark.parametrize("trailing_slash", ["", "/"])
+def test_docs_urls_keep_deployment_prefix(settings, trailing_slash):
+    """The API and browser URLs stay under the deployment prefix."""
+    settings.DOCS_BASE_URL = f"https://docs.example.com/impress{trailing_slash}"
+
+    assert DocsClient().api_url == "https://docs.example.com/impress/external_api/v1.0/"
+    assert docs_document_url(DOCUMENT_ID) == f"https://docs.example.com/impress/docs/{DOCUMENT_ID}/"
 
 
 # ---------------------------------------------------------------------------
@@ -286,13 +296,14 @@ def test_extract_docs_document_ids_query_and_fragment(docs_https_base_url):  # p
     assert extract_docs_document_ids(text) == [DOCUMENT_ID]
 
 
-def test_extract_docs_document_ids_base_url_with_path(settings):
+@pytest.mark.parametrize("trailing_slash", ["", "/"])
+def test_extract_docs_document_ids_base_url_with_path(settings, trailing_slash):
     """Docs served under a path prefix only matches links under that prefix."""
-    settings.DOCS_BASE_URL = "https://example.com/impress/"
-    text = (
-        f"https://example.com/docs/{DOCUMENT_ID}/ https://example.com/impress/docs/{DOCUMENT_ID}/"
-    )
-    assert extract_docs_document_ids(text) == [DOCUMENT_ID]
+    settings.DOCS_BASE_URL = f"https://example.com/impress{trailing_slash}"
+    assert extract_docs_document_ids(f"https://example.com/impress/docs/{DOCUMENT_ID}/") == [
+        DOCUMENT_ID
+    ]
+    assert extract_docs_document_ids(f"https://example.com/docs/{DOCUMENT_ID}/") == []
 
 
 # ---------------------------------------------------------------------------
