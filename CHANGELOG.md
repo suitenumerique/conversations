@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) preserve project data when deletion fails #1051
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

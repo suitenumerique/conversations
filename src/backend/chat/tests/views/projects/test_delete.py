@@ -19,7 +19,7 @@ from chat.factories import (
 )
 from chat.models import ChatConversation, ChatProject
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture(name="albert_settings")
@@ -106,6 +106,35 @@ def test_delete_project_drops_rag_collection(api_client, albert_settings):
 
 
 @respx.mock
+def test_failed_project_delete_preserves_conversations_and_files(api_client, albert_settings):
+    """Undo the child deletes and keep external data when the project delete fails."""
+    project = ChatProjectFactory(collection_id="42")
+    conversation = ChatConversationFactory(owner=project.owner, project=project, collection_id="11")
+    attachment = ChatConversationAttachmentFactory(conversation=conversation)
+    project_collection = respx.delete(f"{albert_settings.ALBERT_API_URL}/v1/collections/42").mock(
+        return_value=httpx.Response(status.HTTP_204_NO_CONTENT)
+    )
+    conversation_collection = respx.delete(
+        f"{albert_settings.ALBERT_API_URL}/v1/collections/11"
+    ).mock(return_value=httpx.Response(status.HTTP_204_NO_CONTENT))
+    api_client.force_login(project.owner)
+
+    with (
+        mock.patch.object(ChatProject, "delete", side_effect=RuntimeError("delete failed")),
+        mock.patch("chat.views.helpers.default_storage.delete") as storage_delete,
+        pytest.raises(RuntimeError, match="delete failed"),
+    ):
+        api_client.delete(f"/api/v1.0/projects/{project.pk}/")
+
+    assert ChatProject.objects.filter(id=project.pk).exists()
+    assert project.conversations.filter(id=conversation.pk).exists()
+    assert conversation.attachments.filter(id=attachment.pk).exists()
+    assert not project_collection.called
+    assert not conversation_collection.called
+    storage_delete.assert_not_called()
+
+
+@respx.mock
 def test_delete_project_without_collection_skips_backend(api_client, albert_settings):
     """A project that never indexed anything must not call the RAG backend."""
     project = ChatProjectFactory(collection_id=None)
@@ -172,8 +201,8 @@ def test_delete_project_cleans_up_s3_blobs(api_client):
 
     The bulk cleanup must collect both project-level attachments and
     attachments owned by every child conversation, dedup shared keys
-    (historical markdown companions reuse the original's key), and run
-    before the DB cascade so the queries still resolve to live rows.
+    (historical markdown companions reuse the original's key), and clean up
+    the objects after the DB cascade commits.
     """
     project = ChatProjectFactory()
     conversation = ChatConversationFactory(owner=project.owner, project=project)

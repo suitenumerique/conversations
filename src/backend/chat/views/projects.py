@@ -1,7 +1,8 @@
 """ViewSet for managing chat projects."""
 
 from django.conf import settings
-from django.db.models import Prefetch, Q
+from django.db import transaction
+from django.db.models import Prefetch
 from django.utils.module_loading import import_string
 
 import structlog
@@ -72,65 +73,44 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         project = serializer.save()
         self._capture("project_updated", project)
 
+    @transaction.atomic
     def perform_destroy(self, instance):
-        """Delete a project, its conversations, RAG collections, and S3 blobs.
-
-        ChatConversation.project uses on_delete=SET_NULL (to avoid accidental
-        cascade), so we explicitly delete conversations here.
-
-        The bulk QuerySet delete below bypasses ChatViewSet.perform_destroy,
-        so we drop each child conversation's RAG collection here too -
-        otherwise they would outlive the project. Backend failures are logged
-        but do not block the user-facing delete - a dangling collection is
-        preferable to a project the user cannot remove.
-
-        S3 blobs for both project-level and child-conversation attachments are
-        cleaned up before the DB cascade runs, since Django CASCADE drops
-        attachment rows without touching object storage. Markdown companions
-        have their own `.md` key; unique keys are deduplicated for historical
-        companions that still share their key with the original.
-        """
-        # Same NULL-or-empty handling as ChatProjectAttachmentViewSet.get_queryset:
-        # collection_id is CharField(null=True, blank=True), so both states exist.
-        conversations_with_collection = instance.conversations.exclude(
-            Q(collection_id__isnull=True) | Q(collection_id="")
+        """Delete project rows together before cleaning up their external data."""
+        conversations = instance.conversations.all()
+        collections = [(instance.collection_id, {"project_id": instance.pk})]
+        collections.extend(
+            (collection_id, {"conversation_id": conversation_id})
+            for conversation_id, collection_id in conversations.values_list("pk", "collection_id")
+            if collection_id
         )
-        for conv in conversations_with_collection:
-            try:
-                backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
-                backend_class(collection_id=conv.collection_id).delete_collection(
-                    session=self.request.session,
-                )
-            except Exception:  # pylint: disable=broad-except
-                logger.exception(
-                    "rag_collection_delete_failed",
-                    collection_id=conv.collection_id,
-                    conversation_id=conv.pk,
-                )
-
-        # Collect all S3 keys (project + child conversations) before any DB
-        # cascade so the queries still resolve to live rows.
         attachment_keys = set(instance.attachments.values_list("key", flat=True)) | set(
             models.ChatConversationAttachment.objects.filter(
                 conversation__project=instance
             ).values_list("key", flat=True)
         )
-        instance.conversations.all().delete()
-        if instance.collection_id:
+
+        properties = self._event_properties(instance)
+        # The project FK uses SET_NULL in other contexts.
+        conversations.delete()
+        instance.delete()
+        transaction.on_commit(
+            lambda: self._delete_project_data(collections, attachment_keys, properties)
+        )
+
+    def _delete_project_data(self, collections, attachment_keys, properties):
+        for collection_id, context in collections:
+            if not collection_id:
+                continue
             try:
                 backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
-                backend_class(collection_id=instance.collection_id).delete_collection(
+                backend_class(collection_id=collection_id).delete_collection(
                     session=self.request.session,
                 )
             except Exception:  # pylint: disable=broad-except
                 logger.exception(
                     "rag_collection_delete_failed",
-                    collection_id=instance.collection_id,
-                    project_id=instance.pk,
+                    collection_id=collection_id,
+                    **context,
                 )
         _bulk_delete_s3_blobs(attachment_keys)
-        # Snapshotted first because `instance.delete()` clears `instance.pk`, but
-        # only reported once the delete succeeded, so a failed one stays silent.
-        properties = self._event_properties(instance)
-        instance.delete()
         capture_event("project_deleted", self.request.user.pk, properties=properties)
