@@ -2,12 +2,12 @@
 
 import asyncio
 import uuid
+from hashlib import sha256
 from typing import List
 
 from django.conf import settings
 from django.core.cache import cache
 from django.utils.module_loading import import_string
-from django.utils.text import slugify
 
 import httpx
 import structlog
@@ -84,7 +84,8 @@ async def _fetch_url_async(url: str, timeout: int = 30) -> str:
 
 async def _fetch_and_extract_async(url: str) -> str:
     """Fetch and extract text content from the URL asynchronously."""
-    cache_key = f"web_search_brave:extract:{slugify(url)}"
+    # Keep case and punctuation because they can identify different pages.
+    cache_key = f"web_search_brave:extract:{sha256(url.encode()).hexdigest()}"
 
     # Check cache first
     if (document := await cache.aget(cache_key)) is not None:
