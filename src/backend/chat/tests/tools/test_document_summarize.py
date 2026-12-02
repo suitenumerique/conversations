@@ -259,6 +259,30 @@ async def test_document_summarize_cites_docs_snapshot_by_url(mock_summarization_
 
 
 @pytest.mark.asyncio
+async def test_document_summarize_is_not_bound_by_the_agent_request_limit(
+    mock_summarization_agent,
+):
+    """More chunks than pydantic-ai's 50 requests per run are summarized. Their tokens count in
+    the conversation's usage, but not their requests, so the agent can still answer."""
+    ctx, _ = await _setup_conversation([{"file_name": "long.txt", "content": "alpha " * 6000}])
+    prompts = []
+
+    def count_prompts(messages, _info=None):
+        """Keep the prompt and answer with a summary."""
+        prompts.append(messages[0].parts[-1].content)
+        return mocked_summary(messages)
+
+    with mock_summarization_agent(FunctionModel(count_prompts)):
+        result = await document_summarize(ctx, instructions=None)
+
+    assert len(prompts) > 51
+    assert result.return_value == "This is a summary of the test chunk."
+    assert ctx.usage.requests == 0
+    assert ctx.usage.input_tokens > 0
+    assert ctx.usage.output_tokens > 0
+
+
+@pytest.mark.asyncio
 async def test_document_summarize_document_id_selects_attachment(mock_summarization_agent):
     """document_id restricts summarization to a single attachment."""
     ctx, attachments = await _setup_conversation(
