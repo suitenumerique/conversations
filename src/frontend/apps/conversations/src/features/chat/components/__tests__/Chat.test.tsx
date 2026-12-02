@@ -70,9 +70,6 @@ vi.mock('@/features/chat/api/useAssistantHealth', () => ({
 vi.mock('@/features/chat/api/useLLMConfiguration', () => ({
   useLLMConfiguration: () => ({ data: { models: [] } }),
 }));
-vi.mock('@/features/chat/api/useCreateConversation', () => ({
-  useCreateChatConversation: () => ({ mutate: vi.fn() }),
-}));
 vi.mock('@/features/attachments/api/useProjectAttachments', () => ({
   useProjectAttachments: () => ({ data: undefined }),
 }));
@@ -135,7 +132,7 @@ const HISTORY = [
   },
 ];
 
-const renderChat = (conversationId: string | undefined = 'conv-1') =>
+const renderChat = (conversationId: string | null = 'conv-1') =>
   render(
     <MemoryRouter>
       <QueryClientProvider
@@ -146,7 +143,7 @@ const renderChat = (conversationId: string | undefined = 'conv-1') =>
         <CunninghamProvider>
           <ToastProvider>
             <Suspense fallback={null}>
-              <Chat initialConversationId={conversationId} />
+              <Chat initialConversationId={conversationId ?? undefined} />
             </Suspense>
           </ToastProvider>
         </CunninghamProvider>
@@ -168,6 +165,41 @@ const ask = async (text: string) => {
   await userEvent.type(box, text);
   await userEvent.keyboard('{Enter}');
 };
+
+it('creates one conversation while the first creation request is pending', async () => {
+  const fetchAPIMock = vi.mocked(fetchAPI);
+  usePendingChatStore.setState({ input: '', files: null, projectId: null });
+  fetchAPIMock.mockReset();
+  const creation = Promise.withResolvers<Response>();
+  fetchAPIMock.mockImplementation((url, options) => {
+    if (url === 'chats/' && options?.method === 'POST') {
+      return creation.promise;
+    }
+    return Promise.resolve(Response.json({ cooldown_seconds: 0 }));
+  });
+  const creations = () =>
+    fetchAPIMock.mock.calls.filter(
+      ([url, options]) => url === 'chats/' && options?.method === 'POST',
+    );
+
+  renderChat(null);
+  await ask('First question');
+  await waitFor(() => expect(creations()).toHaveLength(1));
+  await userEvent.keyboard('{Enter}');
+  expect(creations()).toHaveLength(1);
+
+  creation.resolve(
+    Response.json(
+      { detail: 'Synthetic unavailable response' },
+      { status: 503 },
+    ),
+  );
+  expect(
+    await screen.findByText(
+      'Failed to start a new conversation. Please try again.',
+    ),
+  ).toBeInTheDocument();
+});
 
 describe('a turn that runs without us', () => {
   const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;

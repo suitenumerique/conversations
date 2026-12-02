@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(front) prevent duplicate chat creation while a create is pending #1058
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
