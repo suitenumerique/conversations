@@ -14,6 +14,7 @@ export interface ChatConversation {
   created_at: string;
   updated_at: string;
   title?: string;
+  model_hrid?: string;
   project?: ChatConversationProject | null;
   // True when the pinned model can't read images and the conversation has any
   // image (project or history). Backend-computed on read; drives the soft

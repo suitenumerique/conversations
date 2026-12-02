@@ -125,6 +125,18 @@ export const Chat = ({
   const apiUrl = conversationId
     ? `chats/${conversationId}/conversation/`
     : 'chats/conversation/';
+  const [pinnedModel, setPinnedModel] = useState<{
+    conversationId: string;
+    hrid: string;
+  } | null>(null);
+  const pinnedModelHrid =
+    pinnedModel && pinnedModel.conversationId === conversationId
+      ? pinnedModel.hrid
+      : null;
+  const pinnedModelName = pinnedModelHrid
+    ? (llmConfig?.models.find((model) => model.hrid === pinnedModelHrid)
+        ?.human_readable_name ?? pinnedModelHrid)
+    : null;
 
   // Initialize upload hook
   const { uploadFile, isErrorAttachment, errorAttachment } = useUploadFile(
@@ -383,6 +395,12 @@ export const Chat = ({
     id: conversationId ?? 'new',
     messages: initialConversationMessages,
     api: apiUrl,
+    modelIsPinned: Boolean(pinnedModelHrid),
+    onModelResolved: (api, hrid) => {
+      if (conversationId && api === apiUrl) {
+        setPinnedModel({ conversationId, hrid });
+      }
+    },
     onError: onErrorChat,
     onImagesSkipped,
     onConnectorUnavailable,
@@ -859,6 +877,12 @@ export const Chat = ({
               setIsRemotelyStreaming(conversation.is_streaming ?? false);
             }
             setImagesSkipped(conversation.images_skipped ?? false);
+            if (conversation.model_hrid) {
+              setPinnedModel({
+                conversationId: initialConversationId,
+                hrid: conversation.model_hrid,
+              });
+            }
             setConversationProjectId(conversation.project?.id ?? null);
             setHasInitialized(true);
           }
@@ -905,6 +929,12 @@ export const Chat = ({
         if (hasSentRef.current) {
           setIsRemotelyStreaming(false);
           return;
+        }
+        if (conversation.model_hrid) {
+          setPinnedModel({
+            conversationId: initialConversationId,
+            hrid: conversation.model_hrid,
+          });
         }
         setMessages(conversation.messages);
         setIsRemotelyStreaming(conversation.is_streaming ?? false);
@@ -1285,7 +1315,8 @@ export const Chat = ({
           forceDatagouv={forceDatagouv}
           onToggleDatagouv={toggleDatagouv}
           selectedModel={selectedModel}
-          onModelSelect={handleModelSelect}
+          pinnedModelName={pinnedModelName}
+          onModelSelect={pinnedModelHrid ? undefined : handleModelSelect}
           isUploadingFiles={isUploadingFiles}
           isIndexingFiles={isIndexingFiles}
           failedIndexingCount={failedIndexingIds.length}

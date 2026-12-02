@@ -58,6 +58,7 @@ interface InputChatProps {
   onToggleDatagouv?: () => void;
   onStop?: () => void;
   selectedModel?: LLMModel | null;
+  pinnedModelName?: string | null;
   onModelSelect?: (model: LLMModel) => void;
   isUploadingFiles?: boolean;
   isIndexingFiles?: boolean;
@@ -158,6 +159,7 @@ export const InputChat = ({
   onToggleDatagouv,
   onStop,
   selectedModel,
+  pinnedModelName,
   onModelSelect,
   isUploadingFiles = false,
   isIndexingFiles = false,
@@ -613,6 +615,7 @@ export const InputChat = ({
                 }
                 onModelSelect={onModelSelect}
                 selectedModel={selectedModel || null}
+                pinnedModelName={pinnedModelName}
                 status={status}
                 inputHasContent={Boolean(input?.trim())}
                 sendDisabled={cooldownRemaining > 0}

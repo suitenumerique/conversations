@@ -14,7 +14,11 @@ import { KEY_LIST_CONVERSATION } from '@/features/chat/api/useConversations';
 import { KEY_LIST_PROJECT } from '@/features/chat/api/useProjects';
 import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 
-const fetchAPIAdapter = (input: RequestInfo | URL, init?: RequestInit) => {
+const fetchAPIAdapter = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  modelIsPinned = false,
+) => {
   let url: string;
   if (typeof input === 'string') {
     url = input;
@@ -41,7 +45,7 @@ const fetchAPIAdapter = (input: RequestInfo | URL, init?: RequestInit) => {
     searchParams.append('force_datagouv', 'true');
   }
 
-  if (selectedModelHrid) {
+  if (selectedModelHrid && !modelIsPinned) {
     searchParams.append('model_hrid', selectedModelHrid);
   }
 
@@ -194,6 +198,8 @@ export interface UseChatOptions {
   messages?: UIMessage[];
   /** Endpoint the transport posts to. */
   api: string;
+  modelIsPinned?: boolean;
+  onModelResolved?: (api: string, modelHrid: string) => void;
   onError?: (error: Error) => void;
   /** Called for each `images_skipped` notice streamed by the backend. */
   onImagesSkipped?: (kind: ImagesSkippedEventKind) => void;
@@ -205,6 +211,8 @@ export interface UseChatOptions {
 
 export function useChat({
   api,
+  modelIsPinned,
+  onModelResolved,
   onImagesSkipped,
   onConnectorUnavailable,
   ...options
@@ -219,9 +227,26 @@ export function useChat({
   onImagesSkippedRef.current = onImagesSkipped;
   const onConnectorUnavailableRef = useRef(onConnectorUnavailable);
   onConnectorUnavailableRef.current = onConnectorUnavailable;
+  const modelOptions = useRef({ modelIsPinned, onModelResolved });
+  modelOptions.current = { modelIsPinned, onModelResolved };
 
   const transport = useMemo(
-    () => new DefaultChatTransport({ api, fetch: fetchAPIAdapter }),
+    () =>
+      new DefaultChatTransport({
+        api,
+        fetch: async (input, init) => {
+          const response = await fetchAPIAdapter(
+            input,
+            init,
+            modelOptions.current.modelIsPinned,
+          );
+          const modelHrid = response.headers?.get('X-Chat-Model');
+          if (response.ok && modelHrid) {
+            modelOptions.current.onModelResolved?.(api, modelHrid);
+          }
+          return response;
+        },
+      }),
     [api],
   );
 
