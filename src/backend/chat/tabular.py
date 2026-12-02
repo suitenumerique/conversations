@@ -549,6 +549,14 @@ def _group_keys(frame: pd.DataFrame, group_by: list[GroupKey]) -> tuple[pd.DataF
     return frame, keys
 
 
+def _sum_integers(values: pd.Series) -> int:
+    """Calculate an exact total before checking the supported integer range."""
+    total = sum(map(int, values.dropna()))
+    if not _INT64_RANGE[0] <= total <= _INT64_RANGE[1]:
+        raise TabularError("The integer sum exceeds the supported 64-bit range.")
+    return total
+
+
 def _aggregated(frame: pd.DataFrame, keys: list[str], aggregation: Aggregation):
     """Compute one aggregation: a Series per group when `keys` is set, else a scalar."""
     if aggregation.column is None:
@@ -562,9 +570,10 @@ def _aggregated(frame: pd.DataFrame, keys: list[str], aggregation: Aggregation):
         raise TabularError(
             f'"{aggregation.column}" is not numeric: {aggregation.func} is not possible.'
         )
-    source = (
-        frame.groupby(keys, dropna=False)[aggregation.column] if keys else frame[aggregation.column]
-    )
+    column = frame[aggregation.column]
+    source = frame.groupby(keys, dropna=False)[aggregation.column] if keys else column
+    if aggregation.func == "sum" and pd.api.types.is_integer_dtype(column):
+        return source.agg(_sum_integers) if keys else _sum_integers(column)
     return getattr(source, aggregation.func)()
 
 

@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) reject spreadsheet sums that exceed the integer range #1062
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

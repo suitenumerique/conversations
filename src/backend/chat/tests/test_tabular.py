@@ -148,6 +148,21 @@ def test_integer_column_with_empty_cell_stays_integer():
     )
 
 
+@pytest.mark.parametrize("grouped", [False, True])
+@pytest.mark.parametrize("value", [b"999999999999999", b"-999999999999999"])
+def test_integer_sum_reports_overflow(grouped, value):
+    dataset = build_dataset([_csv(b"label,n\n" + (b"a," + value + b"\n") * 10_000, "t.csv")])
+    query = {
+        "table": "t",
+        "aggregations": [{"func": "sum", "column": "n"}],
+    }
+    if grouped:
+        query["group_by"] = [{"column": "label"}]
+
+    with pytest.raises(TabularError, match="integer sum exceeds the supported 64-bit range"):
+        _run(dataset, **query)
+
+
 def test_xlsx_sheets_become_tables():
     """Each sheet of a workbook is a table; native numbers and dates are kept."""
     dataset = build_dataset(
