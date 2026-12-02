@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(front) show feedback when the clipboard is unavailable #1054
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

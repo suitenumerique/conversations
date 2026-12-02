@@ -9,24 +9,25 @@ export const useClipboard = () => {
 
   return useCallback(
     (text: string, successMessage?: string, errorMessage?: string) => {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => {
+      const failed = () =>
+        showToast(
+          'error',
+          errorMessage ?? t('Failed to copy'),
+          'content_copy',
+          3000,
+        );
+      try {
+        void navigator.clipboard.writeText(text).then(() => {
           showToast(
             'success',
             successMessage ?? t('Copied'),
             'content_copy',
             3000,
           );
-        })
-        .catch(() => {
-          showToast(
-            'error',
-            errorMessage ?? t('Failed to copy'),
-            'content_copy',
-            3000,
-          );
-        });
+        }, failed);
+      } catch {
+        failed();
+      }
     },
     [t, showToast],
   );
