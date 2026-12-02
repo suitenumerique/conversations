@@ -12,6 +12,8 @@ skip =
     **/uv.lock,
     ./docker/files/etc/mime.types,
     ./src/backend/chat/evals,
+    ./src/backend/chat/rag_evals,
+    ./src/backend/chat/tests/rag_evals/fixtures,
     ./publiccode.yml,
 check-filenames = true
 ignore-words-list =

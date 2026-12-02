@@ -1,0 +1,5 @@
+REF,Nom,URL,Inclu ?,Explication RETENU,Fait
+GAUT,"GUIDE
+AUTHENTIFICATION",https://example.org/gaut.pdf,Oui,,
+GHYG,GUIDE HYGIENE,https://example.org/ghyg.pdf,Oui,,
+GHOM,GUIDE HOMOLOGATION,https://example.org/ghom.pdf,Non,Obsolète,
