@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) detect CSV separators outside quoted header fields #1061
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

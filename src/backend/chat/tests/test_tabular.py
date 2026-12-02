@@ -79,6 +79,22 @@ def test_comma_csv_reads_dot_decimals():
     assert dataset.frames["data"]["amount"].sum() == pytest.approx(11.75)
 
 
+@pytest.mark.parametrize(
+    "header, expected_first",
+    [
+        (b'"Ville, pays";population', "ville_pays"),
+        (b"\nville;population", "ville"),
+        (b'"Ville, dite ""basse"",\r\npays";population', "ville_dite_basse_pays"),
+    ],
+)
+def test_csv_delimiter_ignores_blank_rows_and_quoted_separators(header, expected_first):
+    """The separator is outside quoted fields in the first non-empty record."""
+    dataset = build_dataset([_csv(header + b"\nParis;123\nLille;456\n")])
+
+    assert dataset.frames["ventes"].columns.tolist() == [expected_first, "population"]
+    assert dataset.frames["ventes"]["population"].tolist() == [123, 456]
+
+
 def test_mixed_column_stays_text():
     """A column with one non-numeric value is kept as text, values unchanged."""
     dataset = build_dataset([_csv(b"ref;qty\nA;1\nB;n/a\n", "stock.csv")])

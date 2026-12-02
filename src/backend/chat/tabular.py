@@ -302,16 +302,45 @@ def _decode(content: bytes) -> str:
     return content.decode("latin-1")
 
 
+def _csv_delimiter(text: str) -> str:
+    """Count unquoted separators in the first non-empty CSV record."""
+    counts = dict.fromkeys(CSV_DELIMITERS, 0)
+    quoted = has_value = False
+    field_start = True
+    characters = iter(enumerate(text))
+    for index, character in characters:
+        if quoted:
+            if character == '"' and text[index + 1 : index + 2] == '"':
+                next(characters)
+                has_value = True
+            elif character == '"':
+                quoted = False
+            else:
+                has_value |= not character.isspace()
+        elif character == '"' and field_start:
+            quoted = True
+            field_start = False
+        elif character in counts:
+            counts[character] += 1
+            field_start = True
+        elif character in "\r\n":
+            if has_value:
+                break
+            counts = dict.fromkeys(CSV_DELIMITERS, 0)
+            field_start = True
+        else:
+            has_value |= not character.isspace()
+            field_start = False
+    return max(counts, key=counts.__getitem__)
+
+
 def _read_csv(content: bytes) -> tuple[list[list], tuple[str, ...]]:
-    """Read CSV rows, guessing the delimiter from the header line."""
+    """Read CSV rows, guessing the delimiter from the header record."""
     text = _decode(content)
-    header_line = text.split("\n", 1)[0]
-    delimiter = max(CSV_DELIMITERS, key=header_line.count)
-    if header_line.count(delimiter) == 0:
-        delimiter = ","
+    delimiter = _csv_delimiter(text)
     rows = [
         [_normalize_cell(cell) for cell in row]
-        for row in csv.reader(io.StringIO(text), delimiter=delimiter)
+        for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
     ]
     # A `;` separator is the French convention, where the decimal separator is a comma.
     decimal_order = (",", ".") if delimiter == ";" else (".", ",")
