@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import '@/i18n/initI18n';
@@ -254,9 +254,14 @@ describe('InputChat', () => {
   it('should submit form when pressing Enter', async () => {
     const user = userEvent.setup();
     const handleSubmit = vi.fn((e) => e.preventDefault());
-    render(<InputChat {...defaultProps} handleSubmit={handleSubmit} />, {
-      wrapper: AppWrapper,
-    });
+    render(
+      <InputChat
+        {...defaultProps}
+        input="A question"
+        handleSubmit={handleSubmit}
+      />,
+      { wrapper: AppWrapper },
+    );
 
     const textarea = screen.getByRole('textbox', {
       name: 'Enter your message or a question',
@@ -264,6 +269,38 @@ describe('InputChat', () => {
     await user.type(textarea, '{Enter}');
 
     expect(handleSubmit).toHaveBeenCalled();
+  });
+
+  it('does not send an empty draft when pressing Enter', async () => {
+    const user = userEvent.setup();
+    const handleSubmit = vi.fn((e) => e.preventDefault());
+    render(<InputChat {...defaultProps} handleSubmit={handleSubmit} />, {
+      wrapper: AppWrapper,
+    });
+
+    await user.type(screen.getByRole('textbox'), '{Enter}');
+    expect(handleSubmit).not.toHaveBeenCalled();
+  });
+
+  it('leaves Enter during composition to the input method', () => {
+    const handleSubmit = vi.fn((e) => e.preventDefault());
+    render(
+      <InputChat
+        {...defaultProps}
+        input="日本語"
+        handleSubmit={handleSubmit}
+      />,
+      { wrapper: AppWrapper },
+    );
+
+    expect(
+      fireEvent.keyDown(screen.getByRole('textbox'), {
+        key: 'Enter',
+        isComposing: true,
+        keyCode: 229,
+      }),
+    ).toBe(true);
+    expect(handleSubmit).not.toHaveBeenCalled();
   });
 
   it('should not submit form when pressing Shift+Enter', async () => {
@@ -331,6 +368,7 @@ describe('InputChat', () => {
       <InputChat
         {...defaultProps}
         cooldownUntil={Date.now() - 1000}
+        input="A question"
         handleSubmit={handleSubmit}
       />,
       { wrapper: AppWrapper },
