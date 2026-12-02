@@ -11,6 +11,7 @@ from django.utils.translation import gettext_lazy as _
 
 import magic
 import structlog
+from kombu.exceptions import OperationalError
 from lasuite.malware_detection import malware_detection
 from rest_framework import decorators, mixins, permissions, status, viewsets
 from rest_framework.exceptions import ValidationError
@@ -368,11 +369,22 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
                 code="index-state-not-failed",
             )
 
+        previous_error = attachment.processing_error
         attachment.index_state = AttachmentIndexState.INDEXING
         attachment.processing_error = None
         attachment.save(update_fields=["index_state", "processing_error", "updated_at"])
 
-        index_project_attachment_task.delay(attachment.pk)
+        try:
+            index_project_attachment_task.delay(attachment.pk)
+        except OperationalError:
+            logger.exception("project_attachment_index_enqueue_failed", attachment_id=attachment.pk)
+            models.ChatConversationAttachment.objects.filter(
+                pk=attachment.pk, index_state=AttachmentIndexState.INDEXING
+            ).update(index_state=AttachmentIndexState.FAILED, processing_error=previous_error)
+            return Response(
+                {"detail": _("Indexing could not be scheduled. Please try again.")},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         serializer = self.get_serializer(attachment)
         return Response(serializer.data, status=status.HTTP_200_OK)
