@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(front) let users retry a failed startup configuration request #1071
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
