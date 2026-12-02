@@ -15,6 +15,7 @@ class QuestionResult:
 
     `ranked_refs` holds the guide ref of each returned chunk in Albert order,
     duplicates kept, so ranks are the chunk positions the agent sees.
+    `agent_searched` is False when the agent answered without searching unprompted.
     """
 
     question_id: str
@@ -22,6 +23,7 @@ class QuestionResult:
     gold_ref: str
     ranked_refs: list[str]
     latency_ms: float
+    agent_searched: bool = True
 
 
 def question_scores(result: QuestionResult) -> dict[str, float]:
@@ -39,6 +41,7 @@ def _mean_scores(results: list[QuestionResult]) -> dict[str, float]:
     per_question = [question_scores(result) for result in results]
     metrics = {name: statistics.mean(s[name] for s in per_question) for name in per_question[0]}
     metrics["empty_rate"] = statistics.mean(float(not r.ranked_refs) for r in results)
+    metrics["no_search"] = statistics.mean(float(not r.agent_searched) for r in results)
     metrics["n"] = len(results)
     return metrics
 

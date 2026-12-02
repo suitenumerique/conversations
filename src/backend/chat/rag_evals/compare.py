@@ -7,6 +7,7 @@ from chat.rag_evals.metrics import QuestionResult, paired_permutation_test, ques
 SIGNIFICANCE_LEVEL = 0.05
 TESTED_METRICS = ("hit@4", "hit@5", "mrr")
 DRIFT_FIELDS = (
+    ("search_config", "rewrite_model"),
     ("albert_models",),
     ("index", "collection_id"),
     ("index", "parser"),
@@ -42,7 +43,7 @@ def _scores_by_question(record: dict) -> dict[str, dict[str, float]]:
 
 
 def compare_runs(reference: dict, candidate: dict) -> Comparison:
-    """Metric deltas, paired permutation p-values, and warnings on Albert or index drift."""
+    """Metric deltas, paired permutation p-values, and warnings on query, Albert or index drift."""
     if reference["dataset_sha256"] != candidate["dataset_sha256"]:
         raise IncomparableRunsError(
             "The runs used different question sets (dataset_sha256 differs)"
