@@ -3,9 +3,13 @@
 from io import BytesIO
 from unittest import mock
 
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 import pytest
+
+from core.file_upload.enums import AttachmentStatus
 
 from chat import factories, models
 from chat.tests.conftest import PIXEL_PNG
@@ -84,6 +88,42 @@ def test_backend_upload_missing_file(api_client):
 
     assert response.status_code == 400
     assert "file" in response.json()
+
+
+@pytest.mark.parametrize("backend_upload", [False, True])
+@pytest.mark.parametrize(
+    ("contents", "expected_type"),
+    [(b"category;value\nNorth;33\nSouth;23\n", "text/csv"), (PIXEL_PNG, "image/png")],
+    ids=["csv", "png-with-csv-extension"],
+)
+def test_upload_uses_csv_extension_only_for_plain_text(
+    api_client, backend_upload, contents, expected_type
+):
+    """Both upload routes store CSV as tabular without relabeling detectable PNG."""
+    conversation = factories.ChatConversationFactory()
+    api_client.force_login(conversation.owner)
+    url = f"/api/v1.0/chats/{conversation.pk}/attachments/"
+
+    with mock.patch("chat.views.attachments.malware_detection.analyse_file") as scan:
+        if backend_upload:
+            upload = SimpleUploadedFile("report.CSV", contents)
+            response = api_client.post(
+                f"{url}backend-upload/", {"file": upload}, format="multipart"
+            )
+            assert response.status_code == 201
+        else:
+            attachment = factories.ChatConversationAttachmentFactory(
+                conversation=conversation,
+                file_name="report.CSV",
+                upload_state=AttachmentStatus.PENDING,
+            )
+            assert default_storage.save(attachment.key, ContentFile(contents)) == attachment.key
+            response = api_client.post(f"{url}{attachment.pk}/upload-ended/")
+            assert response.status_code == 200
+
+    scan.assert_called_once()
+    attachment = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+    assert attachment.content_type == expected_type
 
 
 @mock.patch("chat.views.attachments.malware_detection.analyse_file")

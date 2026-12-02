@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) store CSV content types consistently in both upload modes #1059
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

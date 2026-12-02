@@ -209,7 +209,7 @@ class BaseAttachmentViewSet(
             upload_state=AttachmentStatus.ANALYZING,
             key=key,
             file_name=file_name,
-            content_type=mimetype,
+            content_type=resolve_csv_content_type(file_name, mimetype),
             size=file_size,
         )
 
