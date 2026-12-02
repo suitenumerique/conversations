@@ -136,9 +136,9 @@ Maintenance is ON when **either** is true:
    falls inside `[starts_at, ends_at]` (both optional).
 
 If the env var is set, the admin form shows a warning that the DB value is
-overridden. The configuration endpoint returns the default maintenance message
-without reading the database, so the maintenance page can load during a
-database outage.
+overridden. The configuration endpoint still returns the configured message
+and status banner when it can read them. If a database read fails, it returns
+the default maintenance message and no status banner so the page can load.
 
 ### Toggling via Django admin
 

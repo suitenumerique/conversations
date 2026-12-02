@@ -169,6 +169,31 @@ def test_middleware_503_via_env_var_only():
 
 
 @override_settings(MAINTENANCE_MODE=True, CORS_ALLOW_ALL_ORIGINS=True)
+def test_config_reports_custom_forced_maintenance_with_database_available(api_client):
+    """The emergency switch keeps the operator's public message and banner."""
+    maintenance = models.MaintenanceMode.get_solo()
+    maintenance.enabled = False
+    maintenance.message = "Scheduled work"
+    maintenance.save()
+    banner = models.SiteConfiguration.get_solo()
+    banner.status_banner_level = models.BannerLevelChoice.WARNING
+    banner.status_banner_title = "Service status"
+    banner.status_banner_content = "Check back later."
+    banner.save()
+
+    response = api_client.get("/api/v1.0/config/", HTTP_ORIGIN="https://frontend.example.test")
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == "https://frontend.example.test"
+    assert response.json()["maintenance"] == {"enabled": True, "message": "Scheduled work"}
+    assert response.json()["status_banner"] == {
+        "level": "warning",
+        "title": "Service status",
+        "content": "Check back later.",
+    }
+    assert api_client.get("/api/v1.0/chats/").status_code == 503
+
+
+@override_settings(MAINTENANCE_MODE=True, CORS_ALLOW_ALL_ORIGINS=True)
 @pytest.mark.parametrize("signed_in", [False, True])
 def test_config_reports_forced_maintenance_with_database_unavailable(
     monkeypatch, api_client, signed_in
@@ -180,13 +205,17 @@ def test_config_reports_forced_maintenance_with_database_unavailable(
     def unreachable(*args, **kwargs):
         raise DatabaseError("test database unavailable")
 
+    def unexpected_lookup(*args, **kwargs):
+        pytest.fail("Do not query maintenance after a failed banner lookup")
+
     monkeypatch.setattr(models.SiteConfiguration, "get_solo", unreachable)
-    monkeypatch.setattr(models.MaintenanceMode, "get_solo", unreachable)
+    monkeypatch.setattr(models.MaintenanceMode, "get_solo", unexpected_lookup)
     monkeypatch.setattr("django.contrib.auth.backends.ModelBackend.get_user", unreachable)
 
     response = api_client.get("/api/v1.0/config/", HTTP_ORIGIN="https://frontend.example.test")
     assert response.status_code == 200
     assert response.json()["maintenance"] == {"enabled": True, "message": ""}
+    assert response.json()["status_banner"] is None
     assert response.headers["Access-Control-Allow-Origin"] == "https://frontend.example.test"
     assert response.json()["LANGUAGES"]
 

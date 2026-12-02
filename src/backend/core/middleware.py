@@ -71,13 +71,7 @@ class MaintenanceMiddleware(MiddlewareMixin):
             # pylint: disable-next=import-outside-toplevel
             from core.api.viewsets import ConfigView  # noqa: PLC0415
 
-            return JsonResponse(
-                {
-                    **ConfigView.public_settings(),
-                    "status_banner": None,
-                    "maintenance": {"enabled": True, "message": ""},
-                }
-            )
+            return JsonResponse(ConfigView().public_configuration(fallback_on_database_error=True))
 
         if _EXEMPT_PATH_RE.match(request.path) or not is_maintenance_active():
             return None

@@ -4,6 +4,7 @@ import json
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import DatabaseError
 from django.utils.text import slugify
 
 import rest_framework as drf
@@ -156,14 +157,10 @@ class ConfigView(drf.views.APIView):
         GET /api/v1.0/config/
             Return a dictionary of public settings.
         """
-        dict_settings = self.public_settings()
-        dict_settings["status_banner"] = self._get_banner()
-        dict_settings["maintenance"] = self._get_maintenance()
-        return drf.response.Response(dict_settings)
+        return drf.response.Response(self.public_configuration())
 
-    @classmethod
-    def public_settings(cls):
-        """Return public configuration that does not require the database."""
+    def public_configuration(self, *, fallback_on_database_error=False):
+        """Return public configuration, with an optional emergency fallback."""
         array_settings = [
             "STATUS_PAGE_URL",
             "ENVIRONMENT",
@@ -190,7 +187,7 @@ class ConfigView(drf.views.APIView):
             else:
                 dict_settings[setting] = getattr(settings, setting)
 
-        dict_settings["theme_customization"] = cls._load_theme_customization()
+        dict_settings["theme_customization"] = self._load_theme_customization()
 
         dict_settings["chat_upload_accept"] = ",".join(settings.RAG_FILES_ACCEPTED_FORMATS)
         dict_settings["project_files_max_count"] = settings.PROJECT_FILES_MAX_COUNT
@@ -199,6 +196,15 @@ class ConfigView(drf.views.APIView):
 
         # Expose Docs integration URL so the frontend can show/hide the "Edit in Docs" button
         dict_settings["DOCS_BASE_URL"] = settings.DOCS_BASE_URL
+
+        try:
+            dict_settings["status_banner"] = self._get_banner()
+            dict_settings["maintenance"] = self._get_maintenance()
+        except DatabaseError:
+            if not fallback_on_database_error:
+                raise
+            dict_settings["status_banner"] = None
+            dict_settings["maintenance"] = {"enabled": True, "message": ""}
 
         return dict_settings
 
