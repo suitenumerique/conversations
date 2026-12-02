@@ -88,6 +88,7 @@ def test_update_project_is_captured(api_client):
     assert call.kwargs["properties"]["has_instructions"] is True
 
 
+@pytest.mark.django_db(transaction=True)
 def test_delete_project_is_captured(api_client):
     """A project that is really gone reports the identity it had."""
     project = ChatProjectFactory()
@@ -104,6 +105,7 @@ def test_delete_project_is_captured(api_client):
     assert call.kwargs["properties"]["id"] == str(project.pk)
 
 
+@pytest.mark.django_db(transaction=True)
 def test_a_failed_delete_is_not_captured(api_client):
     """A project the database refused to drop must not report a deletion."""
     project = ChatProjectFactory()
