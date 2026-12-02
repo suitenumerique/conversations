@@ -4,6 +4,7 @@ import json
 from typing import List, Optional
 
 from django.conf import settings
+from django.utils import timezone
 
 import structlog
 from pydantic_ai.messages import (
@@ -162,15 +163,26 @@ def prepare_update_conversation(  # noqa: PLR0913  # pylint: disable=too-many-ar
 async def generate_title_if_needed(
     conversation: models.ChatConversation, language: str | None
 ) -> str | None:
-    """Generate and set title if auto-title conditions are met."""
+    """Generate a title and persist it only if the user has not renamed the chat."""
     user_messages_count = sum(1 for msg in conversation.messages if msg.role == "user")
     if user_messages_count != settings.AUTO_TITLE_AFTER_USER_MESSAGES:
         return None
     if conversation.title_set_by_user_at:
         return None
     title = await generate_title(conversation, language)
-    if title:
-        conversation.title = title
+    if not title:
+        return None
+
+    updated_at = timezone.now()
+    # A user may rename the conversation while the model is generating a title.
+    saved = await models.ChatConversation.objects.filter(
+        pk=conversation.pk, title_set_by_user_at__isnull=True
+    ).aupdate(title=title, updated_at=updated_at)
+    if not saved:
+        return None
+
+    conversation.title = title
+    conversation.updated_at = updated_at
     return title
 
 

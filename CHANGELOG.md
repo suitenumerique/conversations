@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) keep a user's title during automatic title generation #1053
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
