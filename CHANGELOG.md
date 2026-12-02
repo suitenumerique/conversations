@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(dev) propagate kind bootstrap download failures #1075
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
