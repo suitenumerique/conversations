@@ -268,6 +268,16 @@ class ChatConversationAttachmentSerializer(serializers.ModelSerializer):
         return f"{settings.MEDIA_BASE_URL}{settings.MEDIA_URL}{quote(attachment.key)}"
 
 
+class ChatProjectAttachmentSerializer(ChatConversationAttachmentSerializer):
+    """Include the original file ID while a project replacement is staged."""
+
+    class Meta(ChatConversationAttachmentSerializer.Meta):
+        """Expose the original association as read-only project metadata."""
+
+        fields = [*ChatConversationAttachmentSerializer.Meta.fields, "replaces"]
+        read_only_fields = [*ChatConversationAttachmentSerializer.Meta.read_only_fields, "replaces"]
+
+
 class CreateChatConversationAttachmentSerializer(serializers.ModelSerializer):
     """Serializer for creating chat conversation attachments.
 

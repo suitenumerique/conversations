@@ -434,6 +434,14 @@ class ChatConversationAttachment(BaseModel):
         null=True,
         help_text="Original file key if the Markdown from another file",
     )
+    replaces = models.OneToOneField(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replacement",
+        help_text="Original project attachment kept until this upload passes its scan",
+    )
     rag_document_id = models.CharField(
         blank=True,
         null=True,

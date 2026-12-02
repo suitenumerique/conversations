@@ -12,6 +12,7 @@ export interface ProjectAttachment {
   size: number | null;
   upload_state: string;
   index_state: string;
+  replaces?: string | null;
   url: string | null;
 }
 
@@ -34,7 +35,11 @@ export const useProjectAttachments = (projectId?: string) => {
     enabled: !!projectId,
     // Poll while any file is still indexing so the banner clears on its own.
     refetchInterval: (query) =>
-      query.state.data?.some((a) => a.index_state === 'indexing')
+      query.state.data?.some(
+        (a) =>
+          a.index_state === 'indexing' ||
+          (a.replaces && ['pending', 'analyzing'].includes(a.upload_state)),
+      )
         ? 3000
         : false,
   });

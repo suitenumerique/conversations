@@ -4,6 +4,7 @@ import logging
 from io import BytesIO
 from unittest import mock
 
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.test import override_settings
 
@@ -14,7 +15,7 @@ from rest_framework import status as http_status
 
 from core.file_upload.enums import AttachmentStatus, FileUploadMode
 
-from chat import factories, models
+from chat import factories, malware_detection, models
 from chat.enums import AttachmentIndexState
 from chat.tests.conftest import PIXEL_PNG
 
@@ -377,6 +378,7 @@ def test_project_attachment_delete_not_owner_forbidden(api_client):
     assert response.status_code == 404
 
 
+@pytest.mark.django_db(transaction=True)
 def test_project_attachment_delete_success(api_client):
     """An authenticated user who owns the project should be able to delete an attachment."""
     attachment = factories.ChatProjectAttachmentFactory()
@@ -398,6 +400,7 @@ def test_project_attachment_delete_success(api_client):
 
 
 @respx.mock
+@pytest.mark.django_db(transaction=True)
 def test_project_attachment_delete_drops_rag_document(api_client, albert_settings):
     """Deleting an indexed attachment removes its document from the RAG collection."""
     project = factories.ChatProjectFactory(collection_id="42")
@@ -419,6 +422,7 @@ def test_project_attachment_delete_drops_rag_document(api_client, albert_setting
 
 
 @respx.mock
+@pytest.mark.django_db(transaction=True)
 def test_project_attachment_delete_skips_backend_when_no_doc_id(api_client, albert_settings):
     """An attachment without rag_document_id (image, Find backend) skips the backend call."""
     project = factories.ChatProjectFactory(collection_id="42")
@@ -440,6 +444,7 @@ def test_project_attachment_delete_skips_backend_when_no_doc_id(api_client, albe
 
 
 @respx.mock
+@pytest.mark.django_db(transaction=True)
 def test_project_attachment_delete_succeeds_when_backend_fails(api_client, albert_settings, caplog):
     """A backend failure is logged but does not block the attachment delete."""
     project = factories.ChatProjectFactory(collection_id="42")
@@ -464,6 +469,7 @@ def test_project_attachment_delete_succeeds_when_backend_fails(api_client, alber
 
 
 @respx.mock
+@pytest.mark.django_db(transaction=True)
 def test_project_attachment_delete_removes_markdown_companion(api_client, albert_settings):
     """Deleting the original drops its hidden markdown companion row too.
 
@@ -509,12 +515,13 @@ def test_project_attachment_delete_removes_markdown_companion(api_client, albert
 
 
 @respx.mock
+@pytest.mark.django_db(transaction=True)
 def test_project_attachment_delete_runs_rag_before_s3(api_client, albert_settings):
     """`perform_destroy` must remove the RAG document before deleting the S3 blob.
 
     Order matters: an S3 delete that succeeds while the RAG entry remains
     leaves the model returning chunks for content the user can no longer
-    retrieve. The view's contract is RAG -> S3 -> companion -> DB row.
+    retrieve. The storage operations run after the database commit.
     """
     project = factories.ChatProjectFactory(collection_id="42")
     attachment = factories.ChatProjectAttachmentFactory(
@@ -686,3 +693,224 @@ def test_project_attachment_reindex_rejected_when_not_failed(mock_task, api_clie
     attachment.refresh_from_db()
     assert attachment.index_state == AttachmentIndexState.INDEXED
     mock_task.delay.assert_not_called()
+
+
+def _original_attachment(api_client):
+    attachment = factories.ChatProjectAttachmentFactory(
+        upload_state=AttachmentStatus.READY,
+        content_type="text/plain",
+        file_name="fixture.txt",
+    )
+    api_client.force_login(attachment.project.owner)
+    default_storage.save(attachment.key, ContentFile(b"original sample"))
+    prefix = f"/api/v1.0/projects/{attachment.project_id}/attachments/"
+    return attachment, f"{prefix}{attachment.pk}/replace/", prefix
+
+
+def _replace_request(api_client, url):
+    content = ContentFile(b"replacement sample", name="fixture.txt")
+    return api_client.post(url, {"file": content, "file_name": "fixture.txt"}, format="multipart")
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(PROJECT_FILES_MAX_COUNT=1)
+def test_project_replace_switches_only_after_the_new_file_is_ready(api_client):
+    """Keep the original at the file limit until the scanner accepts its replacement."""
+    original, url, prefix = _original_attachment(api_client)
+
+    with mock.patch("chat.views.attachments.malware_detection.analyse_file") as enqueue_scan:
+        response = _replace_request(api_client, url)
+        assert response.status_code == 201
+        candidate = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+        assert candidate.replaces_id == original.pk
+        assert candidate.upload_state == AttachmentStatus.ANALYZING
+        assert default_storage.open(original.key).read() == b"original sample"
+        assert api_client.get(f"{prefix}{original.pk}/").status_code == 200
+        enqueue_scan.assert_called_once()
+        assert _replace_request(api_client, url).status_code == 400
+
+    with mock.patch("chat.malware_detection.index_project_attachment_task.delay"):
+        malware_detection.project_safe_attachment_callback(
+            candidate.key, project_id=original.project_id
+        )
+        malware_detection.project_safe_attachment_callback(
+            candidate.key, project_id=original.project_id
+        )
+
+    candidate.refresh_from_db()
+    assert candidate.replaces_id is None
+    assert candidate.upload_state == AttachmentStatus.READY
+    assert api_client.get(f"{prefix}{original.pk}/").status_code == 404
+    assert api_client.get(f"{prefix}{candidate.pk}/").status_code == 200
+    assert not default_storage.exists(original.key)
+    assert default_storage.open(candidate.key).read() == b"replacement sample"
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(PROJECT_FILES_MAX_COUNT=1)
+def test_project_replace_keeps_the_original_after_a_rejected_scan(api_client):
+    """Retain the original bytes and accept a new attempt after a rejected scan."""
+    original, url, prefix = _original_attachment(api_client)
+    with mock.patch("chat.views.attachments.malware_detection.analyse_file"):
+        response = _replace_request(api_client, url)
+        candidate = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+        malware_detection.project_unsafe_attachment_callback(
+            candidate.key, {}, project_id=original.project_id
+        )
+        assert api_client.get(f"{prefix}{original.pk}/").status_code == 200
+        assert default_storage.open(original.key).read() == b"original sample"
+        retry = _replace_request(api_client, url)
+
+    assert retry.status_code == 201
+    assert not models.ChatConversationAttachment.objects.filter(pk=candidate.pk).exists()
+    assert models.ChatConversationAttachment.objects.filter(
+        pk=original.pk, upload_state=AttachmentStatus.READY
+    ).exists()
+
+
+def test_project_replace_keeps_the_original_when_storage_fails(api_client):
+    """Keep the original available when object storage rejects a replacement."""
+    original, url, prefix = _original_attachment(api_client)
+    with mock.patch(
+        "chat.views.attachments.default_storage.save", side_effect=OSError("test upload failed")
+    ):
+        response = _replace_request(api_client, url)
+
+    assert response.status_code == 500
+    assert api_client.get(f"{prefix}{original.pk}/").status_code == 200
+    assert default_storage.open(original.key).read() == b"original sample"
+    assert models.ChatConversationAttachment.objects.filter(project=original.project).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("already_indexed", [False, True])
+def test_safe_replacement_is_accepted_when_index_queue_is_unavailable(api_client, already_indexed):
+    """Accept the safe replacement and preserve the worker's latest indexing state."""
+    original, url, prefix = _original_attachment(api_client)
+
+    def scan_inline(file_path, *, project_id, **_callbacks):
+        malware_detection.project_safe_attachment_callback(file_path, project_id=project_id)
+
+    def enqueue_then_fail(attachment_id):
+        if already_indexed:
+            models.ChatConversationAttachment.objects.filter(pk=attachment_id).update(
+                index_state=AttachmentIndexState.INDEXED
+            )
+        raise ConnectionError("Synthetic queue failure")
+
+    with (
+        mock.patch(
+            "chat.views.attachments.malware_detection.analyse_file", side_effect=scan_inline
+        ),
+        mock.patch(
+            "chat.malware_detection.index_project_attachment_task.delay",
+            side_effect=enqueue_then_fail,
+        ),
+    ):
+        response = _replace_request(api_client, url)
+
+    assert response.status_code == 201
+    candidate = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+    assert candidate.upload_state == AttachmentStatus.READY
+    expected_state = (
+        AttachmentIndexState.INDEXED if already_indexed else AttachmentIndexState.FAILED
+    )
+    assert candidate.index_state == expected_state
+    assert api_client.get(f"{prefix}{original.pk}/").status_code == 404
+    assert not default_storage.exists(original.key)
+    assert default_storage.open(candidate.key).read() == b"replacement sample"
+
+
+def test_only_project_owner_can_stage_a_replacement(api_client):
+    """Check project ownership before starting a replacement transfer."""
+    original, url, _prefix = _original_attachment(api_client)
+    api_client.force_login(factories.UserFactory())
+    with mock.patch("chat.views.attachments.default_storage.save") as save:
+        assert _replace_request(api_client, url).status_code == 404
+        save.assert_not_called()
+    assert original.project.attachments.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(PROJECT_FILES_MAX_COUNT=1, FILE_UPLOAD_MODE=FileUploadMode.PRESIGNED_URL)
+def test_project_replace_presigned_keeps_original_until_scan_success(api_client):
+    """Hold the original through the presigned upload and its scan."""
+    original, url, prefix = _original_attachment(api_client)
+    response = api_client.post(
+        url, {"file_name": "fixture.txt", "content_type": "text/plain", "size": 18}, format="json"
+    )
+    assert response.status_code == 201
+    assert response.json()["policy"]
+    candidate = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+    assert candidate.replaces_id == original.pk
+    assert candidate.upload_state == AttachmentStatus.PENDING
+    assert default_storage.open(original.key).read() == b"original sample"
+
+    default_storage.save(candidate.key, ContentFile(b"replacement sample"))
+    with mock.patch("chat.views.attachments.malware_detection.analyse_file") as enqueue_scan:
+        response = api_client.post(f"{prefix}{candidate.pk}/upload-ended/")
+    assert response.status_code == 200
+    enqueue_scan.assert_called_once()
+    assert api_client.get(f"{prefix}{original.pk}/").status_code == 200
+    with mock.patch("chat.malware_detection.index_project_attachment_task.delay"):
+        malware_detection.project_safe_attachment_callback(
+            candidate.key, project_id=original.project_id
+        )
+
+    candidate.refresh_from_db()
+    assert candidate.upload_state == AttachmentStatus.READY
+    assert candidate.replaces_id is None
+    assert not default_storage.exists(original.key)
+    assert default_storage.open(candidate.key).read() == b"replacement sample"
+    assert api_client.post(f"{prefix}{candidate.pk}/cancel-replacement/").status_code == 204
+    assert default_storage.exists(candidate.key)
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(PROJECT_FILES_MAX_COUNT=1, FILE_UPLOAD_MODE=FileUploadMode.PRESIGNED_URL)
+def test_project_replace_can_retry_a_cancelled_presigned_reservation(api_client):
+    """Release a cancelled reservation so a browser can retry the upload."""
+    original, url, prefix = _original_attachment(api_client)
+    metadata = {"file_name": "fixture.txt", "content_type": "text/plain", "size": 18}
+    response = api_client.post(url, metadata, format="json")
+    candidate = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+    default_storage.save(candidate.key, ContentFile(b"unfinalized sample"))
+
+    assert api_client.post(f"{prefix}{candidate.pk}/cancel-replacement/").status_code == 204
+    assert not default_storage.exists(candidate.key)
+    assert api_client.get(f"{prefix}{original.pk}/").status_code == 200
+    assert api_client.post(url, metadata, format="json").status_code == 201
+
+
+@pytest.mark.django_db(transaction=True)
+def test_deleting_original_cancels_pending_project_replacement(api_client):
+    """Cancel the pending replacement and ignore its late callback after deletion."""
+    original, url, prefix = _original_attachment(api_client)
+    with mock.patch("chat.views.attachments.malware_detection.analyse_file"):
+        response = _replace_request(api_client, url)
+    assert response.status_code == 201
+    candidate = models.ChatConversationAttachment.objects.get(pk=response.json()["id"])
+
+    assert api_client.delete(f"{prefix}{original.pk}/").status_code == 204
+    with mock.patch("chat.malware_detection.index_project_attachment_task.delay") as enqueue:
+        malware_detection.project_safe_attachment_callback(
+            candidate.key, project_id=original.project_id
+        )
+    enqueue.assert_not_called()
+    assert not original.project.attachments.exists()
+    assert not default_storage.exists(original.key)
+    assert not default_storage.exists(candidate.key)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_original_blob_survives_rolled_back_project_attachment_deletion(api_client):
+    """Keep storage intact if the database cannot commit a deletion."""
+    original, _, prefix = _original_attachment(api_client)
+    with mock.patch.object(
+        models.ChatConversationAttachment, "delete", side_effect=RuntimeError("Synthetic rollback")
+    ):
+        with pytest.raises(RuntimeError, match="Synthetic rollback"):
+            api_client.delete(f"{prefix}{original.pk}/")
+
+    assert api_client.get(f"{prefix}{original.pk}/").status_code == 200
+    assert default_storage.open(original.key).read() == b"original sample"

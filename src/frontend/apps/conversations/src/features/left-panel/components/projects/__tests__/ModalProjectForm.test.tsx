@@ -1,11 +1,13 @@
 import { CunninghamProvider } from '@gouvfr-lasuite/cunningham-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import fetchMock from 'fetch-mock';
 import type { Mock } from 'vitest';
 
 import { useToast } from '@/components';
+import { useFeatureEnabled } from '@/core';
+import { replaceProjectFile } from '@/features/attachments/api/uploadProjectFiles';
 import { ChatProject } from '@/features/chat/types';
 
 import { ModalProjectForm } from '../ModalProjectForm';
@@ -20,6 +22,22 @@ vi.mock('react-router', async (importOriginal) => ({
 vi.mock('@/components', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components')>()),
   useToast: vi.fn(),
+}));
+
+vi.mock(
+  '@/features/attachments/api/uploadProjectFiles',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/attachments/api/uploadProjectFiles')
+    >()),
+    replaceProjectFile: vi.fn(),
+  }),
+);
+
+vi.mock('@/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/core')>()),
+  useConfig: () => ({ data: { chat_upload_accept: 'text/plain' } }),
+  useFeatureEnabled: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -64,6 +82,7 @@ describe('ModalProjectForm', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useFeatureEnabled).mockReturnValue(false);
     fetchMock.restore();
     (useToast as Mock).mockReturnValue({
       showToast: mockShowToast,
@@ -132,6 +151,58 @@ describe('ModalProjectForm', () => {
       color: 'color_3',
       llm_instructions: 'Be helpful',
     });
+  });
+
+  it('keeps the original during a failed replacement', async () => {
+    vi.mocked(useFeatureEnabled).mockReturnValue(true);
+    const user = userEvent.setup();
+    const attachments = `${API_BASE}projects/proj-123/attachments/`;
+    fetchMock.get(attachments, {
+      status: 200,
+      body: [
+        {
+          id: 'original',
+          file_name: 'fixture.txt',
+          content_type: 'text/plain',
+          upload_state: 'ready',
+        },
+      ],
+    });
+    fetchMock.delete(`${attachments}original/`, 204);
+    vi.mocked(replaceProjectFile).mockRejectedValueOnce(
+      new Error('Synthetic transfer failure'),
+    );
+    renderWithProviders(
+      <ModalProjectForm onClose={mockOnClose} project={existingProject} />,
+    );
+    expect(await screen.findByText('fixture.txt')).toBeInTheDocument();
+
+    const selected = new File(['replacement sample'], 'fixture.txt', {
+      type: 'text/plain',
+    });
+    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
+    // The visible trigger opens a native picker that jsdom cannot display.
+    // eslint-disable-next-line testing-library/no-node-access
+    const picker = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+    fireEvent.change(picker, { target: { files: [selected] } });
+    await user.click(await screen.findByRole('button', { name: 'Import' }));
+    expect(fetchMock.called(`${attachments}original/`)).toBe(false);
+
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith(
+        'error',
+        'Failed to replace file',
+        undefined,
+        4000,
+      ),
+    );
+    expect(replaceProjectFile).toHaveBeenCalledWith(
+      'proj-123',
+      'original',
+      selected,
+      undefined,
+    );
+    expect(screen.getByText('fixture.txt')).toBeInTheDocument();
   });
 
   it('disables submit button when name is empty or whitespace', async () => {

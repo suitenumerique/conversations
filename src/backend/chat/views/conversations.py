@@ -301,6 +301,7 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
             and models.ChatConversationAttachment.objects.filter(
                 project_id=conversation.project_id,
                 upload_state=AttachmentStatus.ANALYZING,
+                replaces__isnull=True,
                 updated_at__gte=timezone.now()
                 - timedelta(seconds=settings.CELERY_TASK_TIME_LIMIT + 60),
             ).exists()
