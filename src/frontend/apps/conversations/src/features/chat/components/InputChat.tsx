@@ -300,6 +300,13 @@ export const InputChat = ({
     isUploadingFiles ||
     isAssistantBlocked ||
     (!!errorType && errorType !== 'generic');
+  const hasContent = Boolean(input?.trim() || files?.length);
+  const canSubmit =
+    hasContent &&
+    !isInputDisabled &&
+    status !== 'streaming' &&
+    status !== 'submitted' &&
+    cooldownRemaining === 0;
 
   const textareaPlaceholder =
     errorType && errorType !== 'generic'
@@ -335,28 +342,30 @@ export const InputChat = ({
 
   const handleTextareaKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.ctrlKey && !e.shiftKey) {
-        e.preventDefault();
-        if (isInputDisabled) return;
-        if (status === 'streaming' || status === 'submitted') return;
-        if (cooldownRemaining > 0) return;
-        const textarea = e.target as HTMLTextAreaElement;
-        textarea.style.height = '0';
-        e.currentTarget.form?.requestSubmit?.();
-      }
+      // Some WebKit versions end composition before the confirming keydown.
+      if (
+        e.key !== 'Enter' ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.nativeEvent.isComposing ||
+        e.nativeEvent.keyCode === 229
+      )
+        return;
+
+      e.preventDefault();
+      if (!canSubmit) return;
+      e.currentTarget.style.height = '0';
+      e.currentTarget.form?.requestSubmit?.();
     },
-    [isInputDisabled, status, cooldownRemaining],
+    [canSubmit],
   );
 
   const handleFormSubmit = useCallback(
     (e: React.FormEvent<HTMLFormElement>) => {
-      if (isAssistantBlocked) {
-        e.preventDefault();
-        return;
-      }
-      handleSubmit(e);
+      e.preventDefault();
+      if (canSubmit) handleSubmit(e);
     },
-    [handleSubmit, isAssistantBlocked],
+    [canSubmit, handleSubmit],
   );
 
   const handlePaste = useCallback(
@@ -614,8 +623,8 @@ export const InputChat = ({
                 onModelSelect={onModelSelect}
                 selectedModel={selectedModel || null}
                 status={status}
-                inputHasContent={Boolean(input?.trim())}
-                sendDisabled={cooldownRemaining > 0}
+                inputHasContent={hasContent}
+                sendDisabled={!canSubmit}
                 onStop={onStop}
               />
             </Box>

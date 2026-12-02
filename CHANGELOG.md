@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(front) guard Enter in empty and composing chat drafts #1063
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
