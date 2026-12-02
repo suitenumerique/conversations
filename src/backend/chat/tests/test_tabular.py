@@ -88,6 +88,7 @@ def test_comma_csv_reads_dot_decimals():
     ],
 )
 def test_csv_delimiter_ignores_blank_rows_and_quoted_separators(header, expected_first):
+    """The separator is outside quoted fields in the first non-empty record."""
     dataset = build_dataset([_csv(header + b"\nParis;123\nLille;456\n")])
 
     assert dataset.frames["ventes"].columns.tolist() == [expected_first, "population"]
