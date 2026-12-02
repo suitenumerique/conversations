@@ -25,6 +25,7 @@ from io import BytesIO
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
+from django.utils import timezone
 from django.utils.module_loading import import_string
 
 import httpx
@@ -77,7 +78,8 @@ def _ensure_project_collection(project: ChatProject):
     return backend_class(collection_id=collection_id)
 
 
-def _write_markdown_companion(attachment: ChatConversationAttachment, parsed_content: str) -> None:
+@transaction.atomic
+def _write_markdown_companion(attachment: ChatConversationAttachment, parsed_content: str) -> bool:
     """Persist the hidden markdown companion (S3 blob + row) for a non-text input.
 
     Written to a distinct S3 key (suffixed with `.md`) so the original binary
@@ -86,6 +88,13 @@ def _write_markdown_companion(attachment: ChatConversationAttachment, parsed_con
     (`AWS_S3_FILE_OVERWRITE=False`). Lets summarize and the system-prompt listing
     read parsed content from S3, mirroring the conversation indexing flow.
     """
+    # Match the deletion lock order. Once a replacement removes this source,
+    # a worker that was parsing it must not recreate its companion.
+    if not ChatProject.objects.select_for_update().filter(pk=attachment.project_id).exists():
+        return False
+    if not ChatConversationAttachment.objects.select_for_update().filter(pk=attachment.pk).exists():
+        return False
+
     stored_key = default_storage.save(
         f"{attachment.key}.md", BytesIO(parsed_content.encode("utf-8"))
     )
@@ -98,6 +107,7 @@ def _write_markdown_companion(attachment: ChatConversationAttachment, parsed_con
         conversion_from=attachment.key,
         upload_state=AttachmentStatus.READY,
     )
+    return True
 
 
 def _is_transient_rag_error(exc: Exception) -> bool:
@@ -229,8 +239,8 @@ def index_project_attachment(attachment: ChatConversationAttachment) -> None:
                     parsed_content = backend.parse_document(
                         attachment.file_name, attachment.content_type, file.read()
                     )
-                _write_markdown_companion(attachment, parsed_content)
-                logger.info("project_attachment_companion_rebuilt", attachment_id=attachment.pk)
+                if _write_markdown_companion(attachment, parsed_content):
+                    logger.info("project_attachment_companion_rebuilt", attachment_id=attachment.pk)
             except Exception:  # pylint: disable=broad-except
                 logger.exception(
                     "project_attachment_companion_rebuild_failed", attachment_id=attachment.pk
@@ -244,7 +254,11 @@ def index_project_attachment(attachment: ChatConversationAttachment) -> None:
     project = attachment.project
 
     attachment.index_state = AttachmentIndexState.INDEXING
-    attachment.save(update_fields=["index_state", "updated_at"])
+    if not ChatConversationAttachment.objects.filter(pk=attachment.pk).update(
+        index_state=attachment.index_state,
+        updated_at=timezone.now(),
+    ):
+        return
 
     try:
         backend = _ensure_project_collection(project)
@@ -280,21 +294,25 @@ def index_project_attachment(attachment: ChatConversationAttachment) -> None:
         attachment.index_state = AttachmentIndexState.INDEXED
         attachment.is_indexed = True
         attachment.processing_error = None
-        attachment.save(
-            update_fields=[
-                "rag_document_id",
-                "index_state",
-                "is_indexed",
-                "processing_error",
-                "updated_at",
-            ]
+        updated = ChatConversationAttachment.objects.filter(pk=attachment.pk).update(
+            rag_document_id=rag_document_id,
+            index_state=AttachmentIndexState.INDEXED,
+            is_indexed=True,
+            processing_error=None,
+            updated_at=timezone.now(),
         )
+        if not updated:
+            # The replacement won while this worker was storing the old bytes.
+            backend.delete_document(rag_document_id)
+            return
 
         # Create the hidden markdown companion for non-text inputs so summarize
         # and the system-prompt listing can read parsed content from S3 the same
         # way they do for conversation attachments.
-        if not attachment.content_type.startswith(TEXT_MIME_PREFIX):
+        if not attachment.content_type.startswith(TEXT_MIME_PREFIX) and not (
             _write_markdown_companion(attachment, parsed_content)
+        ):
+            return
 
         logger.info(
             "project_attachment_indexed",
@@ -314,4 +332,8 @@ def index_project_attachment(attachment: ChatConversationAttachment) -> None:
         )
         attachment.index_state = AttachmentIndexState.FAILED
         attachment.processing_error = _albert_error_detail(exc)
-        attachment.save(update_fields=["index_state", "processing_error", "updated_at"])
+        ChatConversationAttachment.objects.filter(pk=attachment.pk).update(
+            index_state=attachment.index_state,
+            processing_error=attachment.processing_error,
+            updated_at=timezone.now(),
+        )

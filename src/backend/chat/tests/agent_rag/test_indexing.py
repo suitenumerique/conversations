@@ -3,6 +3,7 @@
 import io
 import logging
 import zipfile
+from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -14,7 +15,8 @@ from rest_framework import status
 
 from core.file_upload.enums import AttachmentStatus
 
-from chat import factories
+from chat import factories, malware_detection
+from chat.agent_rag import indexing
 from chat.agent_rag.indexing import index_project_attachment, is_indexable_for_rag
 from chat.enums import AttachmentIndexState
 from chat.models import ChatConversationAttachment
@@ -46,6 +48,48 @@ def fixture_project_text_attachment():
     )
     yield attachment
     default_storage.delete(saved_name)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("replace_during_index", [False, True])
+def test_index_does_not_leave_old_content_when_project_file_is_replaced(
+    monkeypatch, project_text_attachment, replace_during_index
+):
+    """Keep normal indexing results and discard storage after a concurrent swap."""
+    original = project_text_attachment
+    original.content_type = "application/pdf"
+    original.save(update_fields=["content_type"])
+    candidate = factories.ChatProjectAttachmentFactory(
+        project=original.project,
+        replaces=original,
+        upload_state=AttachmentStatus.ANALYZING,
+    )
+    backend = mock.Mock()
+    monkeypatch.setattr(indexing, "_ensure_project_collection", mock.Mock(return_value=backend))
+    monkeypatch.setattr(malware_detection.index_project_attachment_task, "delay", mock.Mock())
+
+    def store_after_read(_backend, *, content, **_kwargs):
+        assert content == b"Hello project content"
+        if replace_during_index:
+            malware_detection.project_safe_attachment_callback(
+                candidate.key, project_id=original.project_id
+            )
+        return "Parsed original content", "stored-document"
+
+    monkeypatch.setattr(indexing, "parse_and_store_with_retry", store_after_read)
+    index_project_attachment(original)
+
+    companion = ChatConversationAttachment.objects.filter(conversion_from=original.key)
+    if replace_during_index:
+        backend.delete_document.assert_called_once_with("stored-document")
+        assert not ChatConversationAttachment.objects.filter(pk=original.pk).exists()
+        assert not companion.exists()
+    else:
+        backend.delete_document.assert_not_called()
+        original.refresh_from_db()
+        assert original.rag_document_id == "stored-document"
+        assert original.index_state == AttachmentIndexState.INDEXED
+        assert default_storage.open(companion.get().key).read() == b"Parsed original content"
 
 
 @pytest.mark.parametrize(

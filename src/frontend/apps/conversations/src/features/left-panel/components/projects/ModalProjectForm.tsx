@@ -20,7 +20,10 @@ import FilePdfIcon from '@/assets/icons/uikit-custom/file-pdf.svg?react';
 import { Box, DropButton, Icon, Text, useToast } from '@/components';
 import { useConfig, useFeatureEnabled } from '@/core';
 import { useCunninghamTheme } from '@/cunningham';
-import { uploadProjectFiles } from '@/features/attachments/api/uploadProjectFiles';
+import {
+  replaceProjectFile,
+  uploadProjectFiles,
+} from '@/features/attachments/api/uploadProjectFiles';
 import { useDeleteProjectAttachment } from '@/features/attachments/api/useDeleteProjectAttachment';
 import {
   KEY_PROJECT_ATTACHMENTS,
@@ -164,8 +167,9 @@ export const ModalProjectForm = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: existingAttachments } = useProjectAttachments(project?.id);
-  const { mutate: deleteAttachment, mutateAsync: deleteAttachmentAsync } =
-    useDeleteProjectAttachment(project?.id ?? '');
+  const { mutate: deleteAttachment } = useDeleteProjectAttachment(
+    project?.id ?? '',
+  );
 
   const [form, dispatch] = useReducer(formReducer, {
     name: project?.title ?? '',
@@ -192,11 +196,13 @@ export const ModalProjectForm = ({
   const isImage = (contentType?: string) =>
     typeof contentType === 'string' && contentType.startsWith('image/');
   const currentImagesCount =
-    (existingAttachments?.filter((att) => isImage(att.content_type)).length ??
-      0) + form.files.filter((f) => isImage(f.type)).length;
+    (existingAttachments?.filter(
+      (att) => !att.replaces && isImage(att.content_type),
+    ).length ?? 0) + form.files.filter((f) => isImage(f.type)).length;
   const currentFilesCount =
-    (existingAttachments?.filter((att) => !isImage(att.content_type)).length ??
-      0) + form.files.filter((f) => !isImage(f.type)).length;
+    (existingAttachments?.filter(
+      (att) => !att.replaces && !isImage(att.content_type),
+    ).length ?? 0) + form.files.filter((f) => !isImage(f.type)).length;
 
   const [conflict, setConflict] = useState<FileConflict | null>(null);
   const [conflictChoice, setConflictChoice] = useState<'replace' | 'keep'>(
@@ -206,11 +212,20 @@ export const ModalProjectForm = ({
   const isUploading = uploadingFiles.size > 0;
 
   const uploadFileImmediately = useCallback(
-    async (file: File) => {
+    async (file: File, replaceId?: string) => {
       if (!project?.id) return;
       setUploadingFiles((prev) => new Set(prev).add(file.name));
       try {
-        await uploadProjectFiles(project.id, [file], conf?.FILE_UPLOAD_MODE);
+        if (replaceId) {
+          await replaceProjectFile(
+            project.id,
+            replaceId,
+            file,
+            conf?.FILE_UPLOAD_MODE,
+          );
+        } else {
+          await uploadProjectFiles(project.id, [file], conf?.FILE_UPLOAD_MODE);
+        }
         await queryClient.invalidateQueries({
           queryKey: [KEY_PROJECT_ATTACHMENTS, project.id],
         });
@@ -223,7 +238,12 @@ export const ModalProjectForm = ({
         // edit-mode submit doesn't re-upload form.files, so it'd be dropped
         // silently anyway. User retries by re-picking the file.
         dispatch({ type: 'REMOVE_FILE_BY_NAME', name: file.name });
-        showToast('error', t('Failed to upload file'), undefined, 4000);
+        showToast(
+          'error',
+          replaceId ? t('Failed to replace file') : t('Failed to upload file'),
+          undefined,
+          4000,
+        );
       } finally {
         setUploadingFiles((prev) => {
           const next = new Set(prev);
@@ -256,7 +276,7 @@ export const ModalProjectForm = ({
   const findConflict = useCallback(
     (file: File): FileConflict | null => {
       const serverMatch = existingAttachments?.find(
-        (att) => att.file_name === file.name,
+        (att) => !att.replaces && att.file_name === file.name,
       );
       if (serverMatch) {
         return { file, existingAttachmentId: serverMatch.id };
@@ -381,17 +401,10 @@ export const ModalProjectForm = ({
 
     if (conflictChoice === 'replace') {
       if (conflict.existingAttachmentId) {
-        // Server attachment: await the DELETE so the subsequent upload can't
-        // race the cleanup and re-collide on the same filename server-side.
-        try {
-          await deleteAttachmentAsync(conflict.existingAttachmentId);
-        } catch {
-          showToast('error', t('Failed to replace file'), undefined, 4000);
-          setConflict(null);
-          processNextFile();
-          return;
-        }
-        void uploadFileImmediately(conflict.file);
+        await uploadFileImmediately(
+          conflict.file,
+          conflict.existingAttachmentId,
+        );
         setConflict(null);
         processNextFile();
         return;
@@ -458,7 +471,6 @@ export const ModalProjectForm = ({
   }, [
     conflict,
     conflictChoice,
-    deleteAttachmentAsync,
     form.files,
     getAllFileNames,
     processNextFile,
@@ -839,6 +851,12 @@ export const ModalProjectForm = ({
                               $css="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;"
                             >
                               {att.file_name}
+                              {att.replaces &&
+                                (['pending', 'analyzing'].includes(
+                                  att.upload_state,
+                                )
+                                  ? ` — ${t('Scanning replacement')}`
+                                  : ` — ${t('Failed to replace file')}`)}
                             </Text>
                             <Button
                               color="neutral"

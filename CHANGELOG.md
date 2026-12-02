@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(project) keep the original file until its replacement is safe #1070
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
