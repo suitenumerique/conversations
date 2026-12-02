@@ -1551,7 +1551,6 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
         generated_title = await generate_title_if_needed(self.conversation, self.language)
         if generated_title:
-            await sync_to_async(self.conversation.save)(update_fields=["title", "updated_at"])
             self._turn_log("conversation_named")
 
         await self._meter.charge(request_tokens)
