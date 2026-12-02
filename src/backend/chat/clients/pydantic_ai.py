@@ -145,6 +145,7 @@ from chat.clients.schema import (
     ImagePostRunActions,
     PreparedHistory,
 )
+from chat.connectors.datagouv import datagouv_connector
 from chat.connectors.runtime import enter_mcp_toolsets
 from chat.constants import (
     ACCESS_FULL_CONTEXT,
@@ -169,7 +170,6 @@ from chat.document_context_builder import (
 )
 from chat.enums import CollectionIndexState
 from chat.llm_configuration import get_model_configuration
-from chat.mcp_servers import DataGouvConnector
 from chat.rate_limiting import get_cooldown_remaining
 from chat.stream_chunks import persist as persist_leftover_chunks
 from chat.tasks import index_conversation_document_task, summarize_conversation_history
@@ -314,7 +314,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             self._support_streaming = streaming
 
         self._init_feature_flags()
-        self._datagouv = DataGouvConnector.for_user(self.user, conversation.pk)
+        self._datagouv = datagouv_connector(self.user, conversation.pk)
         self._fake_streaming_delay = settings.FAKE_STREAMING_DELAY
 
         self._context_deps = ContextDeps(
@@ -918,7 +918,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         if connected:
             return
 
-        yield connector_unavailable_notice()
+        yield connector_unavailable_notice(self._datagouv.connector_id)
 
     async def _check_should_enable_rag(self, conversation_has_own_documents: bool) -> bool:
         """Check if RAG should be enabled based on actually-indexed documents.

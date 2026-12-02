@@ -28,13 +28,11 @@ from core.feature_flags.flags import FeatureToggle
 from chat.ai_sdk_types import UIMessage
 from chat.clients.pydantic_ai import AIAgentService, DocumentParsingResult
 from chat.clients.schema import ImagePostRunActions
+from chat.connectors.datagouv import DATAGOUV_SLUG, datagouv_connector
+from chat.connectors.errors import is_connector_unreachable
+from chat.connectors.runtime import ConnectorToolset
 from chat.factories import ChatConversationFactory, ChatProjectFactory, UserFactory
 from chat.llm_configuration import LLModel, LLMProvider
-from chat.mcp_servers import (
-    ConnectorToolset,
-    DataGouvConnector,
-    is_connector_unreachable,
-)
 from chat.turn.event_mapper import TurnEventMapper
 from chat.turn.prompt import TurnInputs
 
@@ -74,7 +72,7 @@ def connector_configured_fixture(settings):
 
 def _connector_for(user):
     """The connector as it stands for this user. The pk only tags log lines."""
-    return DataGouvConnector.for_user(user, uuid4())
+    return datagouv_connector(user, uuid4())
 
 
 def test_connector_disabled_when_not_configured(settings):
@@ -114,7 +112,7 @@ def test_toolsets_returns_one_prefixed_toolset(_connector_configured):
 
     assert len(toolsets) == 1
     assert isinstance(toolsets[0], ConnectorToolset)
-    assert toolsets[0].prefix == DataGouvConnector.connector_id
+    assert toolsets[0].prefix == DATAGOUV_SLUG
 
 
 def _caused_by(error: Exception, cause: BaseException) -> Exception:
@@ -327,7 +325,7 @@ async def test_unreachable_connector_does_not_cost_the_turn(settings, caplog):
         for record in caplog.records
         if record.name == "chat.mcp_servers"
         and record.levelname == "WARNING"
-        and record.msg["connector_id"] == DataGouvConnector.connector_id
+        and record.msg["connector_id"] == DATAGOUV_SLUG
     ]
 
 
