@@ -31,6 +31,19 @@ Create chart name and version as used by the chart label.
 {{- end }}
 
 {{/*
+Keep legacy configuration names unless the chart has an explicit instance name.
+*/}}
+{{- define "conversations.configurationConfigMapName" -}}
+{{- $root := index . 0 -}}
+{{- $suffix := index . 1 -}}
+{{- $prefix := "conversations" -}}
+{{- if $root.Values.fullnameOverride -}}
+{{- $prefix = include "conversations.fullname" $root -}}
+{{- end -}}
+{{- printf "%s-%s" $prefix $suffix -}}
+{{- end }}
+
+{{/*
 conversations.labels
 */}}
 {{- define "conversations.labels" -}}

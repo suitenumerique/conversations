@@ -134,12 +134,12 @@ spec:
         {{- if .Values.backend.themeCustomization.enabled }}
         - name: theme-customization
           configMap:
-            name: conversations-theme-customization
+            name: {{ include "conversations.configurationConfigMapName" (list $ "theme-customization") }}
         {{- end }}
         {{- if .Values.backend.llmConfiguration.enabled }}
         - name: llm-configuration
           configMap:
-            name: conversations-llm-configuration
+            name: {{ include "conversations.configurationConfigMapName" (list $ "llm-configuration") }}
         {{- end }}
         {{- range .Values.backend.extraVolumes }}
         - name: {{ .name }}

@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: conversations-llm-configuration
+  name: {{ include "conversations.configurationConfigMapName" (list $ "llm-configuration") }}
   namespace: {{ .Release.Namespace }}
 data:
   default.json: |
