@@ -251,7 +251,7 @@ export const Chat = ({
   // status stays `ready`, so the composer still accepts Enter.
   const submitLockRef = useRef(false);
 
-  const { mutate: createChatConversation } = useCreateChatConversation();
+  const { mutateAsync: createChatConversation } = useCreateChatConversation();
   const queryClient = useQueryClient();
   const [isReadingInstructions, setIsReadingInstructions] = useState(false);
   const readingInstructionsStartRef = useRef<number>(0);
@@ -1051,7 +1051,8 @@ export const Chat = ({
       if (checkProjectHasInstructions()) {
         setHasProjectInstructions(true);
       }
-      void createChatConversation(
+      // Wait for the mutation to settle; onError displays any failure.
+      await createChatConversation(
         {
           title: input.length > 100 ? `${input.slice(0, 97)}...` : input,
           ...(pendingProjectId && { project: pendingProjectId }),
@@ -1107,7 +1108,7 @@ export const Chat = ({
             });
           },
         },
-      );
+      ).catch(() => undefined);
       return;
     }
 
