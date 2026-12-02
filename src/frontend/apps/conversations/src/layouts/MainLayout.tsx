@@ -38,6 +38,7 @@ export function MainLayout({
   return (
     <Box className="--docs--main-layout">
       <Box
+        inert={!isPanelOpen}
         $css={css`
           z-index: 1000;
           transition: left 0.3s ease;
