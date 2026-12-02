@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) allow another indexing retry after a broker failure #1057
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

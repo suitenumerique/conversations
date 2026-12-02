@@ -10,6 +10,7 @@ from django.test import override_settings
 import httpx
 import pytest
 import respx
+from kombu.exceptions import OperationalError
 from rest_framework import status as http_status
 
 from core.file_upload.enums import AttachmentStatus, FileUploadMode
@@ -667,6 +668,34 @@ def test_project_attachment_reindex_success(mock_task, api_client):
     assert attachment.index_state == AttachmentIndexState.INDEXING
     assert attachment.processing_error is None
     mock_task.delay.assert_called_once_with(attachment.pk)
+
+
+@mock.patch("chat.views.attachments.index_project_attachment_task")
+def test_project_attachment_reindex_remains_retryable_after_broker_failure(mock_task, api_client):
+    """The owner can retry after publishing to the broker fails."""
+    attachment = factories.ChatProjectAttachmentFactory(
+        content_type="application/pdf",
+        upload_state=AttachmentStatus.READY,
+        index_state=AttachmentIndexState.FAILED,
+        processing_error="previous error",
+    )
+    api_client.force_login(attachment.project.owner)
+    api_client.raise_request_exception = False
+    mock_task.delay.side_effect = [OperationalError("broker unavailable"), None]
+    url = f"/api/v1.0/projects/{attachment.project.pk}/attachments/{attachment.pk}/reindex/"
+
+    unavailable = api_client.post(url)
+    attachment.refresh_from_db()
+    assert unavailable.status_code == http_status.HTTP_503_SERVICE_UNAVAILABLE
+    assert attachment.index_state == AttachmentIndexState.FAILED
+    assert attachment.processing_error == "previous error"
+
+    retry = api_client.post(url)
+    attachment.refresh_from_db()
+    assert retry.status_code == http_status.HTTP_200_OK
+    assert attachment.index_state == AttachmentIndexState.INDEXING
+    assert attachment.processing_error is None
+    assert mock_task.delay.call_args_list == [mock.call(attachment.pk), mock.call(attachment.pk)]
 
 
 @mock.patch("chat.views.attachments.index_project_attachment_task")
