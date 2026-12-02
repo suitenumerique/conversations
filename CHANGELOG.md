@@ -11,6 +11,7 @@ and this project adheres to
 ### Added
 
 - ✨(back) add a retrieval eval on ANSSI and Service-Public Q/A (make rag-eval)
+- ✨(back) add a summary coverage eval (make rag-eval-coverage)
 
 ### Changed
 
