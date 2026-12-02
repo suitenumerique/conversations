@@ -228,6 +228,11 @@ User = get_user_model()
 
 CACHE_TIMEOUT = 30 * 60  # 30 minutes timeout
 DOCUMENT_URL_PREFIX = "/media-key/"
+ATTACHED_DOCUMENTS_NOTE = (
+    "[Internal context] User documents are attached to this conversation. "
+    "Do not request re-upload of documents; consider them already available "
+    "either here in context or via the internal store."
+)
 
 
 def _is_error_finish(event) -> bool:
@@ -1203,14 +1208,9 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         @self.conversation_agent.instructions
         def attached_documents_note() -> str:
             """Inform the model that user documents are attached and available."""
-            base_note = (
-                "[Internal context] User documents are attached to this conversation. "
-                "Do not request re-upload of documents; consider them already available "
-                "either here in context or via the internal store."
-            )
             if not document_context_instruction:
-                return base_note
-            return f"{base_note}\n\n{document_context_instruction}"
+                return ATTACHED_DOCUMENTS_NOTE
+            return f"{ATTACHED_DOCUMENTS_NOTE}\n\n{document_context_instruction}"
 
         @self.conversation_agent.tool(
             name="summarize",

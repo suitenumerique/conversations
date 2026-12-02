@@ -6,11 +6,12 @@ from chat.rag_evals.metrics import QuestionResult, compute_metrics, paired_permu
 
 
 def test_compute_metrics_uses_chunk_ranks_and_keeps_empty_results():
-    """Ranks count chunks, not distinct guides, and empty results stay in the denominator."""
+    """Ranks count chunks, not distinct guides, empty results stay in the denominator,
+    and searches the agent was forced into are counted."""
     results = [
         QuestionResult("q1", "Usuelle", "GAUT", ["GAUT", "GHYG"], 100.0),
         QuestionResult("q2", "Usuelle", "GAUT", ["GHYG"] * 4 + ["GAUT"], 200.0),
-        QuestionResult("q3", "Complexe", "GHYG", [], 300.0),
+        QuestionResult("q3", "Complexe", "GHYG", [], 300.0, agent_searched=False),
     ]
     metrics = compute_metrics(results)
 
@@ -20,6 +21,7 @@ def test_compute_metrics_uses_chunk_ranks_and_keeps_empty_results():
     assert metrics["all"]["hit@5"] == pytest.approx(2 / 3)
     assert metrics["all"]["mrr"] == pytest.approx((1 + 1 / 5 + 0) / 3)
     assert metrics["all"]["empty_rate"] == pytest.approx(1 / 3)
+    assert metrics["all"]["no_search"] == pytest.approx(1 / 3)
     assert metrics["all"]["latency_p50_ms"] == 200.0
     assert metrics["Complexe"] == pytest.approx(
         {
@@ -30,6 +32,7 @@ def test_compute_metrics_uses_chunk_ranks_and_keeps_empty_results():
             "hit@20": 0,
             "mrr": 0,
             "empty_rate": 1,
+            "no_search": 1,
             "n": 1,
         }
     )

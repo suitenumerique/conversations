@@ -1,6 +1,7 @@
 """Query the eval collection through the production Albert search, with config overrides."""
 
 import time
+from dataclasses import dataclass
 from typing import Literal, Optional
 from urllib.parse import urljoin
 
@@ -18,16 +19,28 @@ class SearchConfig(BaseModel):
     """Search parameters under test; the defaults are production's, with a wider limit.
 
     `method=None` sends no method, which Albert runs as semantic search.
+    `rewrite_model` is the LLM that turns questions into search queries, None to
+    search the raw questions.
     """
 
     method: Literal["semantic", "lexical", "hybrid"] | None = None
     limit: int = 20
     score_threshold: float | None = 0.6
+    rewrite_model: str | None = None
 
     def label(self) -> str:
-        """Short name of the config, e.g. `default-t0.6-l20`."""
+        """Short name of the config, e.g. `default-t0.6-l20-rw:default-model`."""
         threshold = "none" if self.score_threshold is None else self.score_threshold
-        return f"{self.method or 'default'}-t{threshold}-l{self.limit}"
+        rewrite = f"rw:{self.rewrite_model}" if self.rewrite_model else "raw"
+        return f"{self.method or 'default'}-t{threshold}-l{self.limit}-{rewrite}"
+
+
+@dataclass
+class AgentQuery:
+    """What the agent searched for a question, and whether it searched unprompted."""
+
+    query: str
+    searched: bool
 
 
 class EvalCollectionMissingError(RuntimeError):
@@ -58,13 +71,20 @@ class EvalAlbertRagBackend(AlbertRagBackend):
         return payload
 
 
-def retrieve(backend: EvalAlbertRagBackend, questions: list[Question]) -> list[QuestionResult]:
-    """Search each question in turn, timing every call."""
+def retrieve(
+    backend: EvalAlbertRagBackend,
+    questions: list[Question],
+    queries: dict[str, AgentQuery] | None = None,
+) -> list[QuestionResult]:
+    """Search each question, or the agent's query for it, in turn, timing every call."""
     results = []
     for question in questions:
+        agent_query = (
+            queries[question.id] if queries is not None else AgentQuery(question.text, True)
+        )
         start = time.perf_counter()
         try:
-            response = backend.search(question.text, results_count=backend.config.limit)
+            response = backend.search(agent_query.query, results_count=backend.config.limit)
         except httpx.HTTPStatusError as error:
             if error.response.status_code == 404:
                 raise EvalCollectionMissingError(
@@ -79,6 +99,7 @@ def retrieve(backend: EvalAlbertRagBackend, questions: list[Question]) -> list[Q
                 gold_ref=question.gold_ref,
                 ranked_refs=[result.url for result in response.data],
                 latency_ms=latency_ms,
+                agent_searched=agent_query.searched,
             )
         )
     return results
