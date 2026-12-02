@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) send all final frames in async chat streams ([#1074][issue-1074])
+
+[issue-1074]: https://github.com/suitenumerique/conversations/issues/1074
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
