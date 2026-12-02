@@ -346,6 +346,31 @@ async def test_agent_web_search_brave_concurrent_processing(mocked_context):
 
 
 @pytest.mark.asyncio
+async def test_extraction_cache_distinguishes_case_sensitive_paths(settings):
+    """Cache distinct paths separately and reuse the extract for a repeated URL."""
+    settings.CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "brave-path-case-test",
+        }
+    }
+    lower = "https://example.invalid/aid/abc"
+    upper = "https://example.invalid/aid/ABC"
+    pages = {lower: "Aid threshold 25", upper: "Aid threshold 175"}
+
+    with (
+        patch(
+            "chat.tools.web_search_brave._fetch_url_async", side_effect=lambda url, **_: pages[url]
+        ) as fetch,
+        patch("chat.tools.web_search_brave.extract", side_effect=lambda html, **_: html),
+    ):
+        assert await _fetch_and_extract_async(lower) == pages[lower]
+        assert await _fetch_and_extract_async(upper) == pages[upper]
+        assert await _fetch_and_extract_async(lower) == pages[lower]
+        assert fetch.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_fetch_and_extract_with_cache():
     """Test caching mechanism in _fetch_and_extract_async."""
     with patch("chat.tools.web_search_brave.cache") as mock_cache:
