@@ -135,12 +135,16 @@ async def test_langfuse_span_created_when_enabled_and_analytics_allowed(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "email", ["user@example.test", None], ids=["email-present", "email-absent"]
+)
 @responses.activate
 async def test_langfuse_span_created_when_enabled_and_analytics_disabled(
     agent_model,
     ui_messages,
     settings,
     langfuse_client,
+    email,
 ):
     """Test Langfuse span is created even when user disallows analytics."""
     settings.LANGFUSE_ENABLED = True
@@ -154,7 +158,7 @@ async def test_langfuse_span_created_when_enabled_and_analytics_disabled(
     )
 
     # Create user with analytics disabled
-    user = await sync_to_async(UserFactory)(allow_conversation_analytics=False)
+    user = await sync_to_async(UserFactory)(email=email, allow_conversation_analytics=False)
     conversation = await sync_to_async(ChatConversationFactory)(owner=user)
 
     service = AIAgentService(conversation, user=user)
@@ -175,8 +179,10 @@ async def test_langfuse_span_created_when_enabled_and_analytics_disabled(
     )
 
     # quite complex to parse the full body, so just check that expected output is in there
-    assert b"Hello! I'm doing well, thank you for asking." not in responses.calls[0].request.body
-    assert b"REDACTED" in responses.calls[0].request.body
+    body = responses.calls[0].request.body
+    assert b"Hello! I'm doing well, thank you for asking." not in body
+    assert b"REDACTED" in body
+    assert (b"user_fqdn" in body) == bool(email)
 
 
 @pytest.mark.asyncio
