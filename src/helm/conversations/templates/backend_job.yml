@@ -1,7 +1,7 @@
 {{- if .Values.backend.job.command -}}
 {{- $envVars := include "conversations.common.env" (list . .Values.backend) -}}
 {{- $fullName := include "conversations.backend.fullname" . -}}
-{{- $component := "backend" -}}
+{{- $component := "backend-job" -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
