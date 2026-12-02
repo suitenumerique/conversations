@@ -282,7 +282,10 @@ describe('InputChat', () => {
     expect(handleSubmit).not.toHaveBeenCalled();
   });
 
-  it('leaves Enter during composition to the input method', () => {
+  it.each([
+    { when: 'during composition', isComposing: true, keyCode: 13 },
+    { when: 'after WebKit ends composition', isComposing: false, keyCode: 229 },
+  ])('leaves Enter $when to the input method', ({ isComposing, keyCode }) => {
     const handleSubmit = vi.fn((e) => e.preventDefault());
     render(
       <InputChat
@@ -293,11 +296,16 @@ describe('InputChat', () => {
       { wrapper: AppWrapper },
     );
 
+    const textarea = screen.getByRole('textbox');
+    if (!isComposing) {
+      fireEvent.compositionEnd(textarea);
+    }
+
     expect(
-      fireEvent.keyDown(screen.getByRole('textbox'), {
+      fireEvent.keyDown(textarea, {
         key: 'Enter',
-        isComposing: true,
-        keyCode: 229,
+        isComposing,
+        keyCode,
       }),
     ).toBe(true);
     expect(handleSubmit).not.toHaveBeenCalled();

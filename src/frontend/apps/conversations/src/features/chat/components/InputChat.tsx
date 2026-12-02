@@ -342,11 +342,13 @@ export const InputChat = ({
 
   const handleTextareaKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      // Some WebKit versions end composition before the confirming keydown.
       if (
         e.key !== 'Enter' ||
         e.ctrlKey ||
         e.shiftKey ||
-        e.nativeEvent.isComposing
+        e.nativeEvent.isComposing ||
+        e.nativeEvent.keyCode === 229
       )
         return;
 
