@@ -98,6 +98,7 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         )
 
     def _delete_project_data(self, collections, attachment_keys, properties):
+        """Clean up RAG and unique S3 keys after commit, then report deletion."""
         for collection_id, context in collections:
             if not collection_id:
                 continue
