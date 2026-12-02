@@ -5,9 +5,6 @@ stored OIDC access token. The action lives in its own mixin so the main viewset
 stays readable.
 """
 
-from urllib.parse import urljoin
-
-from django.conf import settings
 from django.utils import formats, timezone
 from django.utils.translation import gettext as _
 
@@ -20,7 +17,7 @@ from rest_framework.response import Response
 from core.analytics import capture_event
 
 from chat import serializers
-from chat.docs_client import DocsClient
+from chat.docs_client import DocsClient, docs_document_url
 from chat.views.helpers import conditional_refresh_oidc_token
 
 logger = structlog.get_logger(__name__)
@@ -178,7 +175,7 @@ class EditInDocsMixin:
         return Response(
             {
                 "docId": doc_data["id"],
-                "docUrl": urljoin(settings.DOCS_BASE_URL, f"docs/{doc_data['id']}/"),
+                "docUrl": docs_document_url(doc_data["id"]),
             },
             status=status.HTTP_201_CREATED,
         )

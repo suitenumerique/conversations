@@ -60,9 +60,15 @@ def safe_file_stem(title: str) -> str:
     return re.sub(r"[/\\\x00-\x1f]", " ", title or "").strip() or "document"
 
 
-def docs_document_url(document_id: uuid.UUID) -> str:
+def _docs_url(relative_path: str) -> str:
+    """Resolve a path under the configured Docs deployment prefix."""
+    base_url = settings.DOCS_BASE_URL
+    return urljoin(f"{base_url.rstrip('/')}/" if base_url else base_url, relative_path)
+
+
+def docs_document_url(document_id: uuid.UUID | str) -> str:
     """Return the browser URL of a Docs document."""
-    return urljoin(settings.DOCS_BASE_URL, f"docs/{document_id}/")
+    return _docs_url(f"docs/{document_id}/")
 
 
 def _parse_canonical_uuid(value: str) -> uuid.UUID | None:
@@ -89,7 +95,7 @@ def extract_docs_document_ids(text: str) -> list[uuid.UUID]:
     A Docs link has the scheme and host of ``DOCS_BASE_URL`` and a ``docs/<uuid>/``
     path under it. Query strings and fragments are ignored.
     """
-    docs_base_url = urlparse(urljoin(settings.DOCS_BASE_URL, "docs/"))
+    docs_base_url = urlparse(_docs_url("docs/"))
     docs_origin = _url_origin(docs_base_url)
     document_path_re = re.compile(
         rf"^{re.escape(docs_base_url.path)}(?P<document_id>[^/]+)/?$", re.IGNORECASE
@@ -144,7 +150,7 @@ class DocsClient:
         """Initialize the DocsClient with necessary configuration.
         The API URL and timeout are set based on Django settings."""
         self.timeout = settings.DOCS_API_TIMEOUT
-        self.api_url = urljoin(settings.DOCS_BASE_URL, "external_api/v1.0/")
+        self.api_url = _docs_url("external_api/v1.0/")
 
     def get_access_token(self, session):
         """Retrieve the OIDC access token from the user's session."""
