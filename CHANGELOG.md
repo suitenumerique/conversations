@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(helm) exclude optional jobs from the backend service #1060
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
