@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import type { Mock } from 'vitest';
 
@@ -62,4 +62,27 @@ describe('ConfigProvider - initial language', () => {
     changeLanguageSpy.mockRestore();
     i18n.removeResourceBundle('zz', 'translation');
   });
+});
+
+it('offers a retry after the startup configuration request fails', async () => {
+  await i18n.changeLanguage('en');
+  const refetch = vi.fn();
+  mockUseConfig.mockReturnValue({
+    isError: true,
+    isFetching: false,
+    refetch,
+  });
+  const { rerender } = render(<ConfigProvider>app</ConfigProvider>, {
+    wrapper: AppWrapper,
+  });
+
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Failed to load configuration.',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(refetch).toHaveBeenCalledOnce();
+
+  mockUseConfig.mockReturnValue(makeConfig());
+  rerender(<ConfigProvider>app</ConfigProvider>);
+  expect(screen.getByText('app')).toBeInTheDocument();
 });

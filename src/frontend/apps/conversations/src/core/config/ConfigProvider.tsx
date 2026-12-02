@@ -1,4 +1,4 @@
-import { Loader } from '@gouvfr-lasuite/cunningham-react';
+import { Button, Loader } from '@gouvfr-lasuite/cunningham-react';
 import { PropsWithChildren, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,14 +17,14 @@ import { useSentryStore } from '@/stores/useSentryStore';
 import { useConfig } from './api/useConfig';
 
 export const ConfigProvider = ({ children }: PropsWithChildren) => {
-  const { data: conf } = useConfig();
+  const { data: conf, isError, isFetching, refetch } = useConfig();
   const { data: user } = useAuthQuery();
   const { setSentry } = useSentryStore();
   const { setTheme } = useCunninghamTheme();
   const { changeLanguageSynchronized } = useSynchronizedLanguage();
   const { customizeTranslations } = useCustomTranslations();
   const { AnalyticsProvider } = useAnalytics();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const hasSyncedInitialLanguage = useRef(false);
   const lastSyncedUserLanguage = useRef<string | null>(null);
 
@@ -88,8 +88,21 @@ export const ConfigProvider = ({ children }: PropsWithChildren) => {
 
   if (!conf) {
     return (
-      <Box $height="100vh" $width="100vw" $align="center" $justify="center">
-        <Loader />
+      <Box
+        $height="100vh"
+        $width="100vw"
+        $align="center"
+        $justify="center"
+        $gap="12px"
+      >
+        {isError && !isFetching ? (
+          <>
+            <p role="alert">{t('Failed to load configuration.')}</p>
+            <Button onClick={() => void refetch()}>{t('Retry')}</Button>
+          </>
+        ) : (
+          <Loader />
+        )}
       </Box>
     );
   }
