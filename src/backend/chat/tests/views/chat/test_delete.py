@@ -3,6 +3,8 @@
 import logging
 from unittest import mock
 
+from django.db import transaction
+
 import httpx
 import pytest
 import respx
@@ -14,7 +16,7 @@ from core.factories import UserFactory
 from chat.factories import ChatConversationAttachmentFactory, ChatConversationFactory
 from chat.models import ChatConversation
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture(name="albert_settings")
@@ -73,6 +75,29 @@ def test_delete_conversation_drops_rag_collection(api_client, albert_settings):
     assert response.status_code == status.HTTP_204_NO_CONTENT
     assert delete_mock.call_count == 1
     assert not ChatConversation.objects.filter(id=conversation.pk).exists()
+
+
+@respx.mock
+def test_rolled_back_delete_preserves_external_data(api_client, albert_settings):
+    """An outer rollback must preserve the conversation, collection, and attachment."""
+    conversation = ChatConversationFactory(collection_id="11")
+    attachment = ChatConversationAttachmentFactory(conversation=conversation)
+    delete_mock = respx.delete(f"{albert_settings.ALBERT_API_URL}/v1/collections/11").mock(
+        return_value=httpx.Response(status.HTTP_204_NO_CONTENT)
+    )
+    api_client.force_login(conversation.owner)
+
+    with mock.patch("chat.views.helpers.default_storage.delete") as storage_delete:
+        with transaction.atomic():
+            response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
+            assert response.status_code == status.HTTP_204_NO_CONTENT
+            assert not ChatConversation.objects.filter(id=conversation.pk).exists()
+            transaction.set_rollback(True)
+
+    assert ChatConversation.objects.filter(id=conversation.pk).exists()
+    assert conversation.attachments.filter(pk=attachment.pk).exists()
+    assert not delete_mock.called
+    storage_delete.assert_not_called()
 
 
 @respx.mock
