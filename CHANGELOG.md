@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) ignore non-string optional SIRET claims #1068
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

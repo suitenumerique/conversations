@@ -1059,9 +1059,12 @@ def test_get_extra_claims_strips_surrounding_whitespace_from_siret():
     assert extra["organization_siret"] == "12345678901234"
 
 
-@pytest.mark.parametrize("value", ["123", "1234567890123A", "1234 5678 9012 34", ""])
+@pytest.mark.parametrize(
+    "value",
+    ["123", "1234567890123A", "1234 5678 9012 34", "", 12345678901234, True, ["123"], None],
+)
 def test_get_extra_claims_drops_malformed_siret(value):
-    """A SIRET that is not exactly 14 digits maps to an empty string."""
+    """A claim other than a string of 14 digits maps to an empty string."""
     klass = OIDCAuthenticationBackend()
 
     extra = klass.get_extra_claims({"sub": "123", "siret": value})
@@ -1083,12 +1086,13 @@ def test_signin_stores_siret_on_new_user(monkeypatch):
     assert user.organization_siret == "12345678901234"
 
 
-def test_signin_without_siret_does_not_break(monkeypatch):
-    """Signing in without a 'siret' claim succeeds and leaves the field empty."""
+@pytest.mark.parametrize("siret", [{}, {"siret": 12345678901234}])
+def test_signin_without_valid_siret_keeps_login_available(monkeypatch, siret):
+    """An absent or non-string SIRET does not prevent sign-in."""
     klass = OIDCAuthenticationBackend()
 
     def get_userinfo_mocked(*args):
-        return {"sub": "new-sub", "email": "new@example.com"}
+        return {"sub": "new-sub", "email": "new@example.com", **siret}
 
     monkeypatch.setattr(OIDCAuthenticationBackend, "get_userinfo", get_userinfo_mocked)
 
