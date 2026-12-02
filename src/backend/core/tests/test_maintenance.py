@@ -2,6 +2,7 @@
 
 import datetime
 
+from django.db import DatabaseError
 from django.test import override_settings
 from django.utils import timezone
 
@@ -9,7 +10,7 @@ import pytest
 from freezegun import freeze_time
 from rest_framework.test import APIClient
 
-from core import models
+from core import factories, models
 from core.middleware import is_maintenance_active
 
 pytestmark = pytest.mark.django_db
@@ -114,13 +115,15 @@ def test_middleware_blocks_api_endpoint():
 
 def test_middleware_allows_config_endpoint():
     """The /config/ endpoint stays reachable and exposes the maintenance block."""
-    _enable_maintenance()
+    configuration = _enable_maintenance()
+    configuration.message = "Scheduled work"
+    configuration.save()
     client = APIClient()
     response = client.get("/api/v1.0/config/")
     assert response.status_code == 200
     assert response.json()["maintenance"] == {
         "enabled": True,
-        "message": "",
+        "message": "Scheduled work",
     }
 
 
@@ -163,6 +166,62 @@ def test_middleware_503_via_env_var_only():
     client = APIClient()
     response = client.get("/api/v1.0/chat-conversations/")
     assert response.status_code == 503
+
+
+@override_settings(MAINTENANCE_MODE=True, CORS_ALLOW_ALL_ORIGINS=True)
+def test_config_reports_custom_forced_maintenance_with_database_available(api_client):
+    """The emergency switch keeps the operator's public message and banner."""
+    maintenance = models.MaintenanceMode.get_solo()
+    maintenance.enabled = False
+    maintenance.message = "Scheduled work"
+    maintenance.save()
+    banner = models.SiteConfiguration.get_solo()
+    banner.status_banner_level = models.BannerLevelChoice.WARNING
+    banner.status_banner_title = "Service status"
+    banner.status_banner_content = "Check back later."
+    banner.save()
+
+    response = api_client.get("/api/v1.0/config/", HTTP_ORIGIN="https://frontend.example.test")
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == "https://frontend.example.test"
+    assert response.json()["maintenance"] == {"enabled": True, "message": "Scheduled work"}
+    assert response.json()["status_banner"] == {
+        "level": "warning",
+        "title": "Service status",
+        "content": "Check back later.",
+    }
+    assert api_client.get("/api/v1.0/chats/").status_code == 503
+
+
+@override_settings(MAINTENANCE_MODE=True, CORS_ALLOW_ALL_ORIGINS=True)
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_config_reports_forced_maintenance_with_database_unavailable(
+    monkeypatch, api_client, signed_in
+):
+    """The emergency configuration is available even with failed database lookups."""
+    if signed_in:
+        api_client.force_login(factories.UserFactory())
+
+    def unreachable(*args, **kwargs):
+        raise DatabaseError("test database unavailable")
+
+    def unexpected_lookup(*args, **kwargs):
+        pytest.fail("Do not query maintenance after a failed banner lookup")
+
+    monkeypatch.setattr(models.SiteConfiguration, "get_solo", unreachable)
+    monkeypatch.setattr(models.MaintenanceMode, "get_solo", unexpected_lookup)
+    monkeypatch.setattr("django.contrib.auth.backends.ModelBackend.get_user", unreachable)
+
+    response = api_client.get("/api/v1.0/config/", HTTP_ORIGIN="https://frontend.example.test")
+    assert response.status_code == 200
+    assert response.json()["maintenance"] == {"enabled": True, "message": ""}
+    assert response.json()["status_banner"] is None
+    assert response.headers["Access-Control-Allow-Origin"] == "https://frontend.example.test"
+    assert response.json()["LANGUAGES"]
+
+    response = api_client.get("/api/v1.0/chats/")
+    assert response.status_code == 503
+    assert response.json()["code"] == "maintenance_mode"
 
 
 @freeze_time("2026-05-27 12:00:00")

@@ -4,6 +4,7 @@ import json
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import DatabaseError
 from django.utils.text import slugify
 
 import rest_framework as drf
@@ -156,6 +157,10 @@ class ConfigView(drf.views.APIView):
         GET /api/v1.0/config/
             Return a dictionary of public settings.
         """
+        return drf.response.Response(self.public_configuration())
+
+    def public_configuration(self, *, fallback_on_database_error=False):
+        """Return public configuration, with an optional emergency fallback."""
         array_settings = [
             "STATUS_PAGE_URL",
             "ENVIRONMENT",
@@ -189,15 +194,22 @@ class ConfigView(drf.views.APIView):
         dict_settings["project_images_max_count"] = settings.PROJECT_IMAGES_MAX_COUNT
         dict_settings["attachment_max_size"] = settings.ATTACHMENT_MAX_SIZE // (1024 * 1024)
 
-        dict_settings["status_banner"] = self._get_banner()
-        dict_settings["maintenance"] = self._get_maintenance()
-
         # Expose Docs integration URL so the frontend can show/hide the "Edit in Docs" button
         dict_settings["DOCS_BASE_URL"] = settings.DOCS_BASE_URL
 
-        return drf.response.Response(dict_settings)
+        try:
+            dict_settings["status_banner"] = self._get_banner()
+            dict_settings["maintenance"] = self._get_maintenance()
+        except DatabaseError:
+            if not fallback_on_database_error:
+                raise
+            dict_settings["status_banner"] = None
+            dict_settings["maintenance"] = {"enabled": True, "message": ""}
 
-    def _load_theme_customization(self):
+        return dict_settings
+
+    @staticmethod
+    def _load_theme_customization():
         if not settings.THEME_CUSTOMIZATION_FILE_PATH:
             return {}
 
