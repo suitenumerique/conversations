@@ -66,6 +66,18 @@ By default, the conversation agent writes the query, with the production RAG too
 - If the agent answers without searching, the search is forced and counted in `no_search`. Expect a higher rate than in production: the agent sees no attachment listing nor other tools.
 - Queries are cached in `data/rewrites/<dataset>/<model>.json`, and redrawn when the model or a production prompt changes. Delete the file to force it.
 
+## Summary coverage
+
+`make rag-eval-coverage RAG_EVAL_ARGS="--documents 50 --runs 3"` measures the summary tool instead of the search. It sends 10 (default), 50, 100 or 380 synthetic documents to the production `summarize_documents()`, with a real LLM and no Albert search, and asks for the exact budget each one gives. It prints one line per run and saves nothing.
+
+- **after_chunks**: documents whose exact budget is in their chunk summaries. A rounded budget ("9,46 M€") counts as lost.
+- **named**: documents whose commune is in the final summary, whatever the budget.
+- **in_summary**: documents whose exact budget is in the final summary.
+- **attributed**: of those, the ones where the last commune named before the budget is the right one. "X euros for Y" wordings are missed.
+- **error**: cause of a failed summary; the stages it did not reach show `-`.
+
+Run 10 documents first to see the token count before a larger size.
+
 ## Reading the results
 
 Metrics are given for all questions and per question type, plus the p50 and p95 search latency:
