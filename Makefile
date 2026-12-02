@@ -308,6 +308,10 @@ rag-eval-baseline: ## mark a saved RAG eval run as baseline (usage: make rag-eva
 	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_baseline $(RAG_EVAL_ARGS)
 .PHONY: rag-eval-baseline
 
+rag-eval-coverage: ## count the documents the summary tool covers (usage: make rag-eval-coverage RAG_EVAL_ARGS="--documents 50")
+	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_coverage $(RAG_EVAL_ARGS)
+.PHONY: rag-eval-coverage
+
 # -- Database
 
 dbshell: ## connect to database shell
