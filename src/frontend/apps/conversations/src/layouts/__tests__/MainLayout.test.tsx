@@ -9,8 +9,9 @@ vi.mock('@/stores', () => ({
   useResponsiveStore: () => ({ isDesktop: true, isMobile: false }),
 }));
 
+const mockUseChatPreferencesStore = vi.fn();
 vi.mock('@/features/chat/stores/useChatPreferencesStore', () => ({
-  useChatPreferencesStore: () => ({ isPanelOpen: false }),
+  useChatPreferencesStore: () => mockUseChatPreferencesStore(),
 }));
 
 const mockUseConfig = vi.fn();
@@ -46,10 +47,25 @@ vi.mock('@/features/banner', () => ({
 
 describe('MainLayout', () => {
   beforeEach(() => {
+    mockUseChatPreferencesStore.mockReturnValue({ isPanelOpen: false });
     mockUseConfig.mockReturnValue({ data: { status_banner: null } });
     mockUseAssistantHealth.mockReturnValue({
       data: { banners: [], blocked: false },
     });
+  });
+
+  it('only makes the left panel inert while it is closed', () => {
+    const { rerender } = render(<MainLayout />, { wrapper: AppWrapper });
+    // The animation wrapper has no role of its own.
+    // eslint-disable-next-line testing-library/no-node-access
+    const sidebarWrapper = screen.getByTestId('left-panel').parentElement;
+
+    expect(sidebarWrapper).toHaveAttribute('inert');
+
+    mockUseChatPreferencesStore.mockReturnValue({ isPanelOpen: true });
+    rerender(<MainLayout />);
+
+    expect(sidebarWrapper).not.toHaveAttribute('inert');
   });
 
   it('renders both config and health banners when both sources provide them', () => {

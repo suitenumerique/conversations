@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(front) keep keyboard focus out of the closed sidebar #1073
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
