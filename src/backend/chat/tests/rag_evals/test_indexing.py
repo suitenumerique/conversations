@@ -1,0 +1,97 @@
+"""Tests for indexing the eval corpus into Albert."""
+
+import pytest
+import respx
+from httpx import HTTPStatusError, Response
+
+from chat.agent_rag.document_rag_backends.albert_rag_backend import AlbertRagBackend
+from chat.rag_evals import indexing
+from chat.rag_evals.anssi import Guide
+from chat.rag_evals.indexing import index_corpus, load_state, parse_guides
+
+# Matches the ALBERT_API_URL default in the Test settings class.
+ALBERT_BASE_URL = "https://albert.api.etalab.gouv.fr"
+GUIDE_URL = "https://cyber.gouv.fr/gaut.pdf"
+
+
+def _guides_loader(tmp_path):
+    return lambda backend: parse_guides(
+        backend, [Guide("GAUT", "Auth", GUIDE_URL)], tmp_path / "corpus"
+    )
+
+
+@respx.mock
+def test_index_corpus_parses_uploads_and_records_state(tmp_path, monkeypatch):
+    """Each guide is downloaded, parsed, stored under its ref, and the state is saved once."""
+    monkeypatch.setattr(indexing, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(
+        AlbertRagBackend, "parse_document", lambda self, name, content_type, content: f"# {name}"
+    )
+    respx.get(GUIDE_URL).mock(return_value=Response(200, content=b"%PDF-1.7"))
+    respx.post(f"{ALBERT_BASE_URL}/v1/collections").mock(return_value=Response(200, json={"id": 7}))
+    store = respx.post(f"{ALBERT_BASE_URL}/v1/documents").mock(
+        return_value=Response(200, json={"id": 70})
+    )
+    respx.get(f"{ALBERT_BASE_URL}/v1/models").mock(
+        return_value=Response(200, json={"data": [{"id": "bge-m3"}]})
+    )
+
+    state = index_corpus("default", _guides_loader(tmp_path), "AlbertParser")
+
+    assert state.collection_id == "7"
+    assert state.documents == {"GAUT": "70"}
+    assert state.albert_models == ["bge-m3"]
+    assert state.parser == "AlbertParser"
+    assert b'"document_name": "GAUT"' in store.calls[0].request.content
+    assert (tmp_path / "corpus" / "GAUT.pdf").read_bytes() == b"%PDF-1.7"
+    assert (tmp_path / "parsed" / "default" / "GAUT.md").read_text() == "# GAUT.pdf"
+    assert load_state("default") == state
+    with pytest.raises(FileExistsError, match="index-name"):
+        index_corpus("default", dict, "AlbertParser")
+
+
+@pytest.mark.parametrize(
+    ("guide_response", "parse_error"),
+    [
+        (Response(200, content=b"<!DOCTYPE html><html>"), None),
+        (Response(404), None),
+        (Response(200, content=b"%PDF-1.7"), RuntimeError("unreadable PDF")),
+    ],
+)
+@respx.mock
+def test_index_corpus_fails_before_creating_the_collection(
+    tmp_path, monkeypatch, guide_response, parse_error
+):
+    """A moved, missing or unparsable guide fails the run without leaving a collection behind."""
+    monkeypatch.setattr(indexing, "DATA_DIR", tmp_path)
+
+    def parse(self, name, content_type, content):
+        raise parse_error
+
+    monkeypatch.setattr(AlbertRagBackend, "parse_document", parse)
+    respx.get(GUIDE_URL).mock(return_value=guide_response)
+    create = respx.post(f"{ALBERT_BASE_URL}/v1/collections")
+
+    with pytest.raises((ValueError, RuntimeError), match="GAUT|unreadable"):
+        index_corpus("default", _guides_loader(tmp_path), "AlbertParser")
+
+    assert not create.called
+    if parse_error is None:
+        assert not (tmp_path / "corpus" / "GAUT.pdf").exists()
+
+
+@respx.mock
+def test_index_corpus_deletes_the_collection_when_a_document_is_not_stored(tmp_path, monkeypatch):
+    """A failed upload leaves neither a half-filled collection in Albert nor a state file."""
+    monkeypatch.setattr(indexing, "DATA_DIR", tmp_path)
+    respx.get(f"{ALBERT_BASE_URL}/v1/models").mock(return_value=Response(200, json={"data": []}))
+    respx.post(f"{ALBERT_BASE_URL}/v1/collections").mock(return_value=Response(200, json={"id": 7}))
+    respx.post(f"{ALBERT_BASE_URL}/v1/documents").mock(return_value=Response(400))
+    delete = respx.delete(f"{ALBERT_BASE_URL}/v1/collections/7").mock(return_value=Response(204))
+
+    with pytest.raises(HTTPStatusError):
+        index_corpus("default", lambda _backend: {"GAUT": "# Auth"}, "AlbertParser")
+
+    assert delete.called
+    with pytest.raises(FileNotFoundError):
+        load_state("default")

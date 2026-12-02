@@ -296,6 +296,18 @@ eval-reset: ## wipe saved eval runs, baselines, and dashboard (usage: make eval-
 	@$(MANAGE) reset_evals $(EVAL_ARGS)
 .PHONY: eval-reset
 
+rag-eval: ## run the RAG retrieval eval (usage: make rag-eval RAG_EVAL_ARGS="--save --comment baseline")
+	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_run $(RAG_EVAL_ARGS)
+.PHONY: rag-eval
+
+rag-eval-index: ## index the RAG eval corpus into Albert (usage: make rag-eval-index RAG_EVAL_ARGS="--dataset service-public")
+	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_index $(RAG_EVAL_ARGS)
+.PHONY: rag-eval-index
+
+rag-eval-baseline: ## mark a saved RAG eval run as baseline (usage: make rag-eval-baseline RAG_EVAL_ARGS="--run latest")
+	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_baseline $(RAG_EVAL_ARGS)
+.PHONY: rag-eval-baseline
+
 # -- Database
 
 dbshell: ## connect to database shell
