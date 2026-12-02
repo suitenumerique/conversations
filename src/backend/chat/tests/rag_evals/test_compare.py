@@ -37,9 +37,11 @@ def make_record(monkeypatch, models, hits):
 
 
 def test_compare_runs_flags_drift_and_refuses_other_datasets(monkeypatch):
-    """Deltas and significance are computed per question; model drift warns, other sets refuse."""
+    """Deltas and significance are computed per question; drift warns, other sets refuse."""
     reference = make_record(monkeypatch, ["bge-m3"], [True] * 30)
     candidate = make_record(monkeypatch, ["bge-m3-v2"], [False] * 30)
+    candidate["search_config"]["rewrite_model"] = "default-model"
+    candidate["search_config"]["limit"] = 4
 
     comparison = compare_runs(reference, candidate)
 
@@ -47,6 +49,8 @@ def test_compare_runs_flags_drift_and_refuses_other_datasets(monkeypatch):
     assert comparison.significant["hit@4"] is True
     assert comparison.p_values["mrr"] < 0.001
     assert any("albert_models" in warning for warning in comparison.warnings)
+    assert any("rewrite_model" in warning for warning in comparison.warnings)
+    assert any("limit" in warning for warning in comparison.warnings)
     with pytest.raises(IncomparableRunsError):
         compare_runs(reference, {**candidate, "dataset_sha256": "other"})
 
@@ -79,4 +83,5 @@ def test_runs_are_saved_loaded_and_promoted_without_question_text(tmp_path, monk
         "gold_ref": "GAUT",
         "ranked_refs": ["GAUT"],
         "latency_ms": 10.0,
+        "agent_searched": True,
     }
