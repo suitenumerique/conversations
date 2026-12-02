@@ -1,7 +1,9 @@
 """ViewSet for managing chat projects."""
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.shortcuts import get_object_or_404
 from django.utils.module_loading import import_string
 
 import structlog
@@ -69,7 +71,13 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
 
     def perform_update(self, serializer):
         """Update the project, then report it."""
-        project = serializer.save()
+        with transaction.atomic():
+            serializer.instance = get_object_or_404(
+                self.queryset.select_for_update(),
+                pk=serializer.instance.pk,
+                owner=self.request.user,
+            )
+            project = serializer.save()
         self._capture("project_updated", project)
 
     def perform_destroy(self, instance):
