@@ -303,7 +303,7 @@ def test_extract_docs_document_ids_base_url_with_path(settings, trailing_slash):
     assert extract_docs_document_ids(f"https://example.com/impress/docs/{DOCUMENT_ID}/") == [
         DOCUMENT_ID
     ]
-    assert extract_docs_document_ids(f"https://example.com/docs/{DOCUMENT_ID}/") == []
+    assert not extract_docs_document_ids(f"https://example.com/docs/{DOCUMENT_ID}/")
 
 
 # ---------------------------------------------------------------------------
