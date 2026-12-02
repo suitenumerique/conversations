@@ -9,24 +9,28 @@ export const useClipboard = () => {
 
   return useCallback(
     (text: string, successMessage?: string, errorMessage?: string) => {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => {
-          showToast(
-            'success',
-            successMessage ?? t('Copied'),
-            'content_copy',
-            3000,
-          );
-        })
-        .catch(() => {
+      async function copyToClipboard() {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
           showToast(
             'error',
             errorMessage ?? t('Failed to copy'),
             'content_copy',
             3000,
           );
-        });
+          return;
+        }
+
+        showToast(
+          'success',
+          successMessage ?? t('Copied'),
+          'content_copy',
+          3000,
+        );
+      }
+
+      void copyToClipboard();
     },
     [t, showToast],
   );
