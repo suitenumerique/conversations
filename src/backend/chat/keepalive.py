@@ -96,7 +96,6 @@ async def _run_alone(producer_task: asyncio.Task, on_keepalive, deadline: float)
 async def _consume_stream_async(
     stream: AsyncIterator[str],
     q: asyncio.Queue,
-    finished: asyncio.Event,
     reader_gone: asyncio.Event,
 ) -> None:
     """Background task that consumes the original stream into a queue.
@@ -120,7 +119,6 @@ async def _consume_stream_async(
             # This ensures errors aren't silently swallowed.
             await q.put(exc)
     finally:
-        finished.set()
         await q.put(None)  # Sentinel to signal completion
 
 
@@ -163,31 +161,29 @@ async def stream_with_keepalive_async(
         Any exception raised by the original stream
     """
     q: asyncio.Queue = asyncio.Queue()
-    finished = asyncio.Event()
     reader_gone = asyncio.Event()
     keepalive_message = get_keepalive_message()
     deadline = get_current_time() + settings.MAX_TURN_DURATION
 
-    producer_task = asyncio.create_task(_consume_stream_async(stream, q, finished, reader_gone))
+    producer_task = asyncio.create_task(_consume_stream_async(stream, q, reader_gone))
 
     try:
         while True:
             try:
                 item = await asyncio.wait_for(q.get(), timeout=settings.KEEPALIVE_INTERVAL)
-                if item is None:
-                    break
-                if isinstance(item, Exception):
-                    raise item
-                yield item
             except asyncio.TimeoutError:
-                # No data received within interval
-                if finished.is_set():
-                    # Producer is done, queue is empty (else we would not have timed out)
-                    break
+                # The producer may have queued the final frames at the deadline.
+                if q.empty():
+                    logger.debug("keepalive_sent")
+                    await _call_keepalive_async(on_keepalive)
+                    yield keepalive_message
+                continue
 
-                logger.debug("keepalive_sent")
-                await _call_keepalive_async(on_keepalive)
-                yield keepalive_message
+            if item is None:
+                break
+            if isinstance(item, Exception):
+                raise item
+            yield item
     finally:
         if not producer_task.done():
             # The reader left before the source was done, which on ASGI is what
