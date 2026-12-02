@@ -42,11 +42,11 @@ spec:
     {{- end }}
   {{- end }}
   rules:
-    {{- if .Values.posthog.ingressAssets.host }}
-    - host: {{ .Values.posthog.ingressAssets.host | quote }}
+    {{- range compact (concat (list .Values.posthog.ingressAssets.host) (default (list) .Values.posthog.ingressAssets.hosts)) }}
+    - host: {{ . | quote }}
       http:
         paths:
-          {{- range .Values.posthog.ingressAssets.paths }}
+          {{- range $.Values.posthog.ingressAssets.paths }}
           - path: {{ . | quote }}
             {{- if semverCompare ">=1.18-0" $.Capabilities.KubeVersion.GitVersion }}
             pathType: Prefix
