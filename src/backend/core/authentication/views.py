@@ -62,12 +62,17 @@ class OIDCLogoutCallbackView(LaSuiteOIDCLogoutCallbackView):
     """Logout callback that clears the session of a denied user.
 
     The parent view only cleans up authenticated sessions; a denied user's
-    session would keep their ID token after the provider logout.
+    session would keep their ID token after the provider logout. The session is
+    flushed only when the callback carries the state stored by OIDCLogoutView:
+    an anonymous session may also hold an outstanding login state, which a
+    request with a missing or unknown state must not wipe.
     """
 
     def get(self, request):
-        """Flush an unauthenticated session, else defer to the parent."""
+        """Flush a denied user's session on a valid state, else defer to the parent."""
         if not request.user.is_authenticated:
-            request.session.flush()
+            state = request.GET.get("state")
+            if state and state in request.session.get("oidc_states", {}):
+                request.session.flush()
             return HttpResponseRedirect(self.redirect_url)
         return super().get(request)

@@ -1,5 +1,7 @@
 """Unit tests for the authentication callback view."""
 
+from urllib.parse import parse_qs, urlparse
+
 from django.http import HttpResponseRedirect
 from django.test.utils import override_settings
 
@@ -73,15 +75,35 @@ def test_logout_without_id_token_redirects_to_logout_url(client):
     assert response.url == "https://example.com/"
 
 
-@override_settings(LOGOUT_REDIRECT_URL="https://example.com/")
+@override_settings(
+    OIDC_OP_LOGOUT_ENDPOINT="https://idp.example.com/session/end",
+    LOGOUT_REDIRECT_URL="https://example.com/",
+)
 def test_logout_callback_flushes_denied_user_session(client):
-    """Back from the IdP, a denied user's session (and ID token) is cleared."""
+    """Back from the IdP with the logout state, a denied user's session is cleared."""
     session = client.session
     session["oidc_id_token"] = "denied-user-id-token"
     session.save()
+    logout_response = client.get("/api/v1.0/logout/")
+    state = parse_qs(urlparse(logout_response.url).query)["state"][0]
 
-    response = client.get("/api/v1.0/logout-callback/?state=whatever")
+    response = client.get(f"/api/v1.0/logout-callback/?state={state}")
 
     assert response.status_code == 302
     assert response.url == "https://example.com/"
     assert "oidc_id_token" not in client.session
+
+
+@pytest.mark.parametrize("query", ["", "?state=unknown"])
+@override_settings(LOGOUT_REDIRECT_URL="https://example.com/")
+def test_logout_callback_keeps_session_without_valid_state(client, query):
+    """A callback with a missing or unknown state keeps an outstanding login state."""
+    session = client.session
+    session["oidc_states"] = {"pending-login-state": {"nonce": "n"}}
+    session.save()
+
+    response = client.get(f"/api/v1.0/logout-callback/{query}")
+
+    assert response.status_code == 302
+    assert response.url == "https://example.com/"
+    assert "pending-login-state" in client.session["oidc_states"]
