@@ -549,6 +549,28 @@ def _group_keys(frame: pd.DataFrame, group_by: list[GroupKey]) -> tuple[pd.DataF
     return frame, keys
 
 
+def _integer_sum_fits(values: pd.Series) -> bool:
+    """Use a conservative bound before pandas sums with fixed-width integers."""
+    minimum = values.min()
+    if pd.isna(minimum):
+        return True
+    count = len(values)
+    return _INT64_RANGE[0] <= int(minimum) * count and int(values.max()) * count <= _INT64_RANGE[1]
+
+
+def _sum_integers(frame: pd.DataFrame, keys: list[str], values: pd.Series):
+    """Calculate with Python integers when the fixed-width sum might overflow."""
+    numbers = values.astype(object)
+    totals = (
+        numbers.groupby([frame[key] for key in keys], dropna=False).sum()
+        if keys
+        else pd.Series([numbers.sum()], dtype=object)
+    )
+    if not totals.between(*_INT64_RANGE).all():
+        raise TabularError("The integer sum exceeds the supported 64-bit range.")
+    return totals.astype(values.dtype) if keys else int(totals.iloc[0])
+
+
 def _aggregated(frame: pd.DataFrame, keys: list[str], aggregation: Aggregation):
     """Compute one aggregation: a Series per group when `keys` is set, else a scalar."""
     if aggregation.column is None:
@@ -562,9 +584,14 @@ def _aggregated(frame: pd.DataFrame, keys: list[str], aggregation: Aggregation):
         raise TabularError(
             f'"{aggregation.column}" is not numeric: {aggregation.func} is not possible.'
         )
-    source = (
-        frame.groupby(keys, dropna=False)[aggregation.column] if keys else frame[aggregation.column]
-    )
+    column = frame[aggregation.column]
+    source = frame.groupby(keys, dropna=False)[aggregation.column] if keys else column
+    if (
+        aggregation.func == "sum"
+        and pd.api.types.is_integer_dtype(column)
+        and not _integer_sum_fits(column)
+    ):
+        return _sum_integers(frame, keys, column)
     return getattr(source, aggregation.func)()
 
 

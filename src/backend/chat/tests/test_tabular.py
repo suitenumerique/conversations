@@ -148,6 +148,40 @@ def test_integer_column_with_empty_cell_stays_integer():
     )
 
 
+@pytest.mark.parametrize("grouped", [False, True])
+@pytest.mark.parametrize("value", [b"999999999999999", b"-999999999999999"])
+def test_integer_sum_reports_overflow(grouped, value):
+    """Grouped and ungrouped sums report totals outside the integer range."""
+    dataset = build_dataset([_csv(b"label,n\n" + (b"a," + value + b"\n") * 10_000, "t.csv")])
+    query = {
+        "table": "t",
+        "aggregations": [{"func": "sum", "column": "n"}],
+    }
+    if grouped:
+        query["group_by"] = [{"column": "label"}]
+
+    with pytest.raises(TabularError, match="integer sum exceeds the supported 64-bit range"):
+        _run(dataset, **query)
+
+
+def test_integer_sum_accepts_small_groups_of_large_values():
+    """A conservative bound can be exceeded even when each exact result fits."""
+    contents = b"label,n\n" + b"a,999999999999999\n" * 5000 + b"b,-999999999999999\n" * 5000
+    dataset = build_dataset([_csv(contents, "t.csv")])
+
+    assert _run(
+        dataset,
+        table="t",
+        group_by=[{"column": "label"}],
+        aggregations=[{"func": "sum", "column": "n"}],
+    ) == (
+        "| label | n_sum |\n"
+        "|---|---|\n"
+        "| a | 4999999999999995000 |\n"
+        "| b | -4999999999999995000 |"
+    )
+
+
 def test_xlsx_sheets_become_tables():
     """Each sheet of a workbook is a table; native numbers and dates are kept."""
     dataset = build_dataset(
