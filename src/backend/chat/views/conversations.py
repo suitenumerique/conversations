@@ -387,6 +387,7 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
             headers={
                 # Tells the Vercel AI SDK this is a v5 UI message stream.
                 "x-vercel-ai-ui-message-stream": "v1",
+                "X-Chat-Model": conversation.model_hrid,
                 "X-Accel-Buffering": "no",  # Prevent nginx buffering
             },
         )

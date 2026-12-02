@@ -73,6 +73,7 @@ def test_new_conversation_pins_default_when_main_is_healthy(
 
     conversation.refresh_from_db()
     assert conversation.model_hrid == "main-model"
+    assert response["X-Chat-Model"] == "main-model"
 
 
 @freeze_time(FROZEN)
@@ -92,6 +93,10 @@ def test_new_conversation_pins_fallback_when_main_is_red(
     conversation.refresh_from_db()
     # Main red, fb1 unknown (optimistic) -> pinned to fallback-1.
     assert conversation.model_hrid == "fallback-1"
+    assert response["X-Chat-Model"] == "fallback-1"
+    detail = api_client.get(f"/api/v1.0/chats/{conversation.pk}/")
+    assert detail.status_code == status.HTTP_200_OK
+    assert detail.json()["model_hrid"] == "fallback-1"
 
 
 @freeze_time(FROZEN)

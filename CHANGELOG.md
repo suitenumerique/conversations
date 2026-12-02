@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(front) show the model pinned to an existing conversation #1069
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

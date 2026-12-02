@@ -14,6 +14,8 @@ import type { Mock } from 'vitest';
 import { fetchAPI } from '@/api';
 import { ToastProvider } from '@/components/ToastProvider';
 import { getConversation } from '@/features/chat/api/useConversation';
+import type { LLMConfigurationResponse } from '@/features/chat/api/useLLMConfiguration';
+import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
 
 import { Chat, REMOTE_STREAM_POLL_MS } from '../Chat';
@@ -67,8 +69,11 @@ vi.mock('@/core/config', async (importOriginal) => ({
 vi.mock('@/features/chat/api/useAssistantHealth', () => ({
   useAssistantHealth: () => ({ data: undefined }),
 }));
+const mockUseLLMConfiguration = vi.fn<() => { data: LLMConfigurationResponse }>(
+  () => ({ data: { models: [] } }),
+);
 vi.mock('@/features/chat/api/useLLMConfiguration', () => ({
-  useLLMConfiguration: () => ({ data: { models: [] } }),
+  useLLMConfiguration: () => mockUseLLMConfiguration(),
 }));
 vi.mock('@/features/chat/api/useCreateConversation', () => ({
   useCreateChatConversation: () => ({ mutate: vi.fn() }),
@@ -218,22 +223,25 @@ describe('a turn that runs without us', () => {
     expect(screen.queryByTestId('interrupted-answer')).not.toBeInTheDocument();
   });
 
-  it('shows the finished answer once the turn ends', async () => {
+  it('shows the finished answer and its pinned model once the turn ends', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       getConversationMock
         .mockResolvedValueOnce({
           messages: [QUESTION, CHECKPOINT],
           is_streaming: true,
+          model_hrid: '',
         })
         .mockResolvedValue({
           messages: [QUESTION, FINAL_ANSWER],
           is_streaming: false,
+          model_hrid: 'fallback-model',
         });
 
       renderChat();
 
       expect(await screen.findByText('Thinking...')).toBeInTheDocument();
+      expect(screen.queryByText('fallback-model')).not.toBeInTheDocument();
 
       await vi.advanceTimersByTimeAsync(REMOTE_STREAM_POLL_MS);
 
@@ -244,6 +252,7 @@ describe('a turn that runs without us', () => {
         'You said: A question',
         'Assistant IA replied: Half an answer, then the rest.',
       ]);
+      expect(screen.getByText('fallback-model')).toBeVisible();
     } finally {
       vi.useRealTimers();
     }
@@ -279,6 +288,78 @@ describe('a turn that runs without us', () => {
 describe('Chat message ownership', () => {
   const fetchAPIMock = vi.mocked(fetchAPI) as unknown as Mock;
   const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
+
+  it('displays the effective model supplied by the stream and on reopening', async () => {
+    mockUseLLMConfiguration.mockReturnValue({
+      data: {
+        models: [
+          {
+            hrid: 'main',
+            human_readable_name: 'Primary model',
+            is_default: true,
+            icon: 'smart_toy',
+            model_name: 'main',
+          },
+          {
+            hrid: 'fallback',
+            human_readable_name: 'Fallback model',
+            is_default: false,
+            icon: 'smart_toy',
+            model_name: 'fallback',
+          },
+        ],
+      },
+    });
+    getConversationMock.mockResolvedValue({ messages: [], model_hrid: '' });
+    fetchAPIMock.mockImplementation((url: string) =>
+      url.startsWith('chat-cooldown')
+        ? Promise.resolve(Response.json({ cooldown_seconds: 0 }))
+        : Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'X-Chat-Model': 'fallback' }),
+            body: streamOf(ANSWER_STREAM),
+          }),
+    );
+
+    try {
+      const { unmount } = renderChat();
+      expect(
+        await screen.findByRole('button', { name: 'Select model' }),
+      ).toBeVisible();
+      await ask('First question');
+      expect(await screen.findByText('Fallback model')).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Select model' }),
+      ).not.toBeInTheDocument();
+      expect(fetchAPIMock).toHaveBeenCalledWith(
+        'chats/conv-1/conversation/?model_hrid=main',
+        expect.anything(),
+      );
+
+      await screen.findByLabelText('Send');
+      await ask('Follow-up question');
+      await waitFor(() =>
+        expect(fetchAPIMock).toHaveBeenCalledWith(
+          'chats/conv-1/conversation/',
+          expect.anything(),
+        ),
+      );
+      unmount();
+
+      getConversationMock.mockResolvedValue({
+        messages: [],
+        model_hrid: 'fallback',
+      });
+      renderChat();
+      expect(await screen.findByText('Fallback model')).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Select model' }),
+      ).not.toBeInTheDocument();
+    } finally {
+      mockUseLLMConfiguration.mockReturnValue({ data: { models: [] } });
+      useChatPreferencesStore.getState().setSelectedModelHrid(null);
+    }
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();

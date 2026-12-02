@@ -42,6 +42,7 @@ class ChatConversationSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "messages",
+            "model_hrid",
             "owner",
             "project",
             "images_skipped",
@@ -51,6 +52,7 @@ class ChatConversationSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "messages",
+            "model_hrid",
             "images_skipped",
         ]
 
