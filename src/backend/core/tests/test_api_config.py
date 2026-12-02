@@ -68,8 +68,8 @@ def test_api_config(is_authenticated):
         "LANGUAGES": [
             ["en-us", "English"],
             ["fr-fr", "Français"],
+            # ["nl-nl", "Nederlands"],
             # ["de-de", "Deutsch"],
-            ["nl-nl", "Nederlands"],
             # ["es-es", "Español"],
         ],
         "LANGUAGE_CODE": "en-us",
@@ -85,6 +85,28 @@ def test_api_config(is_authenticated):
         "status_banner": None,
         "maintenance": None,
     }
+
+
+def test_api_config_languages_default_to_french_and_english():
+    """Deployments must not start offering Dutch without the operator opting in."""
+    response = APIClient().get("/api/v1.0/config/")
+    assert response.status_code == HTTP_200_OK
+    assert response.json()["LANGUAGES"] == [
+        ["en-us", "English"],
+        ["fr-fr", "Français"],
+    ]
+
+
+@override_settings(LANGUAGES=(("en-us", "English"), ("fr-fr", "Français"), ("nl-nl", "Nederlands")))
+def test_api_config_languages_follow_operator_opt_in():
+    """Operators can add languages by overriding the LANGUAGES setting."""
+    response = APIClient().get("/api/v1.0/config/")
+    assert response.status_code == HTTP_200_OK
+    assert response.json()["LANGUAGES"] == [
+        ["en-us", "English"],
+        ["fr-fr", "Français"],
+        ["nl-nl", "Nederlands"],
+    ]
 
 
 def test_api_config_help_links_unset():
@@ -256,8 +278,8 @@ async def test_api_config_async(is_authenticated):
         "LANGUAGES": [
             ["en-us", "English"],
             ["fr-fr", "Français"],
+            # ["nl-nl", "Nederlands"],
             # ["de-de", "Deutsch"],
-            ["nl-nl", "Nederlands"],
             # ["es-es", "Español"],
         ],
         "LANGUAGE_CODE": "en-us",

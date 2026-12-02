@@ -24,9 +24,6 @@ export const CONFIG = {
   LANGUAGES: [
     ['en-us', 'English'],
     ['fr-fr', 'Français'],
-    // ['de-de', 'Deutsch'],
-    ['nl-nl', 'Nederlands'],
-    // ['es-es', 'Español'],
   ],
   LANGUAGE_CODE: 'en-us',
   POSTHOG_KEY: {},
