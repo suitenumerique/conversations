@@ -4,6 +4,7 @@ import os
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -208,35 +209,31 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
             return [ConversationCreateHourlyThrottle(), ConversationCreateDailyThrottle()]
         return super().get_throttles()
 
+    @transaction.atomic
     def perform_destroy(self, instance):
-        """Delete a conversation, its RAG collection, and S3-stored attachments.
+        """Delete a conversation before cleaning up its external data."""
+        conversation_id = instance.pk
+        collection_id = instance.collection_id
+        attachment_keys = set(instance.attachments.values_list("key", flat=True))
+        instance.delete()
+        transaction.on_commit(
+            lambda: self._delete_conversation_data(conversation_id, collection_id, attachment_keys)
+        )
 
-        Order: RAG collection drop -> S3 blob cleanup -> DB cascade. Each step
-        is best-effort: failures are logged but never block the user-facing
-        delete. The collection drop covers all per-doc Albert state in one
-        call, so we do not iterate `delete_document` on each attachment here.
-        S3 cleanup is needed because Django CASCADE drops attachment rows
-        without touching object storage. Markdown companions have their own
-        `.md` key; unique keys are deduplicated upfront for historical
-        companions that still share their key with the original.
-        """
-        if instance.collection_id:
+    def _delete_conversation_data(self, conversation_id, collection_id, attachment_keys):
+        if collection_id:
             try:
                 backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
-                backend_class(collection_id=instance.collection_id).delete_collection(
+                backend_class(collection_id=collection_id).delete_collection(
                     session=self.request.session,
                 )
             except Exception:  # pylint: disable=broad-except
                 logger.exception(
                     "rag_collection_delete_failed",
-                    collection_id=instance.collection_id,
-                    conversation_id=instance.pk,
+                    collection_id=collection_id,
+                    conversation_id=conversation_id,
                 )
-
-        attachment_keys = set(instance.attachments.values_list("key", flat=True))
         _bulk_delete_s3_blobs(attachment_keys)
-
-        instance.delete()
 
     @conditional_refresh_oidc_token
     @decorators.action(
