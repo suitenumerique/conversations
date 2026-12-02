@@ -130,5 +130,5 @@ spec:
         {{- if .Values.backend.llmConfiguration.enabled }}
         - name: llm-configuration
           configMap:
-            name: conversations-llm-configuration
+            name: {{ include "conversations.configurationConfigMapName" (list $ "llm-configuration") }}
         {{- end }}
