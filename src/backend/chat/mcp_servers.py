@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from typing import ClassVar
 from uuid import UUID
 
-from django.conf import settings
-
 import structlog
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.toolsets import AbstractToolset
@@ -23,6 +21,8 @@ from core.feature_flags.helpers import is_feature_enabled
 from core.models import User
 
 from chat.clients.schema import ContextDeps
+from chat.connectors.datagouv import DATAGOUV_SLUG, datagouv_definition
+from chat.connectors.definition import ConnectorDefinition
 from chat.connectors.errors import CONNECTOR_UNAVAILABLE_ERRORS, is_connector_unreachable
 from chat.connectors.runtime import UNREACHABLE_MESSAGE, ConnectorToolset, enter_mcp_toolsets
 
@@ -50,13 +50,17 @@ class DataGouvConnector:
     `opted_in` decide with `forced` whether the toolsets are built at all, and
     `call_failed` decides with `forced` and `unreachable` whether the turn owes
     the user a notice. That is why they live together.
+
+    What the connector is — its endpoint, timeouts, cohort and wordings — is
+    read from `definition`, None when the deployment does not configure it.
     """
 
     # The connector's name in code, events and tool names, never shown to a
     # user. Mirrored by the frontend, which reads it off the notice.
-    connector_id: ClassVar[str] = "datagouv"
+    connector_id: ClassVar[str] = DATAGOUV_SLUG
 
     conversation_pk: UUID
+    definition: ConnectorDefinition | None
     enabled: bool
     opted_in: bool
     forced: bool = False
@@ -75,13 +79,36 @@ class DataGouvConnector:
         The cohort check runs second because it may reach the analytics
         provider, while the URL check is local. It blocks, so callers must stay
         off the event loop.
+
+        A malformed `DATAGOUV_CONNECTOR_URL` disables the connector and is logged,
+        rather than raised: an optional connector must never cost users their chat.
         """
+        try:
+            definition = datagouv_definition()
+        except ValueError:
+            logger.exception("connector_misconfigured", connector_id=cls.connector_id)
+            definition = None
         return cls(
             conversation_pk=conversation_pk,
-            enabled=bool(settings.DATAGOUV_CONNECTOR_URL)
-            and is_feature_enabled(user, "datagouv_connector"),
+            definition=definition,
+            enabled=definition is not None
+            and (
+                definition.feature_flag is None or is_feature_enabled(user, definition.feature_flag)
+            ),
             opted_in=user.allow_datagouv_connector,
         )
+
+    @property
+    def _definition(self) -> ConnectorDefinition:
+        """The definition, for code that only runs once the connector is enabled."""
+        if self.definition is None:
+            raise RuntimeError(f"Connector {self.connector_id!r} is not configured.")
+        return self.definition
+
+    @property
+    def init_timeout(self) -> float | None:
+        """The bound on connecting, in seconds; None for no limit or no connector."""
+        return self.definition.init_timeout if self.definition else None
 
     @property
     def available(self) -> bool:
@@ -123,10 +150,11 @@ class DataGouvConnector:
         if not (self.available or self.forced):
             return []
 
+        definition = self._definition
         return [
             ConnectorToolset(
                 MCPToolset(
-                    settings.DATAGOUV_CONNECTOR_URL,
+                    definition.url,
                     # The server may publish tools, descriptions and results; it
                     # may never append to the agent's instructions. Set
                     # explicitly rather than left to the library default: see
@@ -136,13 +164,13 @@ class DataGouvConnector:
                     # initialize handshake, read_timeout each tool call
                     # afterwards. The library's read_timeout default is five
                     # minutes, long enough for a stalled server to cost the user
-                    # their turn. `0` means no limit, which both parameters
-                    # spell as None.
-                    init_timeout=settings.DATAGOUV_CONNECTOR_INIT_TIMEOUT or None,
-                    read_timeout=settings.DATAGOUV_CONNECTOR_READ_TIMEOUT or None,
-                ).prefixed(self.connector_id),
+                    # their turn. None means no limit.
+                    init_timeout=definition.init_timeout,
+                    read_timeout=definition.read_timeout,
+                ).prefixed(definition.slug),
                 self.record_call_outage,
                 self.instruction,
+                unreachable_message=definition.unreachable_message,
             )
         ]
 
@@ -207,27 +235,12 @@ class DataGouvConnector:
         request: a forced call that fails mid-run flips `unreachable`, and the
         requests that follow carry the unavailable wording instead.
 
-        The connector's tools come from the MCP server under a `datagouv_`
-        prefix and are not known statically, so the instruction names the source
-        rather than one tool.
+        The wordings are the definition's: its own instructions, and the forced
+        and unreachable ones derived from its name.
         """
+        definition = self._definition
         if self.unreachable:
-            return (
-                "data.gouv.fr could not be reached for this request. Answer "
-                "from your own knowledge or other tools,"
-                " and tell the user you could not "
-                "consult data.gouv.fr."
-            )
+            return definition.unreachable_instruction
         if self.forced:
-            return "You must use the data.gouv.fr tools before answering the user request."
-        return (
-            "The data.gouv.fr tools search France's open-data catalogue: datasets, "
-            "the organisations that publish them, and public APIs. Use them when the "
-            "answer depends on official French public data (statistics, registries, "
-            "local facilities, prices, figures for a commune or département), or "
-            "when the user asks for a dataset, a file or an API. Prefer them over "
-            "answering such figures from memory. Do not use them for questions about "
-            "other countries, general knowledge, administrative procedures, "
-            "writing or coding tasks, or "
-            "questions about the user's attached documents."
-        )
+            return definition.forced_instruction
+        return definition.instructions

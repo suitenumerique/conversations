@@ -877,8 +877,8 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         return await enter_mcp_toolsets(
             stack,
             self._datagouv.toolsets(),
-            # `0` means no limit, which asyncio.timeout spells as None.
-            timeout=settings.DATAGOUV_CONNECTOR_INIT_TIMEOUT or None,
+            # None means no limit, as for asyncio.timeout.
+            timeout=self._datagouv.init_timeout,
         )
 
     async def _settle_datagouv(self, connected: bool):

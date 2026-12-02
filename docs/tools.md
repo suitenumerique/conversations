@@ -251,6 +251,18 @@ depends on the turn, because forcing stands in for the opt-in — which is why
 `toolsets()` asks for `available or forced` rather than `available` alone. A force never satisfies the first two: it is consent,
 not configuration, and one the gates deny is logged and dropped.
 
+What the connector *is* lives apart from that per-turn state, in a
+`ConnectorDefinition` (`chat/connectors/definition.py`): an immutable,
+keyword-only value holding its slug, name, URL, `tier`, instructions for the
+model, timeouts and feature flag. `chat/connectors/datagouv.py` builds the
+data.gouv one from `DATAGOUV_CONNECTOR_*`, or returns none when the URL is
+empty, and `DataGouvConnector` reads its endpoint, timeouts, cohort and
+wordings from it. A definition is validated when built: the `tier`
+(`internal`, `partner` or `user`, for how far the connector's operator is
+trusted) is required, and bad slugs, malformed URLs and negative or
+non-finite timeouts are refused — `0` means no limit. The forced and
+unreachable wordings the model sees are derived from the connector's `name`.
+
 Two settings bound how long a connector may hold a turn.
 `DATAGOUV_CONNECTOR_INIT_TIMEOUT` (default `5.0` seconds) bounds the whole
 connection: `enter_mcp_toolsets` is handed that budget and holds it itself rather

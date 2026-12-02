@@ -12,6 +12,7 @@ and this project adheres to
 
 ### Changed
 
+- ♻️(back) describe a connector as a ConnectorDefinition
 - ⬆️(front) upgrade javascript dependencies and fix CVEs
 - ⬆️(back) upgrade python dependencies
 - ➖(front) draw the loading spinner as an svg and drop lottie-react

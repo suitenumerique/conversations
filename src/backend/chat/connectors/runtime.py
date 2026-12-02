@@ -14,8 +14,9 @@ from pydantic_ai.toolsets import AbstractToolset, ToolsetTool, WrapperToolset
 from chat.clients.schema import ContextDeps
 from chat.connectors.errors import CONNECTOR_UNAVAILABLE_ERRORS, is_connector_unreachable
 
-# What the model is shown in place of a tool result the connector never gave.
-# Still worded for data.gouv, the only connector so far.
+# What the model is shown in place of a tool result the connector never gave,
+# when the caller does not pass the connector's own
+# (`ConnectorDefinition.unreachable_message`). Kept for the old import paths.
 UNREACHABLE_MESSAGE = (
     "Connector could not be reached. Do not call its tools again for this request."
 )
@@ -36,6 +37,7 @@ class ConnectorToolset(WrapperToolset[ContextDeps]):
 
     on_unreachable: Callable[[str], None]
     instructions: Callable[[], str]
+    unreachable_message: str = UNREACHABLE_MESSAGE
     down: bool = field(default=False, init=False)
 
     @property
@@ -58,7 +60,7 @@ class ConnectorToolset(WrapperToolset[ContextDeps]):
         tool: ToolsetTool[ContextDeps],
     ) -> Any:
         if self.down:
-            raise ToolFailed(UNREACHABLE_MESSAGE)
+            raise ToolFailed(self.unreachable_message)
         try:
             return await super().call_tool(name, tool_args, ctx, tool)
         except Exception as error:
@@ -66,7 +68,7 @@ class ConnectorToolset(WrapperToolset[ContextDeps]):
                 raise
             self.down = True
             self.on_unreachable(name)
-            raise ToolFailed(UNREACHABLE_MESSAGE) from error
+            raise ToolFailed(self.unreachable_message) from error
 
 
 async def enter_mcp_toolsets(
