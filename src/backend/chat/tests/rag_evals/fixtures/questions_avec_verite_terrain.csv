@@ -1,0 +1,9 @@
+# AVERTISSEMENT: jeu de test inventé.
+# Les questions ci-dessous ne viennent pas du jeu ANSSI.
+#
+REF Guide,REF Question,Question type,Tags,REF Réponse,Réponse envisagée,Numéro page (lecteur),Localisation paragraphe,Réponse Bot,Note réponse (/10),Commentaire Note
+GAUT,GAUT.Q.1,Qu'est-ce qu'un facteur ?,Usuelle,GAUT.R.1,"Un facteur est un élément.
+# Il prouve une identité.",4,§1,,,
+GAUT,GAUT.Q.2,Comment combiner deux facteurs ? ,Complexe,GAUT.R.2,En les cumulant.,7,§2,,,
+GHYG,GHYG.Q.1,Faut-il mettre à jour ?,Usuelle,GHYG.R.1,Oui.,3,§1,,,
+GHOM,GHOM.Q.1,Qui homologue ?,Usuelle,GHOM.R.1,L'autorité.,2,§1,,,
