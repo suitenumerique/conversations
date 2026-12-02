@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 
 import '@/i18n/initI18n';
 
@@ -24,21 +24,18 @@ afterEach(() => {
   }
 });
 
-it('reports when the Clipboard API is unavailable', () => {
+it('reports when the Clipboard API is unavailable', async () => {
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: undefined,
   });
   const { result } = renderHook(() => useClipboard());
 
-  act(() => result.current('fixture', 'Success', 'Unavailable'));
+  await act(() => result.current('fixture', 'Success', 'Unavailable'));
 
-  expect(showToast).toHaveBeenCalledExactlyOnceWith(
-    'error',
-    'Unavailable',
-    'content_copy',
-    3000,
-  );
+  expect(showToast.mock.calls).toEqual([
+    ['error', 'Unavailable', 'content_copy', 3000],
+  ]);
 });
 
 it.each([
@@ -63,15 +60,12 @@ it.each([
   });
   const { result } = renderHook(() => useClipboard());
 
-  act(() => result.current('fixture', 'Success', 'Denied'));
+  await act(async () => {
+    const copying = result.current('fixture', 'Success', 'Denied');
 
-  await waitFor(() =>
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(
-      type,
-      message,
-      'content_copy',
-      3000,
-    ),
-  );
-  expect(writeText).toHaveBeenCalledExactlyOnceWith('fixture');
+    expect(writeText.mock.calls).toEqual([['fixture']]);
+    await copying;
+  });
+
+  expect(showToast.mock.calls).toEqual([[type, message, 'content_copy', 3000]]);
 });

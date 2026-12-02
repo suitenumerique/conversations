@@ -8,26 +8,20 @@ export const useClipboard = () => {
   const { t } = useTranslation();
 
   return useCallback(
-    (text: string, successMessage?: string, errorMessage?: string) => {
-      const failed = () =>
+    async (text: string, successMessage?: string, errorMessage?: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
         showToast(
           'error',
           errorMessage ?? t('Failed to copy'),
           'content_copy',
           3000,
         );
-      try {
-        void navigator.clipboard.writeText(text).then(() => {
-          showToast(
-            'success',
-            successMessage ?? t('Copied'),
-            'content_copy',
-            3000,
-          );
-        }, failed);
-      } catch {
-        failed();
+        return;
       }
+
+      showToast('success', successMessage ?? t('Copied'), 'content_copy', 3000);
     },
     [t, showToast],
   );
