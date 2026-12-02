@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(helm) serve admin static assets on alternate hosts #1066
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed
