@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛(back) serve emergency maintenance config without a database #1052
+
 ## [0.0.31] - 2026-12-01
 
 ### Changed

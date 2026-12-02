@@ -156,6 +156,14 @@ class ConfigView(drf.views.APIView):
         GET /api/v1.0/config/
             Return a dictionary of public settings.
         """
+        dict_settings = self.public_settings()
+        dict_settings["status_banner"] = self._get_banner()
+        dict_settings["maintenance"] = self._get_maintenance()
+        return drf.response.Response(dict_settings)
+
+    @classmethod
+    def public_settings(cls):
+        """Return public configuration that does not require the database."""
         array_settings = [
             "STATUS_PAGE_URL",
             "ENVIRONMENT",
@@ -182,22 +190,20 @@ class ConfigView(drf.views.APIView):
             else:
                 dict_settings[setting] = getattr(settings, setting)
 
-        dict_settings["theme_customization"] = self._load_theme_customization()
+        dict_settings["theme_customization"] = cls._load_theme_customization()
 
         dict_settings["chat_upload_accept"] = ",".join(settings.RAG_FILES_ACCEPTED_FORMATS)
         dict_settings["project_files_max_count"] = settings.PROJECT_FILES_MAX_COUNT
         dict_settings["project_images_max_count"] = settings.PROJECT_IMAGES_MAX_COUNT
         dict_settings["attachment_max_size"] = settings.ATTACHMENT_MAX_SIZE // (1024 * 1024)
 
-        dict_settings["status_banner"] = self._get_banner()
-        dict_settings["maintenance"] = self._get_maintenance()
-
         # Expose Docs integration URL so the frontend can show/hide the "Edit in Docs" button
         dict_settings["DOCS_BASE_URL"] = settings.DOCS_BASE_URL
 
-        return drf.response.Response(dict_settings)
+        return dict_settings
 
-    def _load_theme_customization(self):
+    @staticmethod
+    def _load_theme_customization():
         if not settings.THEME_CUSTOMIZATION_FILE_PATH:
             return {}
 
