@@ -12,10 +12,10 @@ from chat.factories import ChatConversationFactory
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
+@pytest.mark.usefixtures("mock_openai_stream_with_title_generation")
 @pytest.mark.parametrize("concurrent_user_edit", [False, True])
-def test_user_title_wins(
-    api_client, mock_openai_stream_with_title_generation, settings, concurrent_user_edit
-):
+def test_user_title_wins(api_client, settings, concurrent_user_edit):
+    """A manual rename made during generation stays in the database and stream."""
     settings.AUTO_TITLE_AFTER_USER_MESSAGES = 1
     conversation = ChatConversationFactory(title="Initial")
     api_client.force_login(conversation.owner)
