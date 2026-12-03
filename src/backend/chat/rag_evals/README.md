@@ -1,6 +1,6 @@
 # RAG retrieval eval
 
-Measures whether the Albert search returns the right document for each question of a dataset. Independent from the agent evals in `chat/evals/` (`make eval`).
+Measures whether the Albert search returns the right document, and the right passage when the dataset has one, for each question of a dataset. Independent from the agent evals in `chat/evals/` (`make eval`).
 
 | Dataset | Questions | Documents | Tests |
 | --- | --- | --- | --- |
@@ -86,8 +86,9 @@ Metrics are given for all questions and per question type, plus the p50 and p95 
 - **mrr**: mean of 1 / rank of the first gold chunk.
 - **empty_rate**: share of questions with no result above the threshold (counted as misses).
 - **no_search**: share of questions the agent answered without searching.
+- **passage@k**: share of the gold passage found in the first k chunks (chunks of other documents don't count), averaged over the `n_passage` questions that have one. The gold passage is the expected answer's 5-word sequences found in the parsed guide (`data/parsed/<index>/`), so it does not depend on the chunking, but sequences cut by a chunk boundary count as missed. Answers with less than half of their sequences in the guide have no gold passage: they are paraphrased, or the parser lost the text. Service-Public has no expected answers, so it shows `-`.
 
-Deltas are candidate minus reference. `*` marks p < 0.05 (paired permutation test; hit@4, hit@5 and mrr on `all` only).
+Deltas are candidate minus reference. `*` marks p < 0.05 (paired permutation test; hit@4, hit@5, mrr and passage@4 on `all` only).
 
 The comparison is refused when the question sets differ. It only warns when the query model, Albert models, collection, parser or indexing date changed: re-run the baseline before trusting the delta.
 
