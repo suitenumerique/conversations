@@ -12,6 +12,6 @@ class ChatDefaultConfig(AppConfig):
     verbose_name = _("chat application")
 
     def ready(self):
-        """Register the chat system checks."""
+        """Register the chat system checks and connect the signal handlers."""
         # pylint: disable-next=import-outside-toplevel,unused-import
-        from chat import checks  # noqa: PLC0415
+        from chat import checks, signals  # noqa: PLC0415

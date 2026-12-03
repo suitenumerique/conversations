@@ -33,8 +33,11 @@ class ChatProjectFactory(factory.django.DjangoModelFactory):
 
     @factory.post_generation
     def owner_access(self, create, extracted, **kwargs):
-        """Give the owner an owner access, as project creation does."""
-        if not create or extracted is False:
+        """Give the owner an owner access, as project creation does.
+
+        A project without a creator (its account was deleted) gets none.
+        """
+        if not create or extracted is False or self.owner_id is None:
             return
         models.ChatProjectAccess.objects.create(
             project=self, user=self.owner, role=models.ProjectRoleChoices.OWNER

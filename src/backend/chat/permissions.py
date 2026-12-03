@@ -24,7 +24,8 @@ class NestedProjectPermission(permissions.IsAuthenticated):
 
     The view maps its actions to abilities in `project_abilities`; actions it
     does not list need the `"default"` ability. A project the user has no
-    access to is not found.
+    access to is not found. The project, loaded with the user's role, is kept
+    on `view.project`.
     """
 
     def has_permission(self, request, view):
@@ -36,8 +37,17 @@ class NestedProjectPermission(permissions.IsAuthenticated):
         )
         if project is None:
             raise exceptions.NotFound()
+        view.project = project
         ability = view.project_abilities.get(view.action, view.project_abilities["default"])
         return project.get_abilities(request.user)[ability]
+
+
+class ProjectAccessObjectPermission(permissions.IsAuthenticated):
+    """Allow an action on a project access when the user's abilities on it include it."""
+
+    def has_object_permission(self, request, view, obj):
+        """Check the ability named after the view action."""
+        return obj.get_abilities(request.user).get(view.action, False)
 
 
 class ProjectSharingEnabled(permissions.BasePermission):

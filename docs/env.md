@@ -43,11 +43,12 @@ These are the environment variables you can set for the `conversations-backend` 
 | DJANGO_EMAIL_HOST                               | host name of email                                                                                                                |                                                         |
 | DJANGO_EMAIL_HOST_USER                          | user to authenticate with on the email host                                                                                       |                                                         |
 | DJANGO_EMAIL_HOST_PASSWORD                      | password to authenticate with on the email host                                                                                   |                                                         |
-| DJANGO_EMAIL_LOGO_IMG                           | logo for the email                                                                                                                |                                                         |
+| DJANGO_EMAIL_LOGO_IMG                           | absolute url of the logo at the top of the project sharing emails                                                                 |                                                         |
 | DJANGO_EMAIL_PORT                               | port used to connect to email host                                                                                                |                                                         |
 | DJANGO_EMAIL_USE_TLS                            | use tls for email host connection                                                                                                 | false                                                   |
 | DJANGO_EMAIL_USE_SSL                            | use sstl for email host connection                                                                                                | false                                                   |
 | DJANGO_EMAIL_FROM                               | email address used as sender                                                                                                      | from@example.com                                        |
+| DJANGO_EMAIL_URL_APP                            | base url of the links in emails, with its scheme (e.g. https://assistant.example.com)                                             | https:// + current Site domain                          |
 | DJANGO_CORS_ALLOW_ALL_ORIGINS                   | allow all CORS origins                                                                                                            | false                                                   |
 | DJANGO_CORS_ALLOWED_ORIGINS                     | list of origins allowed for CORS                                                                                                  | []                                                      |
 | DJANGO_CORS_ALLOWED_ORIGIN_REGEXES              | list of origins allowed for CORS using regulair expressions                                                                       | []                                                      |
@@ -144,6 +145,7 @@ These are the environment variables you can set for the `conversations-backend` 
 | FEATURE_FLAG_DATAGOUV_CONNECTOR                 | Let the model query data.gouv.fr (`DISABLED`, `DYNAMIC` or `ENABLED`). See [Tools](tools.md)                                     | DISABLED                                                |
 | FEATURE_FLAG_DOCS_LINK_FETCHING                 | Read the Docs documents whose links users paste (`DISABLED`, `DYNAMIC` or `ENABLED`). Requires `DOCS_BASE_URL` and `FEATURE_FLAG_DOCUMENT_UPLOAD`, and the `formatted_content` action allowed in Docs' `EXTERNAL_API`. See [Interoperability](interoperabilities.md#read-a-docs-link). | DISABLED |
 | FEATURE_FLAG_PROJECT_SHARING                    | Let users share their projects (`DISABLED`, `DYNAMIC` or `ENABLED`). Checked on the person sharing: it gates the Share entry, adding and inviting people, and user search. Being invited, using a shared project and leaving it work without it. | DISABLED |
+| PROJECT_MAX_MEMBERS                             | Maximum number of people on a project (owners, admins and members). Staff adding users in the Django admin are not capped. | 100 |
 | OIDC_ALLOWED_ROLES                              | Comma-separated roles; restrict login to users whose OIDC roles claim (see `OIDC_ROLES_CLAIM`) contains one of them. Empty disables. See "Access control modes" below. | [] (empty, disabled)                                    |
 | OIDC_ROLES_CLAIM                                | Name of the userinfo claim holding the roles checked against `OIDC_ALLOWED_ROLES` (e.g. `proconnect:roles` with Mon compte)      | roles                                                   |
 | OIDC_ALLOWED_EMAIL_DOMAINS                      | Comma-separated email domains; restrict login to users whose email domain matches one of them (`example.org` exact, `*.example.org` any subdomain). Empty disables; an invalid entry fails at boot. See "Access control modes" below. | [] (empty, disabled) |
@@ -154,6 +156,8 @@ These are the environment variables you can set for the `conversations-backend` 
 | API_CONVERSATION_CREATE_DAILY_THROTTLE_RATE     | Daily limit on conversation creation, per user. See [Rate limiting](#rate-limiting)                                               | 100/day                                                 |
 | API_PROJECT_CREATE_HOURLY_THROTTLE_RATE         | Hourly limit on project creation, per user. See [Rate limiting](#rate-limiting)                                                   | 10/hour                                                 |
 | API_PROJECT_CREATE_DAILY_THROTTLE_RATE          | Daily limit on project creation, per user. See [Rate limiting](#rate-limiting)                                                    | 100/day                                                 |
+| API_PROJECT_SHARE_HOURLY_THROTTLE_RATE          | Hourly limit on adding people to projects, per user. See [Rate limiting](#rate-limiting)                                          | 20/hour                                                 |
+| API_PROJECT_SHARE_DAILY_THROTTLE_RATE           | Daily limit on adding people to projects, per user. See [Rate limiting](#rate-limiting)                                           | 100/day                                                 |
 | SECURE_HSTS_SECONDS                             | HSTS max-age in seconds (Production)                                                                                              | 31536000                                                |
 | SECURE_HSTS_INCLUDE_SUBDOMAINS                  | add includeSubDomains to the HSTS header: binds every subdomain of the host to https (Production)                                 | false                                                   |
 | SECURE_HSTS_PRELOAD                             | add preload to the HSTS header, required to submit the domain to the browsers' preload list (Production)                          | false                                                   |
@@ -216,6 +220,10 @@ Only creation is limited. Reading conversations, renaming them and posting new m
 to an existing one are unaffected, so a user who reaches the limit keeps full use of the
 conversations they already have and is only stopped from opening new ones (HTTP 429,
 with a `Retry-After` header).
+
+Adding people to projects is bounded the same way, by an hourly and a daily limit.
+Every person added gets an email, so these limits bound the emails a single
+account can send to addresses of its choice.
 
 Rates are read when the process starts, so changing one of these variables takes effect
 on the next restart of the backend.

@@ -20,12 +20,15 @@ NO_ACCESS_ABILITIES = {
     "attachments_list": False,
     "attachments_manage": False,
     "accesses_view": False,
+    "accesses_manage": False,
+    "leave": False,
 }
 MEMBER_ABILITIES = {
     **NO_ACCESS_ABILITIES,
     "retrieve": True,
     "chat": True,
     "attachments_list": True,
+    "leave": True,
 }
 ADMIN_ABILITIES = {
     **MEMBER_ABILITIES,
@@ -33,8 +36,15 @@ ADMIN_ABILITIES = {
     "partial_update": True,
     "attachments_manage": True,
     "accesses_view": True,
+    "accesses_manage": True,
 }
 OWNER_ABILITIES = {**ADMIN_ABILITIES, "destroy": True}
+NO_ACCESS_ABILITIES_ON_ACCESS = {
+    "destroy": False,
+    "update": False,
+    "partial_update": False,
+    "set_role_to": [],
+}
 
 
 def test_role_priority():
@@ -73,11 +83,76 @@ def test_get_abilities(role, expected):
     """Abilities follow the role matrix of the sharing spec."""
     project = ChatProjectFactory()
     user = UserFactory()
+    ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)  # not the last owner
     if role:
         ChatProjectAccessFactory(project=project, user=user, role=role)
 
     assert project.get_role(user) == role
     assert project.get_abilities(user) == expected
+
+
+def test_last_owner_cannot_leave():
+    """The last owner has every owner ability except leaving."""
+    project = ChatProjectFactory()
+
+    assert project.get_abilities(project.owner) == {**OWNER_ABILITIES, "leave": False}
+
+
+@pytest.mark.parametrize(
+    ("caller_role", "target_role", "expected"),
+    [
+        (None, ProjectRoleChoices.MEMBER, NO_ACCESS_ABILITIES_ON_ACCESS),
+        (ProjectRoleChoices.MEMBER, ProjectRoleChoices.MEMBER, NO_ACCESS_ABILITIES_ON_ACCESS),
+        (
+            ProjectRoleChoices.ADMIN,
+            ProjectRoleChoices.MEMBER,
+            {"destroy": True, "update": True, "partial_update": True, "set_role_to": ["admin"]},
+        ),
+        (
+            ProjectRoleChoices.ADMIN,
+            ProjectRoleChoices.ADMIN,
+            {"destroy": True, "update": True, "partial_update": True, "set_role_to": ["member"]},
+        ),
+        (ProjectRoleChoices.ADMIN, ProjectRoleChoices.OWNER, NO_ACCESS_ABILITIES_ON_ACCESS),
+        (
+            ProjectRoleChoices.OWNER,
+            ProjectRoleChoices.MEMBER,
+            {
+                "destroy": True,
+                "update": True,
+                "partial_update": True,
+                "set_role_to": ["admin", "owner"],
+            },
+        ),
+        (
+            ProjectRoleChoices.OWNER,
+            ProjectRoleChoices.OWNER,
+            {
+                "destroy": True,
+                "update": True,
+                "partial_update": True,
+                "set_role_to": ["member", "admin"],
+            },
+        ),
+    ],
+)
+def test_access_get_abilities(caller_role, target_role, expected):
+    """Admins manage members and admins, owners manage everyone, members no one."""
+    project = ChatProjectFactory()  # its owner keeps the project from losing its last owner
+    caller = UserFactory()
+    if caller_role:
+        ChatProjectAccessFactory(project=project, user=caller, role=caller_role)
+    access = ChatProjectAccessFactory(project=project, role=target_role)
+
+    assert access.get_abilities(caller) == expected
+
+
+def test_access_get_abilities_last_owner():
+    """Nobody can remove or demote the last owner, not even themselves."""
+    project = ChatProjectFactory()
+    access = project.accesses.get()
+
+    assert access.get_abilities(project.owner) == NO_ACCESS_ABILITIES_ON_ACCESS
 
 
 def test_for_user_returns_only_projects_with_an_access():
@@ -90,9 +165,9 @@ def test_for_user_returns_only_projects_with_an_access():
 
     projects = ChatProject.objects.for_user(user).order_by("created_at")
 
-    assert [(p.pk, p.user_role, p.accesses_count) for p in projects] == [
-        (owned.pk, ProjectRoleChoices.OWNER, 1),
-        (shared.pk, ProjectRoleChoices.MEMBER, 2),
+    assert [(p.pk, p.user_role, p.accesses_count, p.owners_count) for p in projects] == [
+        (owned.pk, ProjectRoleChoices.OWNER, 1, 1),
+        (shared.pk, ProjectRoleChoices.MEMBER, 2, 1),
     ]
 
 
@@ -104,3 +179,4 @@ def test_get_role_uses_the_annotation(django_assert_num_queries):
 
     with django_assert_num_queries(0):
         assert project.get_role(user) == ProjectRoleChoices.OWNER
+        assert project.get_abilities(user)["leave"] is False

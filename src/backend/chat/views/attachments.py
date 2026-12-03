@@ -28,8 +28,8 @@ from chat import models, serializers
 from chat.constants import IMAGE_MIME_PREFIX
 from chat.enums import AttachmentIndexState
 from chat.permissions import NestedProjectPermission
+from chat.services.storage import bulk_delete_s3_blobs
 from chat.tasks import index_project_attachment_task
-from chat.views.helpers import _bulk_delete_s3_blobs
 
 logger = structlog.get_logger(__name__)
 
@@ -402,7 +402,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         Companion handling: non-text uploads carry a hidden `text/markdown`
         attachment row produced at index time (`conversion_from = original.key`,
         distinct S3 key suffixed with `.md`). Both blobs are deleted via
-        `_bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
+        `bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
         that still share a key with the original); the companion DB row is
         then dropped explicitly so it doesn't outlive the original. Text-only
         uploads have no companion - the bulk filter below is a no-op for them.
@@ -428,7 +428,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
             conversion_from=instance.key,
         )
         keys_to_delete = {instance.key} | set(companion_qs.values_list("key", flat=True))
-        _bulk_delete_s3_blobs(keys_to_delete)
+        bulk_delete_s3_blobs(keys_to_delete)
 
         try:
             companion_qs.delete()

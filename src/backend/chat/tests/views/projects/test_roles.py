@@ -4,13 +4,14 @@ import pytest
 from rest_framework import status
 
 from core.factories import UserFactory
+from core.feature_flags.flags import FeatureToggle
 
 from chat.factories import (
     ChatConversationFactory,
     ChatProjectAccessFactory,
     ChatProjectFactory,
 )
-from chat.models import ChatConversation, ChatProject, ChatProjectAccess, ProjectRoleChoices
+from chat.models import ChatProject, ChatProjectAccess, ProjectRoleChoices
 
 pytestmark = pytest.mark.django_db
 
@@ -211,16 +212,17 @@ def test_update_nests_only_the_callers_conversations(api_client, method):
     assert [c["id"] for c in response.json()["conversations"]] == [str(own.pk)]
 
 
-def test_delete_deletes_every_members_conversations(api_client):
-    """Deleting a project deletes its members' conversations, not only the owner's."""
+def test_member_without_the_sharing_flag_uses_the_project(api_client, feature_flags):
+    """The flag is checked on the inviter: an unflagged member lists, opens and chats in it."""
+    feature_flags.project_sharing = FeatureToggle.DISABLED
     project, member = _project_with(ProjectRoleChoices.MEMBER)
-    conversations = [
-        ChatConversationFactory(project=project, owner=member),
-        ChatConversationFactory(project=project, owner=project.owner),
-    ]
-    api_client.force_login(project.owner)
+    api_client.force_login(member)
 
-    response = api_client.delete(f"/api/v1.0/projects/{project.pk}/")
+    listed = api_client.get("/api/v1.0/projects/")
+    opened = api_client.get(f"/api/v1.0/projects/{project.pk}/")
+    chat = api_client.post("/api/v1.0/chats/", {"project": str(project.pk)}, format="json")
 
-    assert response.status_code == status.HTTP_204_NO_CONTENT
-    assert not ChatConversation.objects.filter(pk__in=[c.pk for c in conversations]).exists()
+    assert [p["id"] for p in listed.json()["results"]] == [str(project.pk)]
+    assert opened.status_code == status.HTTP_200_OK
+    assert chat.status_code == status.HTTP_201_CREATED
+    assert chat.json()["project"] == str(project.pk)

@@ -22,7 +22,7 @@
           <!-- Main Message -->
           <mj-text>
             {{message|capfirst}}
-            <a href="{{link}}">{{document_title}}</a>
+            <a href="{{link}}">{{link_label}}</a>
           </mj-text>
           <mj-button
             href="{{link}}"
@@ -30,7 +30,7 @@
             color="white"
             padding-bottom="30px"
           >
-            {% trans "Open"%}
+            {{button_label}}
           </mj-button>
           <mj-divider
             border-width="1px"
@@ -39,11 +39,6 @@
             width="30%"
             align="center"
           />
-          <mj-text>
-            {% blocktrans %}
-              Docs, your new essential tool for organizing, sharing and collaborating on your documents as a team.
-            {% endblocktrans %}
-          </mj-text>
           <!-- Signature -->
           <mj-text>
             <p>

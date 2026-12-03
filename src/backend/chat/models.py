@@ -71,19 +71,33 @@ class ProjectRoleChoices(PriorityTextChoices):
 
 
 PRIVILEGED_PROJECT_ROLES = (ProjectRoleChoices.ADMIN, ProjectRoleChoices.OWNER)
+# Roles each role may grant, and the roles of the accesses it may change or remove.
+MANAGEABLE_PROJECT_ROLES = {
+    ProjectRoleChoices.ADMIN: [ProjectRoleChoices.MEMBER, ProjectRoleChoices.ADMIN],
+    ProjectRoleChoices.OWNER: [
+        ProjectRoleChoices.MEMBER,
+        ProjectRoleChoices.ADMIN,
+        ProjectRoleChoices.OWNER,
+    ],
+}
 
 
 class ChatProjectQuerySet(models.QuerySet):
     """Querysets of projects, seen from a user's accesses."""
 
     def for_user(self, user):
-        """Projects `user` has an access to, annotated with their role and the access count."""
+        """Projects `user` has an access to, annotated with their role and the access counts."""
         accesses = ChatProjectAccess.objects.filter(project=models.OuterRef("pk"))
+
+        def count(queryset):
+            return models.Subquery(
+                queryset.values("project").annotate(count=models.Count("pk")).values("count")
+            )
+
         return self.filter(accesses__user=user).annotate(
             user_role=models.Subquery(accesses.filter(user=user).values("role")[:1]),
-            accesses_count=models.Subquery(
-                accesses.values("project").annotate(count=models.Count("pk")).values("count")
-            ),
+            accesses_count=count(accesses),
+            owners_count=count(accesses.filter(role=ProjectRoleChoices.OWNER)),
         )
 
 
@@ -91,15 +105,16 @@ class ChatProject(BaseModel):
     """Model representing a project that groups conversations together.
 
     Permissions come from `accesses` (see `ChatProjectAccess`), not from `owner`,
-    which records who created the project.
+    which records who created the project and is cleared when their account is
+    deleted (see `chat.signals`).
     """
 
     owner = models.ForeignKey(
         User,
         related_name="projects",
-        on_delete=models.CASCADE,
-        null=False,
-        blank=False,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
     )
     title = models.CharField(
         max_length=100,
@@ -140,11 +155,22 @@ class ChatProject(BaseModel):
         except AttributeError:
             return self.accesses.filter(user=user).values_list("role", flat=True).first()
 
+    def get_owners_count(self):
+        """Return how many owners the project has.
+
+        Uses the `owners_count` annotation of `for_user(user)` when present.
+        """
+        try:
+            return self.owners_count
+        except AttributeError:
+            return self.accesses.filter(role=ProjectRoleChoices.OWNER).count()
+
     def get_abilities(self, user):
         """Return what `user` may do on the project, keyed by view action."""
         role = self.get_role(user)
         is_member = role is not None
         is_admin = role in PRIVILEGED_PROJECT_ROLES
+        is_last_owner = role == ProjectRoleChoices.OWNER and self.get_owners_count() <= 1
         return {
             "retrieve": is_member,
             "chat": is_member,
@@ -154,6 +180,8 @@ class ChatProject(BaseModel):
             "attachments_list": is_member,
             "attachments_manage": is_admin,
             "accesses_view": is_admin,
+            "accesses_manage": is_admin,
+            "leave": is_member and not is_last_owner,
         }
 
 
@@ -175,6 +203,25 @@ class ChatProjectAccess(BaseModel):
 
     def __str__(self):
         return f"{self.user_id} {self.role} on {self.project_id}"
+
+    def get_abilities(self, user):
+        """Return what `user` may do on this access.
+
+        Admins manage members and admins, owners manage everyone. Nobody can
+        remove or demote the last owner. `set_role_to` lists the roles `user`
+        may give this access, its current role excluded.
+        """
+        manageable = MANAGEABLE_PROJECT_ROLES.get(self.project.get_role(user), [])
+        is_last_owner = (
+            self.role == ProjectRoleChoices.OWNER and self.project.get_owners_count() <= 1
+        )
+        can_manage = self.role in manageable and not is_last_owner
+        return {
+            "destroy": can_manage,
+            "update": can_manage,
+            "partial_update": can_manage,
+            "set_role_to": [role for role in manageable if role != self.role] if can_manage else [],
+        }
 
 
 class ChatConversation(BaseModel):
@@ -483,10 +530,10 @@ class ChatConversationAttachment(BaseModel):
     uploaded_by = models.ForeignKey(
         User,
         related_name="uploaded_attachments",
-        on_delete=models.PROTECT,
-        null=False,
-        blank=False,
-        help_text="User who uploaded the attachment",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        help_text="User who uploaded the attachment; empty once their account is deleted",
     )
     upload_state = models.CharField(
         max_length=40,

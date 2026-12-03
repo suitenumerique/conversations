@@ -3,6 +3,8 @@
 # pylint: disable=missing-function-docstring, redefined-outer-name, unused-argument
 
 import pytest
+from rest_framework import serializers as drf_serializers
+from rest_framework.test import APIRequestFactory
 
 from core.file_upload.enums import AttachmentStatus
 
@@ -10,10 +12,12 @@ from chat import serializers
 from chat.ai_sdk_types import FileUIPart, TextUIPart, UIMessage
 from chat.factories import (
     ChatConversationFactory,
+    ChatProjectAccessFactory,
     ChatProjectAttachmentFactory,
     ChatProjectFactory,
 )
 from chat.llm_configuration import LLModel, LLMProvider
+from chat.models import ChatConversation
 
 pytestmark = pytest.mark.django_db
 
@@ -144,3 +148,43 @@ def test_images_skipped_ignores_non_ready_project_attachments():
     )
     data = serializers.ChatConversationSerializer(conversation).data
     assert data["images_skipped"] is False
+
+
+def _context(user):
+    request = APIRequestFactory().post("/")
+    request.user = user
+    return {"request": request}
+
+
+def test_update_title_keeps_columns_changed_since_read():
+    """Renaming writes the title only: a detach or messages stored meanwhile stay."""
+    project = ChatProjectFactory()
+    conversation = ChatConversationFactory(owner=project.owner, project=project)
+    ChatConversation.objects.filter(pk=conversation.pk).update(project=None)
+
+    serializer = serializers.ChatConversationSerializer(
+        conversation, data={"title": "Renamed"}, partial=True, context=_context(project.owner)
+    )
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+
+    conversation.refresh_from_db()
+    assert conversation.title == "Renamed"
+    assert conversation.title_set_by_user_at is not None
+    assert conversation.project_id is None
+
+
+def test_create_in_project_rejected_when_access_revoked_after_validation():
+    """An access removed between validation and creation leaves no conversation behind."""
+    access = ChatProjectAccessFactory()
+    serializer = serializers.ChatConversationSerializer(
+        data={"title": "New", "project": str(access.project_id)},
+        context=_context(access.user),
+    )
+    serializer.is_valid(raise_exception=True)
+    access.delete()
+
+    with pytest.raises(drf_serializers.ValidationError):
+        serializer.save()
+
+    assert not ChatConversation.objects.filter(owner=access.user).exists()

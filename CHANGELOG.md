@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 - ✨(back) fail the deployment on a bad connector declaration
 - ✨(back) add member, admin and owner roles on projects
+- ✨(back) add, change and remove project accesses, leave a project
 
 ### Changed
 
@@ -27,6 +28,7 @@ and this project adheres to
 - 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in the
   connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
+- 🚸(back) keep conversations when their project is deleted
 
 ### Fixed
 
