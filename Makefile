@@ -312,6 +312,10 @@ rag-eval-coverage: ## count the documents the summary tool covers (usage: make r
 	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_coverage $(RAG_EVAL_ARGS)
 .PHONY: rag-eval-coverage
 
+rag-eval-answers: ## judge the agent's answers with the real search (usage: make rag-eval-answers RAG_EVAL_ARGS="--questions 5")
+	@$(COMPOSE_RUN_EVAL) python manage.py rag_eval_answers $(RAG_EVAL_ARGS)
+.PHONY: rag-eval-answers
+
 # -- Database
 
 dbshell: ## connect to database shell
