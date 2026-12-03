@@ -13,6 +13,7 @@ from rest_framework import serializers
 from core.file_upload.enums import AttachmentStatus, FileUploadMode
 from core.file_upload.mime_types import resolve_markdown_content_type
 from core.file_upload.utils import generate_upload_policy
+from core.models import User
 
 from chat import models, stream_chunks
 from chat.ai_sdk_types import UIMessage
@@ -88,9 +89,9 @@ class ChatConversationSerializer(serializers.ModelSerializer):
         return any(True for _ in iter_image_attachments(obj.messages))
 
     def validate_project(self, project):
-        """Ensure the project belongs to the current user."""
-        if project and project.owner != self.context["request"].user:
-            raise serializers.ValidationError("The project must belong to the current user.")
+        """Ensure the current user has an access to the project, whatever its role."""
+        if project and not project.get_abilities(self.context["request"].user)["chat"]:
+            raise serializers.ValidationError("You do not have access to this project.")
         return project
 
     def update(self, instance, validated_data):
@@ -431,13 +432,15 @@ class ChatProjectSerializer(serializers.ModelSerializer):
 
     LLM_INSTRUCTIONS_MAX_LENGTH = 4000  # prevent too large prompts, easier to handle here
 
-    owner = serializers.HiddenField(default=serializers.CurrentUserDefault())
     # Unbounded: the sidebar needs all conversations per project.
     # Projects are paginated at the view level, keeping payloads reasonable.
     conversations = ChatConversationNestedSerializer(many=True, read_only=True)
     llm_instructions = serializers.CharField(
         max_length=LLM_INSTRUCTIONS_MAX_LENGTH, required=False, allow_blank=True
     )
+    user_role = serializers.SerializerMethodField()
+    accesses_count = serializers.SerializerMethodField()
+    abilities = serializers.SerializerMethodField()
 
     class Meta:  # pylint: disable=missing-class-docstring
         model = models.ChatProject
@@ -449,14 +452,51 @@ class ChatProjectSerializer(serializers.ModelSerializer):
             "icon",
             "color",
             "llm_instructions",
-            "owner",
             "conversations",
+            "user_role",
+            "accesses_count",
+            "abilities",
         ]
         read_only_fields = [
             "id",
             "created_at",
             "updated_at",
         ]
+
+    def get_user_role(self, project) -> str | None:
+        """The current user's role on the project."""
+        return project.get_role(self.context["request"].user)
+
+    def get_accesses_count(self, project) -> int:
+        """How many people have an access, for the "shared with N people" hint."""
+        try:
+            return project.accesses_count
+        except AttributeError:
+            return project.accesses.count()
+
+    def get_abilities(self, project) -> dict[str, bool]:
+        """What the current user may do on the project."""
+        return project.get_abilities(self.context["request"].user)
+
+
+class ProjectAccessUserSerializer(serializers.ModelSerializer):
+    """The user holding a project access."""
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        model = User
+        fields = ["id", "full_name", "email"]
+        read_only_fields = fields
+
+
+class ChatProjectAccessSerializer(serializers.ModelSerializer):
+    """A user's role on a project."""
+
+    user = ProjectAccessUserSerializer(read_only=True)
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        model = models.ChatProjectAccess
+        fields = ["id", "user", "role"]
+        read_only_fields = fields
 
 
 class ModelHealthItemSerializer(serializers.Serializer):  # pylint: disable=abstract-method

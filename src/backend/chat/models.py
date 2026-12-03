@@ -7,6 +7,9 @@ from typing import Sequence
 from django.contrib.auth import get_user_model
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+
+from lasuite.drf.models.choices import PriorityTextChoices
 
 from core.file_upload.enums import AttachmentStatus
 from core.models import BaseModel
@@ -59,8 +62,37 @@ class ChatProjectColor(models.TextChoices):
     COLOR_10 = "color_10", "Color 10"
 
 
+class ProjectRoleChoices(PriorityTextChoices):
+    """Roles a user can have on a project, from the lowest to the highest."""
+
+    MEMBER = "member", _("Member")  # chats with the project's context
+    ADMIN = "admin", _("Admin")  # also edits the project, its files and accesses
+    OWNER = "owner", _("Owner")  # also deletes the project and grants ownership
+
+
+PRIVILEGED_PROJECT_ROLES = (ProjectRoleChoices.ADMIN, ProjectRoleChoices.OWNER)
+
+
+class ChatProjectQuerySet(models.QuerySet):
+    """Querysets of projects, seen from a user's accesses."""
+
+    def for_user(self, user):
+        """Projects `user` has an access to, annotated with their role and the access count."""
+        accesses = ChatProjectAccess.objects.filter(project=models.OuterRef("pk"))
+        return self.filter(accesses__user=user).annotate(
+            user_role=models.Subquery(accesses.filter(user=user).values("role")[:1]),
+            accesses_count=models.Subquery(
+                accesses.values("project").annotate(count=models.Count("pk")).values("count")
+            ),
+        )
+
+
 class ChatProject(BaseModel):
-    """Model representing a project that groups conversations together."""
+    """Model representing a project that groups conversations together.
+
+    Permissions come from `accesses` (see `ChatProjectAccess`), not from `owner`,
+    which records who created the project.
+    """
 
     owner = models.ForeignKey(
         User,
@@ -91,8 +123,58 @@ class ChatProject(BaseModel):
         ),
     )
 
+    objects = ChatProjectQuerySet.as_manager()
+
     def __str__(self):
         return self.title
+
+    def get_role(self, user):
+        """Return the role of `user` on the project, or None without access.
+
+        Uses the `user_role` annotation of `for_user(user)` when present.
+        """
+        if not user.is_authenticated:
+            return None
+        try:
+            return self.user_role
+        except AttributeError:
+            return self.accesses.filter(user=user).values_list("role", flat=True).first()
+
+    def get_abilities(self, user):
+        """Return what `user` may do on the project, keyed by view action."""
+        role = self.get_role(user)
+        is_member = role is not None
+        is_admin = role in PRIVILEGED_PROJECT_ROLES
+        return {
+            "retrieve": is_member,
+            "chat": is_member,
+            "update": is_admin,
+            "partial_update": is_admin,
+            "destroy": role == ProjectRoleChoices.OWNER,
+            "attachments_list": is_member,
+            "attachments_manage": is_admin,
+            "accesses_view": is_admin,
+        }
+
+
+class ChatProjectAccess(BaseModel):
+    """A user's role on a project."""
+
+    project = models.ForeignKey(ChatProject, on_delete=models.CASCADE, related_name="accesses")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="project_accesses")
+    role = models.CharField(
+        max_length=20, choices=ProjectRoleChoices.choices, default=ProjectRoleChoices.MEMBER
+    )
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "user"], name="unique_project_access_per_user"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} {self.role} on {self.project_id}"
 
 
 class ChatConversation(BaseModel):

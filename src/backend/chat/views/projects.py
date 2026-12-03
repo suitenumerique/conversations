@@ -1,16 +1,18 @@
 """ViewSet for managing chat projects."""
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.utils.module_loading import import_string
 
 import structlog
-from rest_framework import filters, permissions, viewsets
+from rest_framework import filters, viewsets
 
 from core.analytics import capture_event
 from core.api.viewsets import Pagination
 
 from chat import models, serializers
+from chat.permissions import ProjectAccessPermission
 from chat.rate_limiting import ProjectCreateDailyThrottle, ProjectCreateHourlyThrottle
 from chat.views.filters import TitleSearchFilter
 from chat.views.helpers import _bulk_delete_s3_blobs
@@ -22,7 +24,7 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
     """ViewSet for managing projects."""
 
     pagination_class = Pagination
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [ProjectAccessPermission]
     ordering = ["title"]
     ordering_fields = ["title", "created_at", "updated_at"]
     queryset = models.ChatProject.objects
@@ -30,17 +32,20 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
     filter_backends = [filters.OrderingFilter, TitleSearchFilter]
 
     def get_queryset(self):
-        """Return the queryset for the projects."""
+        """Return the projects the user has an access to, with their own conversations only.
+
+        Conversations stay private to their author, even in a shared project.
+        """
+        if not self.request.user.is_authenticated:
+            return self.queryset.none()
 
         conversations_prefetch = Prefetch(  # Prefetch conversations ordered by most recent first
             "conversations",
-            queryset=models.ChatConversation.objects.order_by("-created_at"),
+            queryset=models.ChatConversation.objects.filter(owner=self.request.user).order_by(
+                "-created_at"
+            ),
         )
-        return (
-            self.queryset.filter(owner=self.request.user).prefetch_related(conversations_prefetch)
-            if self.request.user.is_authenticated
-            else self.queryset.none()
-        )
+        return self.queryset.for_user(self.request.user).prefetch_related(conversations_prefetch)
 
     def get_throttles(self):
         """Bound project creation with an hourly and a daily rate, per user."""
@@ -63,8 +68,12 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         capture_event(event, self.request.user.pk, properties=self._event_properties(project))
 
     def perform_create(self, serializer):
-        """Create the project, then report it."""
-        project = serializer.save()
+        """Create the project with its creator as owner, then report it."""
+        with transaction.atomic():
+            project = serializer.save(owner=self.request.user)
+            models.ChatProjectAccess.objects.create(
+                project=project, user=self.request.user, role=models.ProjectRoleChoices.OWNER
+            )
         self._capture("project_created", project)
 
     def perform_update(self, serializer):
