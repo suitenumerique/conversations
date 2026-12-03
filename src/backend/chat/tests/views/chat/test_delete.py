@@ -128,7 +128,7 @@ def test_delete_conversation_cleans_up_s3_blobs(api_client):
     )
     api_client.force_login(conversation.owner)
 
-    with mock.patch("chat.views.helpers.default_storage.delete") as storage_delete:
+    with mock.patch("chat.services.storage.default_storage.delete") as storage_delete:
         response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
 
     assert response.status_code == status.HTTP_204_NO_CONTENT
@@ -164,7 +164,7 @@ def test_delete_conversation_dedupes_legacy_shared_s3_key(api_client):
     )
     api_client.force_login(conversation.owner)
 
-    with mock.patch("chat.views.helpers.default_storage.delete") as storage_delete:
+    with mock.patch("chat.services.storage.default_storage.delete") as storage_delete:
         response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
 
     assert response.status_code == status.HTTP_204_NO_CONTENT
@@ -186,7 +186,7 @@ def test_delete_conversation_tolerates_s3_failure(api_client, caplog):
     caplog.set_level(logging.ERROR, logger="chat.views")
 
     with mock.patch(
-        "chat.views.helpers.default_storage.delete",
+        "chat.services.storage.default_storage.delete",
         side_effect=ClientError({"Error": {"Code": "InternalError"}}, "DeleteObject"),
     ):
         response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
@@ -194,5 +194,5 @@ def test_delete_conversation_tolerates_s3_failure(api_client, caplog):
     assert response.status_code == status.HTTP_204_NO_CONTENT
     assert not ChatConversation.objects.filter(id=conversation.pk).exists()
     assert "s3_object_delete_failed" in [
-        r.msg["event"] for r in caplog.records if r.name == "chat.views.helpers"
+        r.msg["event"] for r in caplog.records if r.name == "chat.services.storage"
     ]

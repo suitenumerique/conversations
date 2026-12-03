@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from django_pydantic_field.rest_framework import SchemaField  # pylint: disable=no-name-in-module
 from drf_spectacular.utils import extend_schema_field
@@ -489,14 +490,38 @@ class ProjectAccessUserSerializer(serializers.ModelSerializer):
 
 
 class ChatProjectAccessSerializer(serializers.ModelSerializer):
-    """A user's role on a project."""
+    """A user's role on a project, and what the caller may do with it.
+
+    Only the role is writable: an access never changes hands.
+    """
 
     user = ProjectAccessUserSerializer(read_only=True)
+    abilities = serializers.SerializerMethodField()
 
     class Meta:  # pylint: disable=missing-class-docstring
         model = models.ChatProjectAccess
-        fields = ["id", "user", "role"]
-        read_only_fields = fields
+        fields = ["id", "user", "role", "abilities"]
+        read_only_fields = ["id", "user", "abilities"]
+
+    def get_abilities(self, access) -> dict:
+        """Return what the caller may do with this access."""
+        return access.get_abilities(self.context["request"].user)
+
+
+class ChatProjectAccessCreateSerializer(ChatProjectAccessSerializer):
+    """Give an existing, active user a role on the project of the view."""
+
+    user = serializers.PrimaryKeyRelatedField(queryset=User.objects.filter(is_active=True))
+
+    def validate_user(self, user):
+        """Refuse a user who already has an access to the project."""
+        if self.context["project"].accesses.filter(user=user).exists():
+            raise serializers.ValidationError(_("This user already has access to the project."))
+        return user
+
+    def to_representation(self, instance):
+        """Show the created access like the list does."""
+        return ChatProjectAccessSerializer(instance, context=self.context).data
 
 
 class ModelHealthItemSerializer(serializers.Serializer):  # pylint: disable=abstract-method

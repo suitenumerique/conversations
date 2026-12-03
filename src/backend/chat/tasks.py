@@ -7,6 +7,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -49,8 +50,14 @@ from chat.constants import (
     TABULAR_TASK_TIME_LIMIT,
     TEXT_MIME_PREFIX,
 )
+from chat.emails import send_project_access_email
 from chat.llm_configuration import get_model_configuration
-from chat.models import AttachmentStatus, ChatConversation, ChatConversationAttachment
+from chat.models import (
+    AttachmentStatus,
+    ChatConversation,
+    ChatConversationAttachment,
+    ChatProjectAccess,
+)
 from chat.tabular import (
     TableQuery,
     TabularError,
@@ -61,6 +68,8 @@ from chat.tabular import (
     run_table_query,
 )
 from conversations.celery_app import app
+
+User = get_user_model()
 
 logger = structlog.get_logger(__name__)
 
@@ -386,3 +395,19 @@ def purge_tabular_results_task():
             # the next run retries.
             continue
     logger.info("tabular_results_purged", deleted=deleted)
+
+
+@app.task(ignore_result=True)
+def send_project_access_email_task(access_id, issuer_id):
+    """Email a user who was just given access to a project.
+
+    Takes ids, not objects, so the broker only carries small payloads. Does
+    nothing when the access or the issuer is gone by the time it runs.
+    """
+    access = (
+        ChatProjectAccess.objects.select_related("project", "user").filter(pk=access_id).first()
+    )
+    issuer = User.objects.filter(pk=issuer_id).first()
+    if access is None or issuer is None:
+        return
+    send_project_access_email(access, issuer)

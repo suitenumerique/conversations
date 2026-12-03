@@ -11,6 +11,11 @@ and this project adheres to
 ### Added
 
 - ✨(back) add member, admin and owner roles on projects
+- ✨(back) add, change and remove project accesses, leave a project
+
+### Changed
+
+- 🚸(back) keep conversations when their project is deleted
 
 ### Security
 
