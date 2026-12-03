@@ -17,6 +17,7 @@ and this project adheres to
 - 🐛(back) cite each source once per turn, Docs documents by URL #982
 - 🚸(front) show the title of a Docs document in the sources
 - 🔧(helm) fix the storage hostname of uploads in the local Tilt stack
+- 🐛(back) summarize documents of more than 49 chunks
 
 ## [0.0.31] - 2026-12-01
 
