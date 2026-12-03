@@ -1,0 +1,202 @@
+"""Judge the agent's answers, written with the real document search, then from memory.
+
+The conversation agent answers with the production search tool on the eval
+collection. A second agent, without documents, answers the same question: what
+it already knows does not come from the search.
+"""
+
+import asyncio
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+from django.conf import settings
+
+from pydantic_ai.messages import ToolReturnPart
+from pydantic_evals.evaluators.llm_as_a_judge import (
+    judge_input_output,
+    judge_input_output_expected,
+)
+
+from chat.agents.base import prepare_custom_model
+from chat.agents.conversation import ConversationAgent
+from chat.clients.pydantic_ai import ATTACHED_DOCUMENTS_NOTE
+from chat.document_context_builder import build_documents_listing, render_listing
+from chat.models import ChatConversationAttachment
+from chat.rag_evals.anssi import Guide
+from chat.rag_evals.base import DATA_DIR, Question
+from chat.rag_evals.indexing import IndexState
+from chat.rag_evals.rewrite import CONCURRENCY, TOOL_NAME, build_agent, with_retries
+
+CORRECT_RUBRIC = (
+    "The output gives the key facts of the expected output that answer the question, and "
+    "contradicts none of them. Wording, order and additional details do not matter."
+)
+FAITHFUL_RUBRIC = (
+    "Every factual claim of the output is stated in, or directly derived from, the passages of "
+    "the input, even if it is true in the real world. Saying that the passages do not give the "
+    "information is faithful."
+)
+
+
+@dataclass(frozen=True)
+class AnswerResult:  # pylint: disable=too-many-instance-attributes
+    """The agent's answers to a question and their verdicts.
+
+    `faithful` is None when the agent did not search: there is nothing to be faithful to.
+    """
+
+    question_id: str
+    type: str
+    answer: str
+    memory_answer: str
+    searched: bool
+    correct: bool
+    faithful: bool | None
+    memory_correct: bool
+    reasons: dict[str, str]
+    input_tokens: int
+    output_tokens: int
+
+
+def judge_model_hrid() -> str:
+    """The model that judges the answers, as for `make eval`."""
+    return settings.LLM_EVAL_JUDGE_MODEL_HRID or settings.LLM_DEFAULT_MODEL_HRID
+
+
+def _judge_model():
+    configuration = settings.LLM_CONFIGURATIONS[judge_model_hrid()]
+    return (
+        prepare_custom_model(configuration) if configuration.is_custom else configuration.model_name
+    )
+
+
+def build_attachments(state: IndexState, guides: list[Guide]) -> list[ChatConversationAttachment]:
+    """The indexed guides as unsaved attachments, named as the files users download."""
+    return [
+        ChatConversationAttachment(
+            file_name=guide.url.rsplit("/", 1)[-1],
+            rag_document_id=state.documents[guide.ref],
+        )
+        for guide in guides
+        if guide.ref in state.documents
+    ]
+
+
+async def _documents_note(attachments: list[ChatConversationAttachment], model_hrid: str) -> str:
+    """Production's note and listing, with no document inlined: the search has to be used."""
+    listing = await build_documents_listing(
+        conversation_id="rag-eval",
+        text_attachments=attachments,
+        model_hrid=model_hrid,
+        max_token_context=settings.LLM_CONFIGURATIONS[model_hrid].max_token_context,
+        budget_ratio=0,
+        security_buffer_tokens=0,
+    )
+    return f"{ATTACHED_DOCUMENTS_NOTE}\n\n{render_listing(listing)}"
+
+
+def _search_deps(
+    collection_id: str, attachments: list[ChatConversationAttachment]
+) -> SimpleNamespace:
+    """What the search tool reads of a conversation whose documents are the eval collection."""
+    queryset = SimpleNamespace(order_by=lambda *_fields: attachments)
+    return SimpleNamespace(
+        conversation=SimpleNamespace(
+            collection_id=collection_id,
+            project=None,
+            attachments=SimpleNamespace(filter=lambda **_filters: queryset),
+        ),
+        session=None,
+    )
+
+
+async def _stream(agent: ConversationAgent, text: str, deps=None):
+    """Run the agent with streamed LLM responses, as production does.
+
+    Albert rejects its own unstreamed response (422) when Mistral cites sources in it.
+    """
+
+    async def consume(_ctx, events):
+        async for _event in events:
+            pass
+
+    return await with_retries(lambda: agent.run(text, deps=deps, event_stream_handler=consume))
+
+
+async def _answer(
+    question: Question, agent: ConversationAgent, memory_agent: ConversationAgent, deps, judge
+) -> AnswerResult:
+    run = await _stream(agent, question.text, deps)
+    memory_run = await _stream(memory_agent, question.text)
+    searches = [
+        part.content
+        for message in run.all_messages()
+        for part in message.parts
+        if isinstance(part, ToolReturnPart) and part.tool_name == TOOL_NAME
+    ]
+
+    async def is_correct(answer: str):
+        return await with_retries(
+            lambda: judge_input_output_expected(
+                question.text, answer, question.expected_answer, CORRECT_RUBRIC, judge
+            )
+        )
+
+    verdicts = {
+        "correct": await is_correct(run.output),
+        "memory_correct": await is_correct(memory_run.output),
+    }
+    if searches:
+        passages = [chunk.content for chunks in searches for chunk in chunks]
+        verdicts["faithful"] = await with_retries(
+            lambda: judge_input_output(
+                {"question": question.text, "passages": passages},
+                run.output,
+                FAITHFUL_RUBRIC,
+                judge,
+            )
+        )
+    usage = run.usage + memory_run.usage
+    return AnswerResult(
+        question_id=question.id,
+        type=question.type,
+        answer=run.output,
+        memory_answer=memory_run.output,
+        searched=bool(searches),
+        correct=verdicts["correct"].pass_,
+        faithful=verdicts["faithful"].pass_ if searches else None,
+        memory_correct=verdicts["memory_correct"].pass_,
+        reasons={name: verdict.reason for name, verdict in verdicts.items()},
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+    )
+
+
+async def answer_questions(
+    questions: list[Question],
+    model_hrid: str,
+    collection_id: str,
+    attachments: list[ChatConversationAttachment],
+) -> list[AnswerResult]:
+    """Answer and judge every question."""
+    semaphore = asyncio.Semaphore(CONCURRENCY)
+    agent = build_agent(model_hrid, documents_note=await _documents_note(attachments, model_hrid))
+    memory_agent = ConversationAgent(model_hrid=model_hrid, language="fr")
+    deps = _search_deps(collection_id, attachments)
+    judge = _judge_model()
+
+    async def answer(question: Question) -> AnswerResult:
+        async with semaphore:
+            return await _answer(question, agent, memory_agent, deps, judge)
+
+    return await asyncio.gather(*(answer(question) for question in questions))
+
+
+def save_answers(results: list[AnswerResult], model_hrid: str) -> Path:
+    """Write the answers and the judge's reasons, to check its verdicts by hand."""
+    path = DATA_DIR / "answers" / f"{model_hrid}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([asdict(r) for r in results], indent=2, ensure_ascii=False))
+    return path
