@@ -12,6 +12,7 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+from collections.abc import Awaitable, Callable
 
 from pydantic_ai import Agent
 from pydantic_ai.capabilities import AbstractCapability
@@ -49,14 +50,18 @@ class _ForceSearch(AbstractCapability):
         return lambda _ctx: ModelSettings(tool_choice=[TOOL_NAME])
 
 
-def build_agent(model_hrid: str, force_search: bool = False) -> ConversationAgent:
+def build_agent(
+    model_hrid: str,
+    force_search: bool = False,
+    documents_note: str = ATTACHED_DOCUMENTS_NOTE,
+) -> ConversationAgent:
     """The conversation agent with the instructions and search tool production adds for RAG."""
     agent = ConversationAgent(
         model_hrid=model_hrid, language="fr", capabilities=[_ForceSearch()] if force_search else []
     )
     add_document_rag_search_tool(agent)
     agent.instructions(lambda: DOCUMENT_SUMMARIZE_SYSTEM_PROMPT)
-    agent.instructions(lambda: ATTACHED_DOCUMENTS_NOTE)
+    agent.instructions(lambda: documents_note)
     return agent
 
 
@@ -90,16 +95,16 @@ async def _first_query(agent: Agent, text: str) -> str | None:
     return None
 
 
-async def _first_query_with_retries(agent: Agent, text: str) -> str | None:
-    """`_first_query`, retried with backoff while the LLM is rate limited or busy."""
-    for attempt in range(ATTEMPTS):
+async def with_retries[T](call: Callable[[], Awaitable[T]]) -> T:
+    """The result of `call`, retried with backoff while the LLM is rate limited or busy."""
+    for attempt in range(ATTEMPTS - 1):
         try:
-            return await _first_query(agent, text)
+            return await call()
         except ModelHTTPError as error:
-            if error.status_code not in RETRIED_STATUSES or attempt == ATTEMPTS - 1:
+            if error.status_code not in RETRIED_STATUSES:
                 raise
             await asyncio.sleep(2**attempt * BACKOFF_SECONDS)
-    return None
+    return await call()
 
 
 async def _rewrite_into(
@@ -110,10 +115,10 @@ async def _rewrite_into(
 
     async def rewrite(question: Question) -> None:
         async with semaphore:
-            query = await _first_query_with_retries(agent, question.text)
+            query = await with_retries(lambda: _first_query(agent, question.text))
             searched = query is not None
             if not searched:
-                query = await _first_query_with_retries(forced_agent, question.text)
+                query = await with_retries(lambda: _first_query(forced_agent, question.text))
             if query is None:
                 raise RuntimeError(f"The model ignored the forced search on {question.id}")
         cache[question.id] = {

@@ -13,6 +13,7 @@ and this project adheres to
 - ✨(back) add a retrieval eval on ANSSI and Service-Public Q/A (make rag-eval)
 - ✨(back) add a summary coverage eval (make rag-eval-coverage)
 - ✨(back) score the passages returned by the search in make rag-eval
+- ✨(back) add an end-to-end answer eval (make rag-eval-answers)
 
 ### Changed
 
