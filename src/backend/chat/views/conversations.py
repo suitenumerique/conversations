@@ -23,9 +23,12 @@ from core.file_upload.enums import AttachmentStatus
 from core.file_upload.mixins import AttachmentMixin
 
 from chat import models, serializers
+from chat.agents.history_processors import resolve_conversation_budget
+from chat.ai_sdk_types import TextUIPart
 from chat.clients.pydantic_ai import AIAgentService
 from chat.constants import IMAGE_MIME_PREFIX, SSE_MIME_TYPE
 from chat.keepalive import stream_with_keepalive_async, stream_with_keepalive_sync
+from chat.llm_configuration import get_model_configuration
 from chat.model_routing import resolve_effective_model_hrid
 from chat.rate_limiting import (
     ChatCooldownThrottle,
@@ -34,6 +37,7 @@ from chat.rate_limiting import (
     get_cooldown_remaining,
 )
 from chat.serializers import ChatConversationRequestSerializer
+from chat.tokens import count_approx_tokens
 from chat.views.edit_in_docs import EditInDocsMixin
 from chat.views.filters import ProjectFilter, TitleSearchFilter
 from chat.views.helpers import _bulk_delete_s3_blobs, conditional_refresh_oidc_token
@@ -44,6 +48,24 @@ logger = structlog.get_logger(__name__)
 # following a cycle is one filter (`chat.turn`) across the four modules that
 # take part in it, and its level can be raised or lowered on its own.
 turn_logger = structlog.get_logger("chat.turn")
+
+
+def _exceeded_message_budget(message, model_hrid: str) -> int | None:
+    """Return the model's token budget if the message text alone exceeds it, else None.
+
+    The history logic keeps the new turn whatever it costs, so without this an
+    oversized prompt costs a summarization call and a provider call before
+    failing on the model's context window.
+    """
+    max_tokens = resolve_conversation_budget(get_model_configuration(model_hrid))
+    if not max_tokens:
+        return None
+    prompt_text = "".join(part.text for part in message.parts or [] if isinstance(part, TextUIPart))
+    prompt_tokens = count_approx_tokens(prompt_text)
+    if prompt_tokens <= max_tokens:
+        return None
+    logger.info("message_too_long", tokens=prompt_tokens, max_tokens=max_tokens)
+    return max_tokens
 
 
 class ChatAttachmentMixin(AttachmentMixin):  # pylint: disable=abstract-method
@@ -341,6 +363,13 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
                 conversation.model_hrid = resolved
             else:
                 conversation.refresh_from_db(fields=["model_hrid"])
+
+        max_tokens = _exceeded_message_budget(messages[-1], conversation.model_hrid)
+        if max_tokens:
+            return Response(
+                {"error": "message_too_long", "max_tokens": max_tokens},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # `updated_at` is auto_now; Django skips auto_now fields when
         # update_fields is set, so list it explicitly to preserve the bump.
