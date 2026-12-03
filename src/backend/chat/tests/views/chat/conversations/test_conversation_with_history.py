@@ -299,15 +299,13 @@ def test_post_conversation_data_protocol_with_history(
 
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
     api_client.force_login(history_conversation.owner)
 
@@ -382,26 +380,24 @@ def test_post_conversation_with_image_with_history(
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "7x3hLsq6rB3xp91T",
-                "role": "user",
-                "parts": [{"text": "Hello, what do you see on this picture?", "type": "text"}],
-                "content": "Hello, what do you see on this picture?",
-                "createdAt": "2025-07-07T15:52:27.822Z",
-                "experimental_attachments": [
-                    {
-                        "url": (
-                            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
-                            "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
-                            "YII="
-                        ),
-                        "name": "FELV-cat.jpg",
-                        "contentType": "image/png",
-                    }
-                ],
-            }
-        ]
+        "message": {
+            "id": "7x3hLsq6rB3xp91T",
+            "role": "user",
+            "parts": [{"text": "Hello, what do you see on this picture?", "type": "text"}],
+            "content": "Hello, what do you see on this picture?",
+            "createdAt": "2025-07-07T15:52:27.822Z",
+            "experimental_attachments": [
+                {
+                    "url": (
+                        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
+                        "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
+                        "YII="
+                    ),
+                    "name": "FELV-cat.jpg",
+                    "contentType": "image/png",
+                }
+            ],
+        }
     }
     api_client.force_login(history_conversation.owner)
 
@@ -544,15 +540,13 @@ def test_post_conversation_tool_call_with_history(
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "tool-msg-1",
-                "role": "user",
-                "parts": [{"type": "text", "text": "Weather in Paris?"}],
-                "content": "Weather in Paris?",
-                "createdAt": "2025-07-18T12:00:00Z",
-            }
-        ]
+        "message": {
+            "id": "tool-msg-1",
+            "role": "user",
+            "parts": [{"type": "text", "text": "Weather in Paris?"}],
+            "content": "Weather in Paris?",
+            "createdAt": "2025-07-18T12:00:00Z",
+        }
     }
     api_client.force_login(history_conversation.owner)
 
@@ -603,15 +597,13 @@ def test_post_conversation_tool_call_fails_with_history(
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "tool-msg-1",
-                "role": "user",
-                "parts": [{"type": "text", "text": "Weather in Paris?"}],
-                "content": "Weather in Paris?",
-                "createdAt": "2025-07-18T12:00:00Z",
-            }
-        ]
+        "message": {
+            "id": "tool-msg-1",
+            "role": "user",
+            "parts": [{"type": "text", "text": "Weather in Paris?"}],
+            "content": "Weather in Paris?",
+            "createdAt": "2025-07-18T12:00:00Z",
+        }
     }
     api_client.force_login(history_conversation.owner)
 
@@ -1037,15 +1029,13 @@ def test_post_conversation_with_existing_image_history(
     """Test posting a message to a conversation that already has images in its history."""
     url = f"/api/v1.0/chats/{history_conversation_with_image.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "What was in that image again?", "type": "text"}],
-                "content": "What was in that image again?",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "What was in that image again?", "type": "text"}],
+            "content": "What was in that image again?",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
     api_client.force_login(history_conversation_with_image.owner)
 
@@ -1131,15 +1121,13 @@ def test_post_conversation_with_existing_tool_history(
 
     url = f"/api/v1.0/chats/{history_conversation_with_tool.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "tool-history-msg-1",
-                "role": "user",
-                "parts": [{"type": "text", "text": "How about Paris weather?"}],
-                "content": "How about Paris weather?",
-                "createdAt": "2025-07-18T12:00:00Z",
-            }
-        ]
+        "message": {
+            "id": "tool-history-msg-1",
+            "role": "user",
+            "parts": [{"type": "text", "text": "How about Paris weather?"}],
+            "content": "How about Paris weather?",
+            "createdAt": "2025-07-18T12:00:00Z",
+        }
     }
     api_client.force_login(history_conversation_with_tool.owner)
 
@@ -1381,26 +1369,24 @@ def test_post_conversation_add_image_to_conversation_with_tool_history(
     url = f"/api/v1.0/chats/{history_conversation_with_tool.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "7x3hLsq6rB3xp91T",
-                "role": "user",
-                "parts": [{"text": "How's the weather in this image?", "type": "text"}],
-                "content": "How's the weather in this image?",
-                "createdAt": "2025-07-07T15:52:27.822Z",
-                "experimental_attachments": [
-                    {
-                        "url": (
-                            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
-                            "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
-                            "YII="
-                        ),
-                        "name": "weather.jpg",
-                        "contentType": "image/png",
-                    }
-                ],
-            }
-        ]
+        "message": {
+            "id": "7x3hLsq6rB3xp91T",
+            "role": "user",
+            "parts": [{"text": "How's the weather in this image?", "type": "text"}],
+            "content": "How's the weather in this image?",
+            "createdAt": "2025-07-07T15:52:27.822Z",
+            "experimental_attachments": [
+                {
+                    "url": (
+                        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
+                        "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
+                        "YII="
+                    ),
+                    "name": "weather.jpg",
+                    "contentType": "image/png",
+                }
+            ],
+        }
     }
     api_client.force_login(history_conversation_with_tool.owner)
 
@@ -1498,15 +1484,13 @@ def test_post_conversation_triggers_automatic_title_generation_after_first_messa
     conversation = ChatConversationFactory()
     url = f"/api/v1.0/chats/{conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "third-user-msg",
-                "role": "user",
-                "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
-                "content": "Can you explain backpropagation?",
-                "createdAt": "2025-07-25T10:36:00.000Z",
-            }
-        ]
+        "message": {
+            "id": "third-user-msg",
+            "role": "user",
+            "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
+            "content": "Can you explain backpropagation?",
+            "createdAt": "2025-07-25T10:36:00.000Z",
+        }
     }
     api_client.force_login(conversation.owner)
 
@@ -1560,15 +1544,13 @@ def test_post_conversation_triggers_automatic_title_generation_at_threshold(
 
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "third-user-msg",
-                "role": "user",
-                "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
-                "content": "Can you explain backpropagation?",
-                "createdAt": "2025-07-25T10:36:00.000Z",
-            }
-        ]
+        "message": {
+            "id": "third-user-msg",
+            "role": "user",
+            "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
+            "content": "Can you explain backpropagation?",
+            "createdAt": "2025-07-25T10:36:00.000Z",
+        }
     }
     api_client.force_login(history_conversation.owner)
 
@@ -1617,15 +1599,13 @@ def test_post_conversation_does_not_regenerate_title_when_user_set(
 
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "third-user-msg",
-                "role": "user",
-                "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
-                "content": "Can you explain backpropagation?",
-                "createdAt": "2025-07-25T10:36:00.000Z",
-            }
-        ]
+        "message": {
+            "id": "third-user-msg",
+            "role": "user",
+            "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
+            "content": "Can you explain backpropagation?",
+            "createdAt": "2025-07-25T10:36:00.000Z",
+        }
     }
     api_client.force_login(history_conversation.owner)
 
@@ -1682,15 +1662,13 @@ def test_post_conversation_does_not_generate_title_before_threshold(
 
     url = f"/api/v1.0/chats/{conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "second-user-msg",
-                "role": "user",
-                "parts": [{"text": "What's machine learning?", "type": "text"}],
-                "content": "What's machine learning?",
-                "createdAt": "2025-07-25T10:36:00.000Z",
-            }
-        ]
+        "message": {
+            "id": "second-user-msg",
+            "role": "user",
+            "parts": [{"text": "What's machine learning?", "type": "text"}],
+            "content": "What's machine learning?",
+            "createdAt": "2025-07-25T10:36:00.000Z",
+        }
     }
     api_client.force_login(conversation.owner)
 
@@ -1730,15 +1708,13 @@ def test_post_conversation_does_not_generate_title_after_threshold(
 
     url = f"/api/v1.0/chats/{history_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "third-user-msg",
-                "role": "user",
-                "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
-                "content": "Can you explain backpropagation?",
-                "createdAt": "2025-07-25T10:36:00.000Z",
-            }
-        ]
+        "message": {
+            "id": "third-user-msg",
+            "role": "user",
+            "parts": [{"text": "Can you explain backpropagation?", "type": "text"}],
+            "content": "Can you explain backpropagation?",
+            "createdAt": "2025-07-25T10:36:00.000Z",
+        }
     }
     api_client.force_login(history_conversation.owner)
 

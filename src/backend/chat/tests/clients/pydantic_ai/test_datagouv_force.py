@@ -26,10 +26,10 @@ def conversation_fixture():
     return ChatConversationFactory()
 
 
-@pytest.fixture(name="ui_messages")
-def ui_messages_fixture():
+@pytest.fixture(name="user_message")
+def user_message_fixture():
     """A single user message, enough to drive _run_agent."""
-    return [UIMessage(id="msg-1", role="user", content="Hello", parts=[])]
+    return UIMessage(id="msg-1", role="user", content="Hello", parts=[])
 
 
 @pytest.fixture(name="service")
@@ -280,7 +280,7 @@ def _notices(events):
 
 
 @pytest.mark.asyncio
-async def test_a_forced_connector_the_gates_deny_reports_nothing(conversation, ui_messages):
+async def test_a_forced_connector_the_gates_deny_reports_nothing(conversation, user_message):
     """Nothing was contacted, so there is no outage to report.
 
     The deployment or the cohort denying the connector leaves the same empty
@@ -301,7 +301,7 @@ async def test_a_forced_connector_the_gates_deny_reports_nothing(conversation, u
     ):
         events = [
             event
-            async for event in service._run_agent(ui_messages, force_connectors=[DATAGOUV_SLUG])
+            async for event in service._run_agent(user_message, force_connectors=[DATAGOUV_SLUG])
         ]
 
     assert _notices(events) == []
@@ -309,7 +309,7 @@ async def test_a_forced_connector_the_gates_deny_reports_nothing(conversation, u
 
 
 @pytest.mark.asyncio
-async def test_a_forced_connector_that_was_built_but_unreachable_reports_it(service, ui_messages):
+async def test_a_forced_connector_that_was_built_but_unreachable_reports_it(service, user_message):
     """The connector existed for this user and still could not be reached."""
     with (
         _run_agent_patches(service),
@@ -319,7 +319,7 @@ async def test_a_forced_connector_that_was_built_but_unreachable_reports_it(serv
     ):
         events = [
             event
-            async for event in service._run_agent(ui_messages, force_connectors=[DATAGOUV_SLUG])
+            async for event in service._run_agent(user_message, force_connectors=[DATAGOUV_SLUG])
         ]
 
     assert len(_notices(events)) == 1
@@ -331,7 +331,7 @@ async def test_a_forced_connector_that_was_built_but_unreachable_reports_it(serv
 
 
 @pytest.mark.asyncio
-async def test_forcing_both_sources_demands_both(service, ui_messages):
+async def test_forcing_both_sources_demands_both(service, user_message):
     """Two forces in one turn do not compete; the turn honours both.
 
     Nothing in the turn's setup makes one source displace the other, and this
@@ -349,7 +349,7 @@ async def test_forcing_both_sources_demands_both(service, ui_messages):
         _ = [
             event
             async for event in service._run_agent(
-                ui_messages, force_web_search=True, force_connectors=[DATAGOUV_SLUG]
+                user_message, force_web_search=True, force_connectors=[DATAGOUV_SLUG]
             )
         ]
         # The web-search setup is a mock only inside the patch stack.
@@ -360,7 +360,7 @@ async def test_forcing_both_sources_demands_both(service, ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_a_connected_unforced_turn_leaves_the_guidance_to_the_toolset(service, ui_messages):
+async def test_a_connected_unforced_turn_leaves_the_guidance_to_the_toolset(service, user_message):
     """The tools carry their own instruction; the agent is not given a second one."""
     with (
         _run_agent_patches(service),
@@ -371,13 +371,13 @@ async def test_a_connected_unforced_turn_leaves_the_guidance_to_the_toolset(serv
         ),
         patch.object(service, "_setup_connector_instruction") as setup_datagouv,
     ):
-        _ = [event async for event in service._run_agent(ui_messages)]
+        _ = [event async for event in service._run_agent(user_message)]
 
     setup_datagouv.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_a_turn_without_the_tools_gets_no_guidance(service, ui_messages):
+async def test_a_turn_without_the_tools_gets_no_guidance(service, user_message):
     """No instruction may name tools the model does not have.
 
     Covers both a user who never opted in and an unforced connector that
@@ -388,7 +388,7 @@ async def test_a_turn_without_the_tools_gets_no_guidance(service, ui_messages):
         patch("chat.clients.pydantic_ai.enter_mcp_toolsets", new=AsyncMock(return_value=[])),
         patch.object(service, "_setup_connector_instruction") as setup_datagouv,
     ):
-        _ = [event async for event in service._run_agent(ui_messages)]
+        _ = [event async for event in service._run_agent(user_message)]
 
     setup_datagouv.assert_not_called()
 

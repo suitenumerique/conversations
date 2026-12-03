@@ -39,12 +39,12 @@ def llm_configuration_fixture(settings):
 
 def test_chat_conversation_input_serializer_no_message():
     """
-    Ensure serializer fails validation if no messages are provided.
+    Ensure serializer fails validation if no message is provided.
     """
     serializer = serializers.ChatConversationInputSerializer(data={})
     assert not serializer.is_valid()
     assert serializer.errors == {
-        "messages": [ErrorDetail(string="This field is required.", code="required")]
+        "message": [ErrorDetail(string="This field is required.", code="invalid")]
     }
 
 
@@ -56,34 +56,30 @@ def test_chat_conversation_input_serializer_simple_message():
 
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "yuPoOuBkKA4FnKvk",
-                    "role": "user",
-                    "parts": [{"text": "Hello", "type": "text"}],
-                    "content": "Hello",
-                    "createdAt": _created_at,
-                }
-            ]
+            "message": {
+                "id": "yuPoOuBkKA4FnKvk",
+                "role": "user",
+                "parts": [{"text": "Hello", "type": "text"}],
+                "content": "Hello",
+                "createdAt": _created_at,
+            }
         }
     )
     assert serializer.is_valid()
     assert serializer.validated_data == {
-        "messages": [
-            UIMessage(
-                id="yuPoOuBkKA4FnKvk",
-                createdAt=_created_at,
-                content="Hello",
-                role="user",
-                parts=[TextUIPart(type="text", text="Hello")],
-            )
-        ]
+        "message": UIMessage(
+            id="yuPoOuBkKA4FnKvk",
+            createdAt=_created_at,
+            content="Hello",
+            role="user",
+            parts=[TextUIPart(type="text", text="Hello")],
+        )
     }
 
 
 def test_chat_conversation_input_serializer_empty_messages():
     """
-    Ensure serializer fails validation if the messages list is empty.
+    Ensure serializer fails validation if the deprecated messages list is empty.
     """
     serializer = serializers.ChatConversationInputSerializer(data={"messages": []})
     assert not serializer.is_valid()
@@ -98,19 +94,17 @@ def test_chat_conversation_input_serializer_invalid_role():
     """
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "1",
-                    "role": "invalid_role",
-                    "parts": [{"text": "Hello", "type": "text"}],
-                    "content": "Hello",
-                    "createdAt": "2025-07-03T15:22:17.105Z",
-                }
-            ]
+            "message": {
+                "id": "1",
+                "role": "invalid_role",
+                "parts": [{"text": "Hello", "type": "text"}],
+                "content": "Hello",
+                "createdAt": "2025-07-03T15:22:17.105Z",
+            }
         }
     )
     assert not serializer.is_valid()
-    assert serializer.errors["messages"] == [
+    assert serializer.errors["message"] == [
         {
             "ctx": {
                 "expected": ErrorDetail(
@@ -119,7 +113,6 @@ def test_chat_conversation_input_serializer_invalid_role():
             },
             "input": ErrorDetail(string="invalid_role", code="invalid"),
             "loc": [
-                ErrorDetail(string="0", code="invalid"),
                 ErrorDetail(string="role", code="invalid"),
             ],
             "msg": ErrorDetail(
@@ -139,24 +132,21 @@ def test_chat_conversation_input_serializer_invalid_created_at():
     """
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "1",
-                    "role": "user",
-                    "parts": [{"text": "Hello", "type": "text"}],
-                    "content": "Hello",
-                    "createdAt": "not-a-date",
-                }
-            ]
+            "message": {
+                "id": "1",
+                "role": "user",
+                "parts": [{"text": "Hello", "type": "text"}],
+                "content": "Hello",
+                "createdAt": "not-a-date",
+            }
         }
     )
     assert not serializer.is_valid()
-    assert serializer.errors["messages"] == [
+    assert serializer.errors["message"] == [
         {
             "ctx": {"error": ErrorDetail(string="invalid character in year", code="invalid")},
             "input": ErrorDetail(string="not-a-date", code="invalid"),
             "loc": [
-                ErrorDetail(string="0", code="invalid"),
                 ErrorDetail(string="createdAt", code="invalid"),
             ],
             "msg": ErrorDetail(
@@ -178,23 +168,21 @@ def test_chat_conversation_input_serializer_missing_parts():
     """
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "1",
-                    "role": "user",
-                    "content": "Hello",
-                    "createdAt": "2025-07-03T15:22:17.105Z",
-                }
-            ]
+            "message": {
+                "id": "1",
+                "role": "user",
+                "content": "Hello",
+                "createdAt": "2025-07-03T15:22:17.105Z",
+            }
         }
     )
     assert serializer.is_valid()
-    assert serializer.validated_data["messages"][0].parts == [TextUIPart(type="text", text="Hello")]
+    assert serializer.validated_data["message"].parts == [TextUIPart(type="text", text="Hello")]
 
 
-def test_chat_conversation_input_serializer_multiple_messages():
+def test_chat_conversation_input_serializer_deprecated_messages_keeps_the_last():
     """
-    Ensure serializer validates correctly when multiple messages are provided.
+    The deprecated messages list is still accepted: only its last message is kept.
     """
     serializer = serializers.ChatConversationInputSerializer(
         data={
@@ -217,7 +205,7 @@ def test_chat_conversation_input_serializer_multiple_messages():
         }
     )
     assert serializer.is_valid()
-    assert len(serializer.validated_data["messages"]) == 2
+    assert [message.id for message in serializer.validated_data.values()] == ["2"]
 
 
 def test_chat_conversation_input_serializer_invalid_parts_type():
@@ -226,15 +214,13 @@ def test_chat_conversation_input_serializer_invalid_parts_type():
     """
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "1",
-                    "role": "user",
-                    "parts": [{"text": "Hello", "type": "invalid_type"}],
-                    "content": "Hello",
-                    "createdAt": "2025-07-03T15:22:17.105Z",
-                }
-            ]
+            "message": {
+                "id": "1",
+                "role": "user",
+                "parts": [{"text": "Hello", "type": "invalid_type"}],
+                "content": "Hello",
+                "createdAt": "2025-07-03T15:22:17.105Z",
+            }
         }
     )
     assert not serializer.is_valid()
@@ -247,22 +233,19 @@ def test_chat_conversation_input_serializer_missing_id():
     """
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "role": "user",
-                    "parts": [{"text": "Hello", "type": "text"}],
-                    "content": "Hello",
-                    "createdAt": "2025-07-03T15:22:17.105Z",
-                }
-            ]
+            "message": {
+                "role": "user",
+                "parts": [{"text": "Hello", "type": "text"}],
+                "content": "Hello",
+                "createdAt": "2025-07-03T15:22:17.105Z",
+            }
         }
     )
     assert not serializer.is_valid()
-    assert serializer.errors["messages"] == [
+    assert serializer.errors["message"] == [
         {
             "type": ErrorDetail(string="missing", code="invalid"),
             "loc": [
-                ErrorDetail(string="0", code="invalid"),
                 ErrorDetail(string="id", code="invalid"),
             ],
             "msg": ErrorDetail(string="Field required", code="invalid"),
@@ -289,198 +272,130 @@ def test_chat_conversation_input_serializer_with_attachments():
     _created_at = datetime.datetime.now()
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "7x3hLsq6rB3xp91T",
-                    "role": "user",
-                    "parts": [{"text": "How's the weather in this image?", "type": "text"}],
-                    "content": "How's the weather in this image?",
-                    "createdAt": _created_at,
-                    "experimental_attachments": [
-                        {
-                            "url": ("data:image/png;base64,iVBORw0KGgoAAAAN..."),
-                            "name": "weather.jpg",
-                            "contentType": "image/png",
-                        }
-                    ],
-                },
-            ]
+            "message": {
+                "id": "7x3hLsq6rB3xp91T",
+                "role": "user",
+                "parts": [{"text": "How's the weather in this image?", "type": "text"}],
+                "content": "How's the weather in this image?",
+                "createdAt": _created_at,
+                "experimental_attachments": [
+                    {
+                        "url": ("data:image/png;base64,iVBORw0KGgoAAAAN..."),
+                        "name": "weather.jpg",
+                        "contentType": "image/png",
+                    }
+                ],
+            }
         }
     )
     assert serializer.is_valid()
     # The v4 attachment is upconverted to a v5 file part.
-    assert serializer.validated_data["messages"] == [
-        UIMessage(
-            id="7x3hLsq6rB3xp91T",
-            createdAt=_created_at,
-            content="How's the weather in this image?",
-            role="user",
-            parts=[
-                TextUIPart(type="text", text="How's the weather in this image?"),
-                FileUIPart(
-                    type="file",
-                    filename="weather.jpg",
-                    mediaType="image/png",
-                    url="data:image/png;base64,iVBORw0KGgoAAAAN...",
-                ),
-            ],
-        )
-    ]
+    assert serializer.validated_data["message"] == UIMessage(
+        id="7x3hLsq6rB3xp91T",
+        createdAt=_created_at,
+        content="How's the weather in this image?",
+        role="user",
+        parts=[
+            TextUIPart(type="text", text="How's the weather in this image?"),
+            FileUIPart(
+                type="file",
+                filename="weather.jpg",
+                mediaType="image/png",
+                url="data:image/png;base64,iVBORw0KGgoAAAAN...",
+            ),
+        ],
+    )
 
 
 def test_chat_conversation_input_serializer_with_source():
     """
-    Ensure serializer validates messages with a source part correctly.
+    Ensure serializer validates a message with a source part correctly.
     """
     _created_at = datetime.datetime.now()
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "e7K0fIPCfsMHr72C",
-                    "createdAt": _created_at,
-                    "role": "user",
-                    "content": "Qui est Jean Valjean ?",
-                    "parts": [{"type": "text", "text": "Qui est Jean Valjean ?"}],
-                },
-                {
-                    "id": "ni646jbPmW8fQ9zm",
-                    "createdAt": _created_at,
-                    "role": "assistant",
-                    "content": "Jean Valjean est génial.",
-                    "parts": [
-                        {
-                            "type": "source",
-                            "source": {
-                                "sourceType": "url",
-                                "id": "c2b834e7-0cdf-4dfb-b0ce-4e0a50d0fa5a",
-                                "url": "https://touslesjeans.example.com/",
-                                "title": None,
-                                "providerMetadata": {},
-                            },
+            "message": {
+                "id": "ni646jbPmW8fQ9zm",
+                "createdAt": _created_at,
+                "role": "assistant",
+                "content": "Jean Valjean est génial.",
+                "parts": [
+                    {
+                        "type": "source",
+                        "source": {
+                            "sourceType": "url",
+                            "id": "c2b834e7-0cdf-4dfb-b0ce-4e0a50d0fa5a",
+                            "url": "https://touslesjeans.example.com/",
+                            "title": None,
+                            "providerMetadata": {},
                         },
-                        {"type": "text", "text": "Jean Valjean est génial."},
-                    ],
-                    "revisionId": "TpNWDkn988LyzItl",
-                },
-                {
-                    "id": "JKiIRnWwFE9hL2Cb",
-                    "createdAt": _created_at,
-                    "role": "user",
-                    "content": "Quel est son parcours ?",
-                    "parts": [{"type": "text", "text": "Quel est son parcours ?"}],
-                },
-            ]
+                    },
+                    {"type": "text", "text": "Jean Valjean est génial."},
+                ],
+                "revisionId": "TpNWDkn988LyzItl",
+            }
         }
     )
 
     assert serializer.is_valid()
-    assert serializer.validated_data["messages"] == [
-        UIMessage(
-            id="e7K0fIPCfsMHr72C",
-            createdAt=_created_at,
-            content="Qui est Jean Valjean ?",
-            role="user",
-            parts=[TextUIPart(type="text", text="Qui est Jean Valjean ?")],
-        ),
-        UIMessage(
-            id="ni646jbPmW8fQ9zm",
-            createdAt=_created_at,
-            content="Jean Valjean est génial.",
-            role="assistant",
-            parts=[
-                SourceUrlUIPart(
-                    type="source-url",
-                    sourceId="c2b834e7-0cdf-4dfb-b0ce-4e0a50d0fa5a",
-                    url="https://touslesjeans.example.com/",
-                ),
-                TextUIPart(type="text", text="Jean Valjean est génial."),
-            ],
-        ),
-        UIMessage(
-            id="JKiIRnWwFE9hL2Cb",
-            createdAt=_created_at,
-            content="Quel est son parcours ?",
-            role="user",
-            parts=[TextUIPart(type="text", text="Quel est son parcours ?")],
-        ),
-    ]
+    assert serializer.validated_data["message"] == UIMessage(
+        id="ni646jbPmW8fQ9zm",
+        createdAt=_created_at,
+        content="Jean Valjean est génial.",
+        role="assistant",
+        parts=[
+            SourceUrlUIPart(
+                type="source-url",
+                sourceId="c2b834e7-0cdf-4dfb-b0ce-4e0a50d0fa5a",
+                url="https://touslesjeans.example.com/",
+            ),
+            TextUIPart(type="text", text="Jean Valjean est génial."),
+        ],
+    )
 
 
 def test_chat_conversation_input_serializer_with_tool():
     """
-    Ensure serializer validates messages with a tool invocation part correctly.
+    Ensure serializer validates a message with a tool invocation part correctly.
     """
     _created_at = datetime.datetime.now()
     serializer = serializers.ChatConversationInputSerializer(
         data={
-            "messages": [
-                {
-                    "id": "e7K0fIPCfsMHr72C",
-                    "role": "user",
-                    "parts": [{"text": "Weather in Paris?", "type": "text"}],
-                    "content": "Weather in Paris?",
-                    "createdAt": _created_at,
-                },
-                {
-                    "id": "ni646jbPmW8fQ9zm",
-                    "createdAt": _created_at,
-                    "role": "assistant",
-                    "content": "It beautiful.",
-                    "parts": [
-                        {
-                            "type": "tool-invocation",
-                            "toolInvocation": {
-                                "toolCallId": "tool-invocation-id",
-                                "toolName": "weather",
-                                "args": {"location": "Paris, France"},
-                                "state": "result",
-                                "result": {"temperature": "25", "condition": "sunny"},
-                            },
+            "message": {
+                "id": "ni646jbPmW8fQ9zm",
+                "createdAt": _created_at,
+                "role": "assistant",
+                "content": "It beautiful.",
+                "parts": [
+                    {
+                        "type": "tool-invocation",
+                        "toolInvocation": {
+                            "toolCallId": "tool-invocation-id",
+                            "toolName": "weather",
+                            "args": {"location": "Paris, France"},
+                            "state": "result",
+                            "result": {"temperature": "25", "condition": "sunny"},
                         },
-                    ],
-                    "revisionId": "TpNWDkn988LyzItl",
-                },
-                {
-                    "id": "JKiIRnWwFE9hL2Cb",
-                    "createdAt": _created_at,
-                    "role": "user",
-                    "content": "Nice",
-                    "parts": [{"type": "text", "text": "Nice"}],
-                },
-            ]
+                    },
+                ],
+                "revisionId": "TpNWDkn988LyzItl",
+            }
         }
     )
 
     assert serializer.is_valid()
-    assert serializer.validated_data["messages"] == [
-        UIMessage(
-            id="e7K0fIPCfsMHr72C",
-            createdAt=_created_at,
-            content="Weather in Paris?",
-            role="user",
-            parts=[TextUIPart(type="text", text="Weather in Paris?")],
-        ),
-        UIMessage(
-            id="ni646jbPmW8fQ9zm",
-            createdAt=_created_at,
-            content="It beautiful.",
-            role="assistant",
-            parts=[
-                ToolUIPart(
-                    type="tool-weather",
-                    toolCallId="tool-invocation-id",
-                    state="output-available",
-                    input={"location": "Paris, France"},
-                    output={"temperature": "25", "condition": "sunny"},
-                )
-            ],
-        ),
-        UIMessage(
-            id="JKiIRnWwFE9hL2Cb",
-            createdAt=_created_at,
-            content="Nice",
-            role="user",
-            parts=[TextUIPart(type="text", text="Nice")],
-        ),
-    ]
+    assert serializer.validated_data["message"] == UIMessage(
+        id="ni646jbPmW8fQ9zm",
+        createdAt=_created_at,
+        content="It beautiful.",
+        role="assistant",
+        parts=[
+            ToolUIPart(
+                type="tool-weather",
+                toolCallId="tool-invocation-id",
+                state="output-available",
+                input={"location": "Paris, France"},
+                output={"temperature": "25", "condition": "sunny"},
+            )
+        ],
+    )

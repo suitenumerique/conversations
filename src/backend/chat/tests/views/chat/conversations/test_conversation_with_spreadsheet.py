@@ -83,7 +83,7 @@ def test_post_conversation_with_csv_answers_through_query_table(api_client, mock
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -149,7 +149,7 @@ def test_post_conversation_with_chart_streams_and_saves_the_chart(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -225,7 +225,7 @@ def test_invalid_tool_arguments_end_with_an_answer_not_an_error(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
         content = b"".join(response.streaming_content).decode("utf-8")

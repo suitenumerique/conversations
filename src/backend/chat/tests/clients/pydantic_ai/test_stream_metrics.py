@@ -7,6 +7,7 @@ from asgiref.sync import sync_to_async
 from prometheus_client import REGISTRY
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 
+from chat.ai_sdk_types import UIMessage
 from chat.clients.exceptions import StreamCancelException
 from chat.clients.pydantic_ai import AIAgentService
 from chat.factories import ChatConversationFactory
@@ -14,6 +15,7 @@ from chat.factories import ChatConversationFactory
 pytestmark = pytest.mark.django_db()
 
 STREAM_DURATION = "conversations_chat_stream_duration_seconds_count"
+USER_MESSAGE = UIMessage(id="msg-1", role="user", content="Hello", parts=[])
 
 
 class AsyncRaiseIterator:
@@ -51,7 +53,7 @@ async def test_stream_metrics_error_reported_to_the_user(settings, error, outcom
     before = sample(STREAM_DURATION, model=service.model_hrid, outcome=outcome)
 
     with patch.object(service, "_run_agent", side_effect=lambda *a, **k: AsyncRaiseIterator(error)):
-        async for _frame in service.stream_data_async([]):
+        async for _frame in service.stream_data_async(USER_MESSAGE):
             pass
 
     assert sample(STREAM_DURATION, model=service.model_hrid, outcome=outcome) == before + 1
@@ -73,7 +75,7 @@ async def test_stream_metrics_stopped_by_the_user(settings):
         "_run_agent",
         side_effect=lambda *a, **k: AsyncRaiseIterator(StreamCancelException()),
     ):
-        frames = [frame async for frame in service.stream_data_async([])]
+        frames = [frame async for frame in service.stream_data_async(USER_MESSAGE)]
 
     assert frames[-1] == "data: [DONE]\n\n"
     assert sample(STREAM_DURATION, model=service.model_hrid, outcome="cancelled") == before + 1

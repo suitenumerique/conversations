@@ -36,17 +36,15 @@ def base_settings(settings):
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(name="ui_messages")
-def ui_messages_fixture():
+@pytest.fixture(name="user_message")
+def user_message_fixture():
     """Fixture providing a single user UIMessage."""
-    return [
-        UIMessage(
-            id="msg-1",
-            role="user",
-            content="Hello",
-            parts=[TextUIPart(type="text", text="Hello")],
-        )
-    ]
+    return UIMessage(
+        id="msg-1",
+        role="user",
+        content="Hello",
+        parts=[TextUIPart(type="text", text="Hello")],
+    )
 
 
 @pytest.fixture(name="simple_model")
@@ -118,7 +116,7 @@ async def test_response_truncated_flag_reset_by_clean():
 
 
 @pytest.mark.asyncio
-async def test_run_agent_passes_max_tokens_model_settings(ui_messages):
+async def test_run_agent_passes_max_tokens_model_settings(user_message):
     """_run_agent must pass
     ModelSettings(max_tokens=LLM_MAX_OUTPUT_TOKENS_PER_MESSAGE) to agent.iter()."""
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -136,7 +134,7 @@ async def test_run_agent_passes_max_tokens_model_settings(ui_messages):
 
     with service.conversation_agent.override(model=FunctionModel(stream_function=simple_model)):
         with patch.object(service.conversation_agent, "iter", side_effect=capturing_iter):
-            async for _ in service.stream_data_async(ui_messages):
+            async for _ in service.stream_data_async(user_message):
                 pass
 
     assert "model_settings" in captured_kwargs
@@ -144,7 +142,7 @@ async def test_run_agent_passes_max_tokens_model_settings(ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_sends_no_max_tokens_when_limit_disabled(settings, ui_messages):
+async def test_run_agent_sends_no_max_tokens_when_limit_disabled(settings, user_message):
     """LLM_MAX_OUTPUT_TOKENS_PER_MESSAGE=0 disables the cap: no max_tokens is sent."""
     settings.LLM_MAX_OUTPUT_TOKENS_PER_MESSAGE = 0
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -162,14 +160,14 @@ async def test_run_agent_sends_no_max_tokens_when_limit_disabled(settings, ui_me
 
     with service.conversation_agent.override(model=FunctionModel(stream_function=simple_model)):
         with patch.object(service.conversation_agent, "iter", side_effect=capturing_iter):
-            async for _ in service.stream_data_async(ui_messages):
+            async for _ in service.stream_data_async(user_message):
                 pass
 
     assert captured_kwargs["model_settings"] is None
 
 
 @pytest.mark.asyncio
-async def test_truncation_annotation_emitted_when_flag_is_set(ui_messages):
+async def test_truncation_annotation_emitted_when_flag_is_set(user_message):
     """When the model returns finish_reason='length', stream must emit
     MessageAnnotationPart with truncated=True."""
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -183,7 +181,7 @@ async def test_truncation_annotation_emitted_when_flag_is_set(ui_messages):
 
     chunks = []
     with service.conversation_agent.override(model=length_model):
-        async for chunk in service.stream_data_async(ui_messages):
+        async for chunk in service.stream_data_async(user_message):
             chunks.append(chunk)
 
     # The MessageAnnotationPart is encoded as a line containing '"truncated"'
@@ -193,7 +191,7 @@ async def test_truncation_annotation_emitted_when_flag_is_set(ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_truncation_annotation_emitted_on_streaming_path(ui_messages):
+async def test_truncation_annotation_emitted_on_streaming_path(user_message):
     """On the streaming path (production default, _support_streaming=True), a
     response finishing with finish_reason='length' must trigger the truncated
     annotation. This covers the after_model_request hook firing on agent.iter's
@@ -209,7 +207,7 @@ async def test_truncation_annotation_emitted_on_streaming_path(ui_messages):
 
     chunks = []
     with service.conversation_agent.override(model=length_model):
-        async for chunk in service.stream_data_async(ui_messages):
+        async for chunk in service.stream_data_async(user_message):
             chunks.append(chunk)
 
     annotation_chunks = [c for c in chunks if '"truncated"' in c]
@@ -217,7 +215,7 @@ async def test_truncation_annotation_emitted_on_streaming_path(ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_truncation_flag_persisted_in_message_metadata(ui_messages):
+async def test_truncation_flag_persisted_in_message_metadata(user_message):
     """The truncated flag must also survive on the stored message, since the banner
     is rendered from the persisted metadata after a reload, not from the stream."""
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -229,21 +227,21 @@ async def test_truncation_flag_persisted_in_message_metadata(ui_messages):
     length_model = _length_stream_model(_model)
 
     with service.conversation_agent.override(model=length_model):
-        async for _ in service.stream_data_async(ui_messages):
+        async for _ in service.stream_data_async(user_message):
             pass
 
     assert conversation.messages[-1].metadata["truncated"] is True
 
 
 @pytest.mark.asyncio
-async def test_truncation_annotation_not_emitted_when_flag_is_false(ui_messages, simple_model):
+async def test_truncation_annotation_not_emitted_when_flag_is_false(user_message, simple_model):
     """When _last_finish_reason is not 'length', stream must NOT emit a truncation annotation."""
     conversation = await sync_to_async(ChatConversationFactory)()
     service = AIAgentService(conversation, user=conversation.owner)
 
     chunks = []
     with service.conversation_agent.override(model=simple_model):
-        async for chunk in service.stream_data_async(ui_messages):
+        async for chunk in service.stream_data_async(user_message):
             chunks.append(chunk)
 
     annotation_chunks = [c for c in chunks if '"truncated"' in c]
@@ -252,7 +250,7 @@ async def test_truncation_annotation_not_emitted_when_flag_is_false(ui_messages,
 
 
 @pytest.mark.asyncio
-async def test_truncation_before_any_text_shows_notice_not_error(ui_messages):
+async def test_truncation_before_any_text_shows_notice_not_error(user_message):
     """A reasoning model can spend the whole budget thinking. Pydantic AI then raises
     instead of returning; the user must get the truncation notice, not an error, and
     the empty response must stay out of the history sent back to the model."""
@@ -264,7 +262,7 @@ async def test_truncation_before_any_text_shows_notice_not_error(ui_messages):
 
     chunks = []
     with service.conversation_agent.override(model=_length_stream_model(_model)):
-        async for chunk in service.stream_data_async(ui_messages):
+        async for chunk in service.stream_data_async(user_message):
             chunks.append(chunk)
 
     assert len([c for c in chunks if '"truncated"' in c]) == 1
@@ -273,7 +271,7 @@ async def test_truncation_before_any_text_shows_notice_not_error(ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_truncation_before_any_text_keeps_streamed_message_id(ui_messages):
+async def test_truncation_before_any_text_keeps_streamed_message_id(user_message):
     """Pydantic AI raising skips the run's End node, where the streamed message id is
     normally handed over. The stored message must still carry it, not a fresh uuid."""
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -283,7 +281,7 @@ async def test_truncation_before_any_text_keeps_streamed_message_id(ui_messages)
         yield {0: DeltaThinkingPart(content="Let me think about this at length")}
 
     with service.conversation_agent.override(model=_length_stream_model(_model)):
-        async for _chunk in service.stream_data_async(ui_messages):
+        async for _chunk in service.stream_data_async(user_message):
             pass
 
     streamed_id = service._model_response_message_id  # pylint: disable=protected-access
@@ -292,7 +290,7 @@ async def test_truncation_before_any_text_keeps_streamed_message_id(ui_messages)
 
 
 @pytest.mark.asyncio
-async def test_truncated_turn_replays_as_alternating_history(ui_messages):
+async def test_truncated_turn_replays_as_alternating_history(user_message):
     """A turn cut off before any text stores a question with no answer after it. The
     next turn must not send that question and the new one back to back: Mistral
     rejects the same role twice in a row."""
@@ -303,7 +301,7 @@ async def test_truncated_turn_replays_as_alternating_history(ui_messages):
         yield {0: DeltaThinkingPart(content="Let me think about this at length")}
 
     with service.conversation_agent.override(model=_length_stream_model(_thinking_only)):
-        async for _chunk in service.stream_data_async(ui_messages):
+        async for _chunk in service.stream_data_async(user_message):
             pass
 
     replayed: list[list[ModelMessage]] = []
@@ -314,7 +312,7 @@ async def test_truncated_turn_replays_as_alternating_history(ui_messages):
 
     service = AIAgentService(conversation, user=conversation.owner)
     with service.conversation_agent.override(model=FunctionModel(stream_function=_second_turn)):
-        async for _chunk in service.stream_data_async(ui_messages):
+        async for _chunk in service.stream_data_async(user_message):
             pass
 
     # Flattened, because Pydantic AI folds the new prompt into the trailing request
@@ -328,7 +326,7 @@ async def test_truncated_turn_replays_as_alternating_history(ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_truncation_mid_tool_call_keeps_text_and_drops_tool_call(ui_messages):
+async def test_truncation_mid_tool_call_keeps_text_and_drops_tool_call(user_message):
     """Cut off mid-tool-call, the text written so far is kept but the tool call, which
     never ran, must not be stored: the next turn would send it without its return."""
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -340,7 +338,7 @@ async def test_truncation_mid_tool_call_keeps_text_and_drops_tool_call(ui_messag
 
     chunks = []
     with service.conversation_agent.override(model=_length_stream_model(_model)):
-        async for chunk in service.stream_data_async(ui_messages):
+        async for chunk in service.stream_data_async(user_message):
             chunks.append(chunk)
 
     assert len([c for c in chunks if '"truncated"' in c]) == 1
@@ -356,7 +354,7 @@ class _StopAtProvider(Exception):
 
 
 @pytest.mark.asyncio
-async def test_mistral_model_receives_max_tokens(settings, ui_messages):
+async def test_mistral_model_receives_max_tokens(settings, user_message):
     """A Mistral-kind model must get the cap as Mistral's `max_tokens` parameter."""
     settings.LLM_CONFIGURATIONS = {
         "mistral-model": LLModel(
@@ -385,7 +383,7 @@ async def test_mistral_model_receives_max_tokens(settings, ui_messages):
         model.client.chat, "stream_async", AsyncMock(side_effect=_StopAtProvider)
     ) as stream_async:
         with pytest.raises(_StopAtProvider):
-            async for _ in service.stream_data_async(ui_messages):
+            async for _ in service.stream_data_async(user_message):
                 pass
 
     assert stream_async.call_args.kwargs["max_tokens"] == 1000
@@ -404,7 +402,7 @@ async def test_mistral_model_receives_max_tokens(settings, ui_messages):
 )
 @pytest.mark.asyncio
 async def test_openai_model_receives_the_cap_in_exactly_one_field(
-    settings, ui_messages, profile, expected
+    settings, user_message, profile, expected
 ):
     """An OpenAI-compatible model must get the cap in exactly one field: by default
     `max_completion_tokens`, and `max_tokens` for a server that ignores it (e.g. Albert
@@ -435,7 +433,7 @@ async def test_openai_model_receives_the_cap_in_exactly_one_field(
         model.client.chat.completions, "create", AsyncMock(side_effect=_StopAtProvider)
     ) as create:
         with pytest.raises(_StopAtProvider):
-            async for _ in service.stream_data_async(ui_messages):
+            async for _ in service.stream_data_async(user_message):
                 pass
 
     for field, value in expected.items():

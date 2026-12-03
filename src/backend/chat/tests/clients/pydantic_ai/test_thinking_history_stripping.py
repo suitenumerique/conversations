@@ -107,7 +107,7 @@ async def test_thinking_parts_stripped_when_model_does_not_support_thinking():
         ),
         patch("chat.turn.prompt.update_history_local_urls", side_effect=lambda _conv, h: h),
     ):
-        history = (await service._prepare_agent_run([ui_message])).history
+        history = (await service._prepare_agent_run(ui_message)).history
 
     assert len(history) == 1
     assert isinstance(history[0], ModelResponse)
@@ -136,7 +136,7 @@ async def test_thinking_parts_kept_when_model_supports_thinking():
         ),
         patch("chat.turn.prompt.update_history_local_urls", side_effect=lambda _conv, h: h),
     ):
-        history = (await service._prepare_agent_run([ui_message])).history
+        history = (await service._prepare_agent_run(ui_message)).history
 
     assert len(history) == 1
     assert isinstance(history[0], ModelResponse)

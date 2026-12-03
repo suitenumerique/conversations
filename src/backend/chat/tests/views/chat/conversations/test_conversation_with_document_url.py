@@ -214,7 +214,7 @@ def test_post_conversation_with_local_pdf_document_url(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -377,7 +377,7 @@ def test_post_conversation_with_local_document_wrong_url(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -446,7 +446,7 @@ def test_post_conversation_with_remote_document_url(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -653,7 +653,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -933,7 +933,7 @@ def test_post_conversation_with_local_not_pdf_document_url(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 

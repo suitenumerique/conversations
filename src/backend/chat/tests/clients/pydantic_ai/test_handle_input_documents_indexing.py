@@ -25,14 +25,12 @@ PYDANTIC_AI_LOGGER = "chat.clients.pydantic_ai"
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-_USER_MESSAGE = [
-    UIMessage(
-        id="msg-1",
-        role="user",
-        content="Hello",
-        parts=[TextUIPart(type="text", text="Hello, how are you?")],
-    )
-]
+_USER_MESSAGE = UIMessage(
+    id="msg-1",
+    role="user",
+    content="Hello",
+    parts=[TextUIPart(type="text", text="Hello, how are you?")],
+)
 
 
 async def _run(service):

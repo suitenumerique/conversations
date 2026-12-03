@@ -92,7 +92,7 @@ def test_conversation_turn_uses_calculate(api_client, mock_ai_agent_service):
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 

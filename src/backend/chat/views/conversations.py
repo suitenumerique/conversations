@@ -273,6 +273,8 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         # is captured outside the task these log ids are bound in.
         structlog.contextvars.bind_contextvars(conversation_id=pk)
         sentry_sdk.set_tag("conversation_id", pk)
+        # Only the deprecated `messages` list is counted: a non-zero count is a
+        # tab still running the previous bundle. Drop it with that fallback.
         raw_messages = request.data.get("messages")
         turn_logger.info(
             "turn_requested",
@@ -326,12 +328,8 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
             logger.error("frontend_input_invalid", fields=sorted(exc.detail))
             raise  # Let DRF handle the exception and return a 400 response
 
-        messages = serializer.validated_data["messages"]
-
-        logger.info("messages_validated", count=len(messages))
-
-        if not messages:
-            return Response({"error": "No messages provided"}, status=status.HTTP_400_BAD_REQUEST)
+        # Only the new message is sent: the history is read from storage.
+        user_message = serializer.validated_data["message"]
 
         # Pin the model the first time the conversation is exercised. Existing
         # conversations keep their pinned model so a recovered main model never
@@ -373,7 +371,9 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         if is_async_mode:
             logger.debug("streaming_mode_selected", mode="async")
             base_stream = ai_service.stream_data_async(
-                messages, force_web_search=force_web_search, force_connectors=force_connectors
+                user_message,
+                force_web_search=force_web_search,
+                force_connectors=force_connectors,
             )
             # The keepalive loop ticks while the turn is blocked and producing
             # nothing, which is the only moment a turn can say it is still
@@ -382,7 +382,9 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         else:
             logger.debug("streaming_mode_selected", mode="sync")
             base_stream = ai_service.stream_data(
-                messages, force_web_search=force_web_search, force_connectors=force_connectors
+                user_message,
+                force_web_search=force_web_search,
+                force_connectors=force_connectors,
             )
             streaming_content = stream_with_keepalive_sync(base_stream, ai_service.beat_sync)
 

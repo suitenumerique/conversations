@@ -170,7 +170,7 @@ def test_post_conversation_anonymous(api_client):
     """Test posting messages as an anonymous user returns a 401 error."""
     chat_conversation = ChatConversationFactory()
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
-    data = {"messages": [{"role": "user", "content": "Hello there"}]}
+    data = {"message": {"role": "user", "content": "Hello there"}}
     response = api_client.post(url, data, format="json")
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
@@ -181,7 +181,7 @@ def test_post_conversation_other_user(api_client):
     chat_conversation = ChatConversationFactory()
     other_user = UserFactory()
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
-    data = {"messages": [{"role": "user", "content": "Hello there"}]}
+    data = {"message": {"role": "user", "content": "Hello there"}}
     api_client.force_login(other_user)
     response = api_client.post(url, data, format="json")
 
@@ -206,12 +206,12 @@ def test_post_conversation_invalid_messages_does_not_log_user_prompt(api_client,
     api_client.force_login(chat_conversation.owner)
 
     with caplog.at_level(logging.DEBUG):
-        response = api_client.post(url, {"messages": ["My secret prompt"]}, format="json")
+        response = api_client.post(url, {"message": "My secret prompt"}, format="json")
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     [record] = [r for r in caplog.records if r.name == "chat.views.conversations"]
     assert record.msg["event"] == "frontend_input_invalid"
-    assert record.msg["fields"] == ["messages"]
+    assert record.msg["fields"] == ["message"]
     assert "My secret prompt" not in caplog.text
 
 
@@ -298,26 +298,24 @@ def test_post_conversation_with_image(api_client, mock_openai_stream_image):
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "7x3hLsq6rB3xp91T",
-                "role": "user",
-                "parts": [{"text": "Hello, what do you see on this picture?", "type": "text"}],
-                "content": "Hello, what do you see on this picture?",
-                "createdAt": "2025-07-07T15:52:27.822Z",
-                "experimental_attachments": [
-                    {
-                        "url": (
-                            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
-                            "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
-                            "YII="
-                        ),
-                        "name": "FELV-cat.jpg",
-                        "contentType": "image/png",
-                    }
-                ],
-            }
-        ]
+        "message": {
+            "id": "7x3hLsq6rB3xp91T",
+            "role": "user",
+            "parts": [{"text": "Hello, what do you see on this picture?", "type": "text"}],
+            "content": "Hello, what do you see on this picture?",
+            "createdAt": "2025-07-07T15:52:27.822Z",
+            "experimental_attachments": [
+                {
+                    "url": (
+                        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAA"
+                        "ABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5C"
+                        "YII="
+                    ),
+                    "name": "FELV-cat.jpg",
+                    "contentType": "image/png",
+                }
+            ],
+        }
     }
     api_client.force_login(chat_conversation.owner)
 
@@ -430,15 +428,13 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "tool-msg-1",
-                "role": "user",
-                "parts": [{"type": "text", "text": "Weather in Paris?"}],
-                "content": "Weather in Paris?",
-                "createdAt": "2025-07-18T12:00:00Z",
-            }
-        ]
+        "message": {
+            "id": "tool-msg-1",
+            "role": "user",
+            "parts": [{"type": "text", "text": "Weather in Paris?"}],
+            "content": "Weather in Paris?",
+            "createdAt": "2025-07-18T12:00:00Z",
+        }
     }
     api_client.force_login(chat_conversation.owner)
 
@@ -582,15 +578,13 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
 
     data = {
-        "messages": [
-            {
-                "id": "tool-msg-1",
-                "role": "user",
-                "parts": [{"type": "text", "text": "Weather in Paris?"}],
-                "content": "Weather in Paris?",
-                "createdAt": "2025-07-18T12:00:00Z",
-            }
-        ]
+        "message": {
+            "id": "tool-msg-1",
+            "role": "user",
+            "parts": [{"type": "text", "text": "Weather in Paris?"}],
+            "content": "Weather in Paris?",
+            "createdAt": "2025-07-18T12:00:00Z",
+        }
     }
     api_client.force_login(chat_conversation.owner)
 
@@ -741,15 +735,13 @@ def test_post_conversation_model_selection_invalid(api_client):
 
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/?model_hrid=plop"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ],
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        },
     }
     api_client.force_login(chat_conversation.owner)
     response = api_client.post(url, data, format="json")
@@ -833,15 +825,13 @@ def test_post_conversation_data_protocol_no_stream(
 
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Why the sky is blue?", "type": "text"}],
-                "content": "Why the sky is blue?",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Why the sky is blue?", "type": "text"}],
+            "content": "Why the sky is blue?",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
     api_client.force_login(chat_conversation.owner)
 
@@ -960,15 +950,13 @@ async def test_post_conversation_async(api_client, mock_openai_stream, monkeypat
 
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
     await api_client.aforce_login(chat_conversation.owner)
 
@@ -1040,15 +1028,13 @@ async def test_post_conversation_async_triggers_keepalive(
 
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
     await api_client.aforce_login(chat_conversation.owner)
 
@@ -1126,15 +1112,13 @@ def test_post_conversation_oidc_refresh_enabled_unrefreshed(  # pylint: disable=
 
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
     api_client.force_login(
         chat_conversation.owner, backend="core.authentication.backends.OIDCAuthenticationBackend"

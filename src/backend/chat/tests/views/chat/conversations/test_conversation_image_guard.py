@@ -112,7 +112,7 @@ def _run_turn(api_client, mock_ai_agent_service, conversation, message, model):
     with mock_ai_agent_service(model):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
     assert response.status_code == status.HTTP_200_OK
@@ -171,7 +171,7 @@ def test_an_interrupted_image_skip_turn_shows_its_question_once(
     with mock_ai_agent_service(FunctionModel(stream_function=never_finishing)):
         streamed = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
         b"".join(streamed.streaming_content)  # the turn only runs as it is read
@@ -220,6 +220,146 @@ def test_image_kept_and_instruction_added_for_text_only_model(
     # The image is persisted to history (durable local URL form) so a later
     # vision-capable turn can read it.
     assert image_url in _persisted_image_urls(chat_conversation)
+
+
+def test_text_only_model_is_told_about_an_image_from_an_earlier_turn(
+    api_client, mock_ai_agent_service, text_only_llm
+):
+    """The request carries only the new message: earlier images come from storage."""
+    chat_conversation = ChatConversationFactory(owner__language="en-us", model_hrid="default-model")
+    api_client.force_login(chat_conversation.owner)
+
+    image_url = f"/media-key/{chat_conversation.pk}/sample.png"
+    turn1 = _image_message(
+        "What is in this image?",
+        attachments=[
+            FileUIPart(type="file", filename="sample.png", mediaType="image/png", url=image_url)
+        ],
+        msg_id="1",
+    )
+    _run_turn(api_client, mock_ai_agent_service, chat_conversation, turn1, _capturing_model({}))
+
+    turn2 = _image_message("And what colors are used?", msg_id="2")
+    captured: dict = {}
+    _run_turn(
+        api_client, mock_ai_agent_service, chat_conversation, turn2, _capturing_model(captured)
+    )
+
+    assert UNREADABLE_MARKER in captured["instructions"]
+    assert "sample.png" in captured["instructions"]
+
+
+def test_text_only_model_is_told_about_a_stored_image_with_no_name(
+    api_client, mock_ai_agent_service, text_only_llm
+):
+    """An image stored without a filename still gets the notice and instruction."""
+    image_url = "/media-key/unnamed.png"
+    chat_conversation = ChatConversationFactory(
+        owner__language="en-us",
+        model_hrid="default-model",
+        messages=[
+            _image_message(
+                "What is in this image?",
+                attachments=[FileUIPart(type="file", mediaType="image/png", url=image_url)],
+            )
+        ],
+    )
+    api_client.force_login(chat_conversation.owner)
+
+    message = _image_message("And what colors are used?", msg_id="2")
+    captured: dict = {}
+    with mock_ai_agent_service(_capturing_model(captured)):
+        response = api_client.post(
+            f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
+            data={"message": message.model_dump(mode="json")},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK
+        content = b"".join(response.streaming_content)
+
+    assert UNREADABLE_MARKER in captured["instructions"]
+    assert "unnamed images" in captured["instructions"]
+    assert len(_images_skipped_events(content, "chat_notice")) == 1
+
+
+def test_retried_image_skip_turn_names_its_image_once(
+    api_client, mock_ai_agent_service, text_only_llm
+):
+    """A retry resends a question the failed turn already stored: name its image once."""
+    chat_conversation = ChatConversationFactory(owner__language="en-us", model_hrid="default-model")
+    api_client.force_login(chat_conversation.owner)
+
+    image_url = f"/media-key/{chat_conversation.pk}/sample.png"
+    message = _image_message(
+        "What is in this image?",
+        attachments=[
+            FileUIPart(type="file", filename="sample.png", mediaType="image/png", url=image_url)
+        ],
+    )
+
+    async def never_finishing(_messages, _info):
+        """Produce a little, then leave the turn unfinished."""
+        yield "Half an"
+        raise StreamCancelException()
+
+    _run_turn(
+        api_client,
+        mock_ai_agent_service,
+        chat_conversation,
+        message,
+        FunctionModel(stream_function=never_finishing),
+    )
+
+    captured: dict = {}
+    _run_turn(
+        api_client, mock_ai_agent_service, chat_conversation, message, _capturing_model(captured)
+    )
+
+    assert captured["instructions"].count("sample.png") == 1, captured["instructions"]
+
+
+def test_old_client_sending_the_full_list_only_uses_the_last_message(
+    api_client, mock_ai_agent_service, text_only_llm
+):
+    """A client still sending every message: only the last one counts, the rest is ignored."""
+    chat_conversation = ChatConversationFactory(owner__language="en-us", model_hrid="default-model")
+    api_client.force_login(chat_conversation.owner)
+
+    image_url = f"/media-key/{chat_conversation.pk}/sample.png"
+    never_stored = _image_message(
+        "What is in this image?",
+        attachments=[
+            FileUIPart(type="file", filename="sample.png", mediaType="image/png", url=image_url)
+        ],
+        msg_id="1",
+    )
+    new_message = _image_message("And what colors are used?", msg_id="2")
+
+    captured: dict = {}
+    with mock_ai_agent_service(_capturing_model(captured)):
+        response = api_client.post(
+            f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
+            data={
+                "messages": [
+                    never_stored.model_dump(mode="json"),
+                    new_message.model_dump(mode="json"),
+                ]
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK
+        b"".join(response.streaming_content)  # the turn only runs as it is read
+
+    assert captured["image_urls"] == []
+    assert "sample.png" not in (captured["instructions"] or "")
+    chat_conversation.refresh_from_db()
+    assert [
+        part.text
+        for stored in chat_conversation.messages
+        if stored.role == "user"
+        for part in stored.parts
+        if part.type == "text"
+    ] == ["And what colors are used?"]
 
 
 def test_project_images_not_sent_but_instruction_added_for_text_only_model(
@@ -415,7 +555,7 @@ def test_chat_notice_event_emitted_for_text_only_model(
     with mock_ai_agent_service(_capturing_model({})):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
     assert response.status_code == status.HTTP_200_OK
@@ -443,7 +583,7 @@ def test_no_chat_notice_event_for_image_capable_model(api_client, mock_ai_agent_
     with mock_ai_agent_service(_capturing_model({})):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
     assert response.status_code == status.HTTP_200_OK
@@ -470,7 +610,7 @@ def test_last_message_marked_event_emitted_for_text_only_model(
     with mock_ai_agent_service(_capturing_model({})):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
     assert response.status_code == status.HTTP_200_OK
@@ -500,7 +640,7 @@ def test_no_last_message_marked_event_for_image_capable_model(
     with mock_ai_agent_service(_capturing_model({})):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
     assert response.status_code == status.HTTP_200_OK

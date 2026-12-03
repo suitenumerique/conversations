@@ -112,7 +112,18 @@ class ChatConversationInputSerializer(serializers.Serializer):
     See ChatViewSet().post_conversation(...) method for more details.
     """
 
-    messages = SchemaField(schema=list[UIMessage])
+    message = SchemaField(schema=UIMessage, required=False)
+    # Deprecated: the whole message list, as the frontend sent it before
+    # `message`. Kept for one release so tabs still running the previous
+    # bundle can send; only its last message is used. Remove next release.
+    messages = SchemaField(schema=list[UIMessage], required=False)
+
+    def validate(self, attrs):
+        """Keep only the new message, from `message` or the end of `messages`."""
+        message = attrs.get("message") or next(reversed(attrs.get("messages") or []), None)
+        if message is None:
+            raise serializers.ValidationError({"message": "This field is required."})
+        return {"message": message}
 
     def update(self, instance, validated_data):
         """Update method is not applicable in this context."""

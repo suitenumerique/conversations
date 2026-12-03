@@ -13,11 +13,11 @@ changes are needed in views.py or tests.
    If the conversation belongs to a project with custom LLM instructions,
    they are injected as a dynamic agent instruction.
 
-2. **Streaming Entry Point**: `stream_data()` is called with user messages.
+2. **Streaming Entry Point**: `stream_data()` is called with the new user message.
    It wraps the async generator for sync consumption.
 
 3. **Agent Execution** (`_run_agent`):
-   a. Validate last message is from user
+   a. Validate the message is from the user
    b. Setup Langfuse tracing (if enabled)
    c. Prepare agent run (load history, process URLs, extract prompt/attachments)
    d. Handle input documents (parse, store in RAG, emit progress events)
@@ -420,13 +420,13 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
     def stream_data(
         self,
-        messages: List[UIMessage],
+        user_message: UIMessage,
         force_web_search: bool = False,
         force_connectors: Collection[str] = (),
     ):
         """Return Vercel-AI-SDK formatted events."""
         return convert_async_generator_to_sync(
-            self.stream_data_async(messages, force_web_search, force_connectors)
+            self.stream_data_async(user_message, force_web_search, force_connectors)
         )
 
     def stop_streaming(self):
@@ -473,7 +473,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
     async def _stream_content(  # noqa: PLR0912, PLR0915  # pylint: disable=too-many-branches,too-many-statements
         self,
-        messages: List[UIMessage],
+        user_message: UIMessage,
         force_web_search: bool = False,
         force_connectors: Collection[str] = (),
     ):
@@ -510,7 +510,9 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             )
 
             try:
-                async for event in self._run_agent(messages, force_web_search, force_connectors):
+                async for event in self._run_agent(
+                    user_message, force_web_search, force_connectors
+                ):
                     for translated in translator.translate(event):
                         yield self.event_encoder.encode(translated)
             except ModelHTTPError as exc:
@@ -610,13 +612,13 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
     async def stream_data_async(
         self,
-        messages: List[UIMessage],
+        user_message: UIMessage,
         force_web_search: bool = False,
         force_connectors: Collection[str] = (),
     ):
         """Return Vercel-AI-SDK formatted events."""
 
-        async for chunk in self._stream_content(messages, force_web_search, force_connectors):
+        async for chunk in self._stream_content(user_message, force_web_search, force_connectors):
             yield chunk
 
     async def _agent_stop_streaming(self, force_cache_check: Optional[bool] = False) -> None:
@@ -678,10 +680,10 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
     # Core agent runner
     # --------------------------------------------------------------------- #
 
-    async def _prepare_agent_run(self, messages: List[UIMessage]) -> TurnInputs:
+    async def _prepare_agent_run(self, user_message: UIMessage) -> TurnInputs:
         """Prepare the turn's inputs, and hand the question to the Langfuse trace."""
         inputs = await prepare_turn_inputs(
-            messages,
+            user_message,
             conversation=self.conversation,
             agent=self.conversation_agent,
             trail=self._trail,
@@ -1693,7 +1695,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
     async def _run_agent(
         self,
-        messages: List[UIMessage],
+        user_message: UIMessage,
         force_web_search: bool = False,
         force_connectors: Collection[str] = (),
     ) -> AsyncGenerator[events_v4.Event | events_v5.Event, None]:
@@ -1703,7 +1705,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         `_stream_agent_run`. Each step that can end the turn on its own does so
         by way of the phase it belongs to.
         """
-        if not messages or messages[-1].role != "user":
+        if user_message.role != "user":
             return
 
         # A previous turn may have been cut short and left chunks behind. Fold
@@ -1712,7 +1714,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         if await sync_to_async(persist_leftover_chunks)(self.conversation):
             self._turn_log("previous_turn_folded")
 
-        inputs = await self._prepare_agent_run(messages)
+        inputs = await self._prepare_agent_run(user_message)
         # Both change as the phases below settle them.
         history = inputs.history
         conversation_has_own_documents = inputs.conversation_has_own_documents

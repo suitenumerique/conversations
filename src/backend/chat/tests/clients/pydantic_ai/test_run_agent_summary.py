@@ -50,10 +50,10 @@ def _llm_config(settings):
     }
 
 
-@pytest.fixture(name="ui_messages")
-def ui_messages_fixture():
+@pytest.fixture(name="user_message")
+def user_message_fixture():
     """A single user message, enough to drive _run_agent."""
-    return [UIMessage(id="msg-1", role="user", content="Hello", parts=[])]
+    return UIMessage(id="msg-1", role="user", content="Hello", parts=[])
 
 
 @pytest.mark.asyncio
@@ -97,7 +97,7 @@ async def _empty_async_gen(*_args, **_kwargs):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_emits_summary_events_when_summarization_triggers(ui_messages):
+async def test_run_agent_emits_summary_events_when_summarization_triggers(user_message):
     """Regression test: _run_agent must define should_emit_summary_event, tool_call_id
     and conversation_has_own_documents.
 
@@ -157,7 +157,7 @@ async def test_run_agent_emits_summary_events_when_summarization_triggers(ui_mes
         patch("chat.turn.usage._extract_co2_from_usage", return_value=0),
         patch.object(service, "_wait_for_history_summary", side_effect=_empty_async_gen),
     ):
-        events = [event async for event in service._run_agent(ui_messages)]
+        events = [event async for event in service._run_agent(user_message)]
 
     tool_calls = [e for e in events if isinstance(e, events_v4.ToolCallPart)]
     tool_results = [e for e in events if isinstance(e, events_v4.ToolResultPart)]
@@ -172,7 +172,7 @@ async def test_run_agent_emits_summary_events_when_summarization_triggers(ui_mes
 
 
 @pytest.mark.asyncio
-async def test_stream_content_emits_summarization_failed_error(ui_messages):
+async def test_stream_content_emits_summarization_failed_error(user_message):
     """SummarizationRequiredError becomes an ErrorPart and persists the user message."""
     conversation = await sync_to_async(ChatConversationFactory)()
     service = AIAgentService(conversation, user=conversation.owner)
@@ -185,13 +185,13 @@ async def test_stream_content_emits_summarization_failed_error(ui_messages):
     with (
         patch.object(service, "_run_agent", side_effect=failing_run_agent),
     ):
-        chunks = [chunk async for chunk in service.stream_data_async(ui_messages)]
+        chunks = [chunk async for chunk in service.stream_data_async(user_message)]
 
     assert any("summarization_failed" in chunk for chunk in chunks)
 
 
 @pytest.mark.asyncio
-async def test_run_agent_skips_summary_events_when_summarization_not_triggered(ui_messages):
+async def test_run_agent_skips_summary_events_when_summarization_not_triggered(user_message):
     """No summary events are emitted when summarization is not needed (and still no crash)."""
     conversation = await sync_to_async(ChatConversationFactory)()
     service = AIAgentService(conversation, user=conversation.owner)
@@ -240,7 +240,7 @@ async def test_run_agent_skips_summary_events_when_summarization_not_triggered(u
         patch("chat.turn.usage._extract_co2_from_usage", return_value=0),
         patch.object(service, "_wait_for_history_summary", side_effect=_empty_async_gen),
     ):
-        events = [event async for event in service._run_agent(ui_messages)]
+        events = [event async for event in service._run_agent(user_message)]
 
     assert not [e for e in events if isinstance(e, events_v4.ToolCallPart)]
     assert not [e for e in events if isinstance(e, events_v4.ToolResultPart)]
@@ -453,7 +453,7 @@ def _run_agent_patches(service):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_enqueues_task_and_adopts_its_summary(ui_messages):
+async def test_run_agent_enqueues_task_and_adopts_its_summary(user_message):
     """The over-budget turn enqueues the Celery task, waits, and adopts the result."""
     conversation = await sync_to_async(ChatConversationFactory)()
     service = AIAgentService(conversation, user=conversation.owner)
@@ -480,7 +480,7 @@ async def test_run_agent_enqueues_task_and_adopts_its_summary(ui_messages):
         patch("chat.clients.pydantic_ai.summarize_conversation_history") as task,
         patch.object(service, "_wait_for_history_summary", side_effect=fake_wait),
     ):
-        events = [event async for event in service._run_agent(ui_messages)]
+        events = [event async for event in service._run_agent(user_message)]
 
     task.delay.assert_called_once_with(str(conversation.pk))
     assert service._history_summary == "task summary"
@@ -490,7 +490,7 @@ async def test_run_agent_enqueues_task_and_adopts_its_summary(ui_messages):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_does_not_enqueue_when_claim_is_live(ui_messages):
+async def test_run_agent_does_not_enqueue_when_claim_is_live(user_message):
     """Another actor is already summarizing: wait for it, never double-enqueue."""
     conversation = await sync_to_async(ChatConversationFactory)(
         history_summary_claimed_at=timezone.now(),
@@ -519,14 +519,14 @@ async def test_run_agent_does_not_enqueue_when_claim_is_live(ui_messages):
         patch("chat.clients.pydantic_ai.summarize_conversation_history") as task,
         patch.object(service, "_wait_for_history_summary", side_effect=fake_wait),
     ):
-        _ = [event async for event in service._run_agent(ui_messages)]
+        _ = [event async for event in service._run_agent(user_message)]
 
     task.delay.assert_not_called()
     assert service._history_summary == "from the other actor"
 
 
 @pytest.mark.asyncio
-async def test_run_agent_fails_when_summary_never_lands(ui_messages):
+async def test_run_agent_fails_when_summary_never_lands(user_message):
     """Grace expires with nothing landed and still over budget: the turn fails, no degraded turn."""
     conversation = await sync_to_async(ChatConversationFactory)()
     service = AIAgentService(conversation, user=conversation.owner)
@@ -544,7 +544,7 @@ async def test_run_agent_fails_when_summary_never_lands(ui_messages):
         patch.object(service, "_wait_for_history_summary", side_effect=_empty_async_gen),
     ):
         with pytest.raises(SummarizationRequiredError):
-            _ = [event async for event in service._run_agent(ui_messages)]
+            _ = [event async for event in service._run_agent(user_message)]
 
     task.delay.assert_called_once_with(str(conversation.pk))
 
@@ -555,7 +555,7 @@ def _captured_events(mock_posthog):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_captures_the_summarization_funnel(ui_messages, settings):
+async def test_run_agent_captures_the_summarization_funnel(user_message, settings):
     """A summarized turn reports its start and its success, attributed to the user."""
     settings.POSTHOG_KEY = {"id": "key", "host": "https://posthog.test"}
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -571,7 +571,7 @@ async def test_run_agent_captures_the_summarization_funnel(ui_messages, settings
         patch.object(service, "_wait_for_history_summary", side_effect=_empty_async_gen),
         patch("core.analytics.posthog") as mock_posthog,
     ):
-        _ = [event async for event in service._run_agent(ui_messages)]
+        _ = [event async for event in service._run_agent(user_message)]
 
     assert _captured_events(mock_posthog) == [
         "conversation_summarization_started",
@@ -584,7 +584,7 @@ async def test_run_agent_captures_the_summarization_funnel(ui_messages, settings
 
 
 @pytest.mark.asyncio
-async def test_run_agent_captures_the_summarization_failure(ui_messages, settings):
+async def test_run_agent_captures_the_summarization_failure(user_message, settings):
     """A turn that fails for want of a summary reports the failure after the start."""
     settings.POSTHOG_KEY = {"id": "key", "host": "https://posthog.test"}
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -601,7 +601,7 @@ async def test_run_agent_captures_the_summarization_failure(ui_messages, setting
         patch("core.analytics.posthog") as mock_posthog,
     ):
         with pytest.raises(SummarizationRequiredError):
-            _ = [event async for event in service._run_agent(ui_messages)]
+            _ = [event async for event in service._run_agent(user_message)]
 
     assert _captured_events(mock_posthog) == [
         "conversation_summarization_started",
@@ -610,7 +610,7 @@ async def test_run_agent_captures_the_summarization_failure(ui_messages, setting
 
 
 @pytest.mark.asyncio
-async def test_run_agent_captures_nothing_without_summarization(ui_messages, settings):
+async def test_run_agent_captures_nothing_without_summarization(user_message, settings):
     """A turn that stays within budget reports no summarization event at all."""
     settings.POSTHOG_KEY = {"id": "key", "host": "https://posthog.test"}
     conversation = await sync_to_async(ChatConversationFactory)()
@@ -624,6 +624,6 @@ async def test_run_agent_captures_nothing_without_summarization(ui_messages, set
         ),
         patch("core.analytics.posthog") as mock_posthog,
     ):
-        _ = [event async for event in service._run_agent(ui_messages)]
+        _ = [event async for event in service._run_agent(user_message)]
 
     mock_posthog.capture.assert_not_called()

@@ -127,7 +127,7 @@ def _post_message(api_client, conversation, text):
     )
     response = api_client.post(
         f"/api/v1.0/chats/{conversation.pk}/conversation/",
-        data={"messages": [message.model_dump(mode="json")]},
+        data={"message": message.model_dump(mode="json")},
         format="json",
     )
     assert response.status_code == status.HTTP_200_OK

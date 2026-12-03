@@ -388,7 +388,7 @@ def test_post_conversation_with_document_upload(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -650,7 +650,7 @@ def test_post_conversation_with_document_upload_feature_disabled(
 
     response = api_client.post(
         f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-        data={"messages": [message.model_dump(mode="json")]},
+        data={"message": message.model_dump(mode="json")},
         format="json",
     )
 
@@ -737,7 +737,7 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 
@@ -1010,7 +1010,7 @@ def test_post_conversation_with_odt_document_upload(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [message.model_dump(mode="json")]},
+            data={"message": message.model_dump(mode="json")},
             format="json",
         )
 

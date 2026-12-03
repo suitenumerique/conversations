@@ -35,27 +35,24 @@ class AsyncRaiseIterator:
         raise self.exc
 
 
-@pytest.fixture(name="ui_messages")
-def ui_messages_fixture():
-    """Fixture for test UI messages."""
-    return [UIMessage(id="msg-1", role="user", content="Hello, how are you?", parts=[])]
+USER_MESSAGE = UIMessage(id="msg-1", role="user", content="Hello, how are you?", parts=[])
 
 
 @patch("chat.clients.pydantic_ai.convert_async_generator_to_sync")
-def test_stream_data_delegates_to_async(mock_convert, ui_messages):
+def test_stream_data_delegates_to_async(mock_convert):
     """Test stream_data method delegates to async version."""
     conversation = ChatConversationFactory()
     service = AIAgentService(conversation, user=conversation.owner)
     mock_convert.return_value = iter(['data: {"type":"text-delta"}\n\n', "data: [DONE]\n\n"])
 
-    result = service.stream_data(ui_messages, force_web_search=False)
+    result = service.stream_data(USER_MESSAGE, force_web_search=False)
 
     mock_convert.assert_called_once()
     assert result == mock_convert.return_value
 
 
 @pytest.mark.asyncio
-async def test_stream_data_async_formats_as_sdk_events(ui_messages):
+async def test_stream_data_async_formats_as_sdk_events():
     """Test stream_data_async formats events correctly."""
     conversation = await sync_to_async(ChatConversationFactory)()
     service = AIAgentService(conversation, user=conversation.owner)
@@ -73,7 +70,7 @@ async def test_stream_data_async_formats_as_sdk_events(ui_messages):
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         results = []
-        async for result in service.stream_data_async(ui_messages):
+        async for result in service.stream_data_async(USER_MESSAGE):
             results.append(result)
 
         assert stream_body(results) == [
@@ -96,7 +93,7 @@ async def test_stream_data_async_emits_model_busy_on_503():
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         results = []
-        async for result in service.stream_data_async([]):
+        async for result in service.stream_data_async(USER_MESSAGE):
             results.append(result)
 
     assert stream_body(results) == ['{"type":"error","errorText":"model_busy"}']
@@ -113,7 +110,7 @@ async def test_stream_data_async_emits_model_unavailable_on_5xx():
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         results = []
-        async for result in service.stream_data_async([]):
+        async for result in service.stream_data_async(USER_MESSAGE):
             results.append(result)
 
     assert stream_body(results) == ['{"type":"error","errorText":"model_unavailable"}']
@@ -130,7 +127,7 @@ async def test_stream_data_async_emits_model_rate_limited_on_429():
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         results = []
-        async for result in service.stream_data_async([]):
+        async for result in service.stream_data_async(USER_MESSAGE):
             results.append(result)
 
     assert stream_body(results) == ['{"type":"error","errorText":"model_rate_limited"}']
@@ -149,7 +146,7 @@ async def test_stream_data_async_emits_model_connection_error_on_api_error():
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         results = []
-        async for result in service.stream_data_async([]):
+        async for result in service.stream_data_async(USER_MESSAGE):
             results.append(result)
 
     assert stream_body(results) == ['{"type":"error","errorText":"model_connection_error"}']
@@ -176,7 +173,7 @@ async def test_stream_data_async_logs_no_provider_message(error, event, status_c
         return AsyncRaiseIterator(error)
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
-        _ = [result async for result in service.stream_data_async([])]
+        _ = [result async for result in service.stream_data_async(USER_MESSAGE)]
 
     lines = json_logs()
     [line] = [line for line in lines if line["event"] == event]
@@ -196,7 +193,7 @@ async def test_stream_data_async_emits_model_wrong_type_on_422():
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         results = []
-        async for result in service.stream_data_async([]):
+        async for result in service.stream_data_async(USER_MESSAGE):
             results.append(result)
 
     assert stream_body(results) == ['{"type":"error","errorText":"model_wrong_type"}']
@@ -213,7 +210,7 @@ async def test_stream_data_async_reraises_unknown_exceptions():
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
         with pytest.raises(ValueError, match="unexpected"):
-            async for _ in service.stream_data_async([]):
+            async for _ in service.stream_data_async(USER_MESSAGE):
                 pass
 
 
@@ -236,7 +233,7 @@ async def test_stream_data_async_conversation_deleted_during_failing_stream():
         yield  # pylint: disable=unreachable
 
     with patch.object(service, "_run_agent", side_effect=mock_run_agent):
-        results = [result async for result in service.stream_data_async([])]
+        results = [result async for result in service.stream_data_async(USER_MESSAGE)]
 
     assert stream_body(results) == ['{"type":"error","errorText":"model_connection_error"}']
     assert not await ChatStreamChunk.objects.filter(conversation_id=conversation.pk).aexists()
@@ -254,7 +251,7 @@ async def _run_failing_turn(service, acreate):
         patch.object(service, "_run_agent", side_effect=mock_run_agent),
         patch.object(ChatStreamChunk.objects, "acreate", side_effect=acreate),
     ):
-        return [result async for result in service.stream_data_async([])]
+        return [result async for result in service.stream_data_async(USER_MESSAGE)]
 
 
 @pytest.mark.asyncio

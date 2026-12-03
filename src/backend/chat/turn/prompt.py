@@ -77,7 +77,7 @@ class TurnInputs:
 
 
 async def prepare_turn_inputs(
-    messages: List[UIMessage],
+    user_message: UIMessage,
     *,
     conversation: models.ChatConversation,
     agent: ConversationAgent,
@@ -91,13 +91,13 @@ async def prepare_turn_inputs(
     1. Loads and validates conversation history from pydantic_messages
     2. Pre-signs URLs for any local images in history (S3 signed URLs)
     3. Infers whether the model supports thinking and strips ThinkingPart if not
-    4. Extracts user prompt, images, and documents from the last message
+    4. Extracts user prompt, images, and documents from the new message
     5. Pre-signs URLs for input images
     6. Checks if conversation already has documents in the vector store
     """
     history = _load_history(conversation, agent)
 
-    user_prompt, input_images, input_documents = split_prompt(messages[-1])
+    user_prompt, input_images, input_documents = split_prompt(user_message)
     # Spreadsheets skip RAG parsing: the tabular tools read the originals.
     input_documents = [
         document for document in input_documents if document.media_type not in TABULAR_MIME_TYPES
@@ -113,10 +113,16 @@ async def prepare_turn_inputs(
     model_supports_image = agent.configuration.supports_image
     ignored_images = []
     if not model_supports_image:
-        image_names = list_images(messages)
+        # Earlier turns come from storage. A retry resends a question the failed
+        # turn may have stored: name each image once.
+        turn_messages = [*conversation.messages, user_message]
+        image_names = list(dict.fromkeys(list_images(turn_messages)))
         ignored_images += image_names
         if await project_has_image_attachments(conversation.project_id):
             ignored_images += ["images in the current project"]
+        elif any(not part.filename for part in iter_image_attachments(turn_messages)):
+            # An image whose name was lost in storage still needs the notice.
+            ignored_images += ["unnamed images"]
         if ignored_images:
             # Single chat-wide notice: any image (project or history) is
             # ignored by this text-only model.
@@ -136,8 +142,8 @@ async def prepare_turn_inputs(
             conversation_id=conversation.pk,
         )
         add_unreadable_images_instruction(agent, ", ".join(ignored_images))
-        if mark_image_attachments_skipped(messages[-1]):
-            await persist_user_message_for_image_skip(conversation, trail, messages[-1])
+        if mark_image_attachments_skipped(user_message):
+            await persist_user_message_for_image_skip(conversation, trail, user_message)
             pre_stream_events.append(
                 {
                     "type": IMAGES_SKIPPED_EVENT_TYPE,

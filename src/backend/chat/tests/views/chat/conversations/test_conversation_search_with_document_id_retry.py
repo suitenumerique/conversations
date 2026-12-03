@@ -171,7 +171,7 @@ def test_post_conversation_filtered_empty_triggers_model_retry_then_unfiltered(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{chat_conversation.pk}/conversation/",
-            data={"messages": [user_message.model_dump(mode="json")]},
+            data={"message": user_message.model_dump(mode="json")},
             format="json",
         )
 

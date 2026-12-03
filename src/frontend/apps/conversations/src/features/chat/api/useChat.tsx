@@ -240,7 +240,28 @@ export function useChat({
   onConnectorUnavailableRef.current = onConnectorUnavailable;
 
   const transport = useMemo(
-    () => new DefaultChatTransport({ api, fetch: fetchAPIAdapter }),
+    () =>
+      new DefaultChatTransport({
+        api,
+        fetch: fetchAPIAdapter,
+        // The backend reads the history from its own storage: posting every
+        // message would make each request grow with the conversation.
+        prepareSendMessagesRequest: ({
+          body,
+          id,
+          messages,
+          trigger,
+          messageId,
+        }) => ({
+          body: {
+            ...body,
+            id,
+            message: messages.at(-1),
+            trigger,
+            messageId,
+          },
+        }),
+      }),
     [api],
   );
 

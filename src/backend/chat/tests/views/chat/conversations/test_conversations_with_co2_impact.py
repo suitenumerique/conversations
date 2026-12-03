@@ -109,15 +109,13 @@ def test_albert_co2_impact_appears_in_metadata_and_stream(
     """
     chat_conversation, url = albert_conversation
     data = {
-        "messages": [
-            {
-                "id": "yuPoOuBkKA4FnKvk",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "yuPoOuBkKA4FnKvk",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
 
     response = api_client.post(url, data, format="json")
@@ -140,24 +138,13 @@ def test_albert_co2_impact_appears_in_metadata_and_stream(
     # CO2 annotation appears again and is cumulative in agent_usage
     chat_conversation.refresh_from_db()
     second_data = {
-        "messages": [
-            data["messages"][0],
-            {
-                "id": chat_conversation.messages[1].id,
-                "role": "assistant",
-                "parts": [{"text": "Hello there", "type": "text"}],
-                "content": "Hello there",
-                "annotations": [{"co2_impact": EXPECTED_CO2_IMPACT}],
-                "createdAt": "2025-07-25T10:36:35.297675Z",
-            },
-            {
-                "id": "newMessageId12345",
-                "role": "user",
-                "parts": [{"text": "And again?", "type": "text"}],
-                "content": "And again?",
-                "createdAt": "2025-07-25T10:36:35.297675Z",
-            },
-        ]
+        "message": {
+            "id": "newMessageId12345",
+            "role": "user",
+            "parts": [{"text": "And again?", "type": "text"}],
+            "content": "And again?",
+            "createdAt": "2025-07-25T10:36:35.297675Z",
+        }
     }
 
     second_response = api_client.post(url, second_data, format="json")
@@ -208,15 +195,13 @@ def test_albert_co2_impact_preserved_when_second_request_has_no_co2(
 
     # First request — Albert returns CO2 data
     first_data = {
-        "messages": [
-            {
-                "id": "msg-1",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-25T10:36:35.297675Z",
-            }
-        ]
+        "message": {
+            "id": "msg-1",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-25T10:36:35.297675Z",
+        }
     }
     response = api_client.post(url, first_data, format="json")
     assert b"".join(response.streaming_content).decode("utf-8")
@@ -229,24 +214,13 @@ def test_albert_co2_impact_preserved_when_second_request_has_no_co2(
 
     # Second request — Albert returns NO CO2 data
     second_data = {
-        "messages": [
-            first_data["messages"][0],
-            {
-                "id": chat_conversation.messages[1].id,
-                "role": "assistant",
-                "parts": [{"text": "Hello there", "type": "text"}],
-                "content": "Hello there",
-                "annotations": [{"co2_impact": EXPECTED_CO2_IMPACT}],
-                "createdAt": "2025-07-25T10:36:35.297675Z",
-            },
-            {
-                "id": "msg-3",
-                "role": "user",
-                "parts": [{"text": "Again?", "type": "text"}],
-                "content": "Again?",
-                "createdAt": "2025-07-25T10:36:35.297675Z",
-            },
-        ]
+        "message": {
+            "id": "msg-3",
+            "role": "user",
+            "parts": [{"text": "Again?", "type": "text"}],
+            "content": "Again?",
+            "createdAt": "2025-07-25T10:36:35.297675Z",
+        }
     }
     second_response = api_client.post(url, second_data, format="json")
     second_response_content = b"".join(second_response.streaming_content).decode("utf-8")

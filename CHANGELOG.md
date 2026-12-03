@@ -20,14 +20,7 @@ and this project adheres to
 - 🔧(back) make the chat request body size limit configurable
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
-
-### Security
-
-- 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
-- ⬆️(front) upgrade cross-spawn to 7.1.2 (CVE-2026-137199)
-
-### Changed
-
+- ⚡️(chat) send only the new message, not the whole conversation
 - ♻️(back) build presentations in a Celery task
 
 ### Fixed
@@ -39,6 +32,11 @@ and this project adheres to
 - 🐛(front) start a new conversation when the current one was deleted
 - 📝(back) document the variables local uploads and feature flags need #1024
 - 🔧(helm) use the tracked LLM configuration in the local Tilt stack
+
+### Security
+
+- 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
+- ⬆️(front) upgrade cross-spawn to 7.1.2 (CVE-2026-137199)
 
 ## [0.0.31] - 2026-12-01
 

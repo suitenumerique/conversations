@@ -68,7 +68,7 @@ async def test_an_interrupted_turn_is_readable_from_its_chunks():
     conversation = await sync_to_async(ChatConversationFactory)()
     service = _service_with_model(conversation, _hello_model)
 
-    stream = service.stream_data_async([QUESTION])
+    stream = service.stream_data_async(QUESTION)
     async for chunk in stream:
         if '"delta":"Hello"' in chunk:
             break
@@ -106,7 +106,7 @@ async def test_the_question_is_written_before_the_model_answers():
         yield "Hello"
 
     service = _service_with_model(conversation, model_reading_the_chunks)
-    async for _ in service.stream_data_async([QUESTION]):
+    async for _ in service.stream_data_async(QUESTION):
         pass
 
     assert [message.role for message in seen] == ["user"]
@@ -120,7 +120,7 @@ async def test_a_turn_that_lands_leaves_no_chunks():
     service = _service_with_model(conversation, _hello_model)
 
     with patch("chat.turn.trail.STREAM_TEXT_FLUSH_INTERVAL_SECONDS", 0):
-        async for _ in service.stream_data_async([QUESTION]):
+        async for _ in service.stream_data_async(QUESTION):
             pass
 
     assert await _chunks(conversation) == []
@@ -156,7 +156,7 @@ async def test_text_is_appended_rather_than_rewritten():
         patch("chat.turn.trail.STREAM_TEXT_FLUSH_INTERVAL_SECONDS", 0),
         patch.object(ChatStreamChunk.objects, "acreate", recording_create),
     ):
-        async for _ in service.stream_data_async([QUESTION]):
+        async for _ in service.stream_data_async(QUESTION):
             pass
 
     # The turn's first output earns a snapshot, so there is a request for the
@@ -187,7 +187,7 @@ async def test_stopping_closes_the_stream_and_keeps_what_was_produced():
         yield " there"
 
     service = _service_with_model(conversation, stopped_model)
-    chunks_out = [chunk async for chunk in service.stream_data_async([QUESTION])]
+    chunks_out = [chunk async for chunk in service.stream_data_async(QUESTION)]
 
     # Before this was caught, the exception escaped through the response
     # iterator under ASGI instead of ending the stream.
@@ -216,7 +216,7 @@ async def test_an_interrupted_turn_still_pays_its_cooldown():
         autospec=True,
         side_effect=lambda self, total: charged.append(total) or 0,
     ):
-        stream = service.stream_data_async([QUESTION])
+        stream = service.stream_data_async(QUESTION)
         async for chunk in stream:
             if '"delta":"Hello"' in chunk:
                 break
@@ -245,7 +245,7 @@ async def test_a_turn_reports_the_cooldown_it_charged_while_streaming():
         patch.object(TokenMeter, "charge", autospec=True, return_value=0),
         patch("chat.clients.pydantic_ai.get_cooldown_remaining", return_value=42),
     ):
-        frames = [chunk async for chunk in service.stream_data_async([QUESTION])]
+        frames = [chunk async for chunk in service.stream_data_async(QUESTION)]
 
     assert any('"type":"cooldown"' in frame and '"seconds":42' in frame for frame in frames), (
         "the turn never told the client to wait"
@@ -258,7 +258,7 @@ async def test_the_next_turn_folds_what_the_last_one_left():
     conversation = await sync_to_async(ChatConversationFactory)()
     interrupted = _service_with_model(conversation, _hello_model)
 
-    stream = interrupted.stream_data_async([QUESTION])
+    stream = interrupted.stream_data_async(QUESTION)
     async for chunk in stream:
         if '"delta":"Hello"' in chunk:
             break
@@ -278,7 +278,7 @@ async def test_the_next_turn_folds_what_the_last_one_left():
     owner = interrupted.user
     await sync_to_async(conversation.refresh_from_db)()
     second = _service_with_model(conversation, _hello_model, owner=owner)
-    async for _ in second.stream_data_async([QUESTION]):
+    async for _ in second.stream_data_async(QUESTION):
         pass
 
     await sync_to_async(conversation.refresh_from_db)()
@@ -311,7 +311,7 @@ async def test_two_turns_at_once_do_not_corrupt_each_other():
 
     # The first turn is left mid-answer, its trail still being written to.
     first = _service_with_model(conversation, _hello_model, owner=owner)
-    stream = first.stream_data_async([QUESTION])
+    stream = first.stream_data_async(QUESTION)
     async for chunk in stream:
         if '"delta":"Hello"' in chunk:
             break
@@ -320,7 +320,7 @@ async def test_two_turns_at_once_do_not_corrupt_each_other():
 
     # A second turn starts on the same conversation while the first is live.
     second = _service_with_model(conversation, _hello_model, owner=owner)
-    async for _ in second.stream_data_async([QUESTION]):
+    async for _ in second.stream_data_async(QUESTION):
         pass
 
     await sync_to_async(conversation.refresh_from_db)()
@@ -358,7 +358,7 @@ async def test_a_snapshot_carries_structure_a_text_row_cannot(settings):
     service = _service_with_model(conversation, model_calling_a_tool)
     seen = []
 
-    stream = service.stream_data_async([QUESTION])
+    stream = service.stream_data_async(QUESTION)
     async for chunk in stream:
         # Once the model is answering from the tool's result, the cycle is
         # closed and the snapshot that records it has been written.
@@ -473,7 +473,7 @@ async def test_a_turn_is_live_while_its_chunks_keep_coming():
     conversation = await sync_to_async(ChatConversationFactory)()
     service = _service_with_model(conversation, _hello_model)
 
-    stream = service.stream_data_async([QUESTION])
+    stream = service.stream_data_async(QUESTION)
     async for chunk in stream:
         if '"delta":"Hello"' in chunk:
             break
@@ -527,7 +527,7 @@ async def test_a_folded_question_only_turn_does_not_swallow_the_next_question():
     await sync_to_async(conversation.refresh_from_db)()
 
     service = _service_with_model(conversation, _hello_model, owner=owner)
-    async for _ in service.stream_data_async([QUESTION]):
+    async for _ in service.stream_data_async(QUESTION):
         pass
 
     await sync_to_async(conversation.refresh_from_db)()
@@ -557,7 +557,7 @@ async def test_a_stopped_turn_is_filed_before_the_next_one_starts():
         yield " there"
 
     stopped.conversation_agent._model = FunctionModel(stream_function=stopping_model)
-    async for _ in stopped.stream_data_async([QUESTION]):
+    async for _ in stopped.stream_data_async(QUESTION):
         pass
 
     # Nothing pending: the turn closed itself rather than waiting to be found.
@@ -565,7 +565,7 @@ async def test_a_stopped_turn_is_filed_before_the_next_one_starts():
 
     await sync_to_async(conversation.refresh_from_db)()
     second = _service_with_model(conversation, _hello_model, owner=owner)
-    async for _ in second.stream_data_async([QUESTION]):
+    async for _ in second.stream_data_async(QUESTION):
         pass
 
     await sync_to_async(conversation.refresh_from_db)()
@@ -586,7 +586,7 @@ async def test_a_turn_that_errors_stores_its_question_once():
         yield  # pragma: no cover - makes this an async generator
 
     service = _service_with_model(conversation, failing_model)
-    async for _ in service.stream_data_async([QUESTION]):
+    async for _ in service.stream_data_async(QUESTION):
         pass
 
     await sync_to_async(conversation.refresh_from_db)()
@@ -610,7 +610,7 @@ async def test_a_provider_error_keeps_the_text_in_hand():
         raise ModelHTTPError(status_code=429, model_name="test-model")
 
     service = _service_with_model(conversation, failing_after_two_deltas)
-    async for _ in service.stream_data_async([QUESTION]):
+    async for _ in service.stream_data_async(QUESTION):
         pass
 
     await sync_to_async(conversation.refresh_from_db)()
@@ -646,7 +646,7 @@ async def test_an_interrupted_tool_call_leaves_a_replayable_history(settings):
 
     service = _service_with_model(conversation, model_calling_a_tool)
     folded = []
-    stream = service.stream_data_async([QUESTION])
+    stream = service.stream_data_async(QUESTION)
     async for chunk in stream:
         if '"delta":"It is mild."' in chunk:
             folded = stream_chunks.fold(await _chunks(conversation))
@@ -714,7 +714,7 @@ async def test_a_trail_holding_an_unanswered_tool_call_does_not_break_the_next_t
 
     # The turn that folds it in has to be able to run at all.
     second = _service_with_model(conversation, _hello_model, owner=owner)
-    async for _ in second.stream_data_async([QUESTION]):
+    async for _ in second.stream_data_async(QUESTION):
         pass
 
     stored = await ChatConversation.objects.aget(pk=conversation.pk)
@@ -743,7 +743,7 @@ async def test_a_cancelled_stream_files_its_trail_at_once():
 
     async def consume():
         """Read the stream the way the ASGI handler does."""
-        async for chunk in service.stream_data_async([QUESTION]):
+        async for chunk in service.stream_data_async(QUESTION):
             received.append(chunk)
 
     task = asyncio.create_task(consume())
@@ -780,7 +780,7 @@ async def test_a_cancelled_stream_keeps_the_text_in_hand():
 
     async def consume():
         """Read the stream the way the ASGI handler does."""
-        async for chunk in service.stream_data_async([QUESTION]):
+        async for chunk in service.stream_data_async(QUESTION):
             received.append(chunk)
 
     task = asyncio.create_task(consume())
@@ -817,7 +817,7 @@ async def test_a_reader_that_leaves_does_not_stop_the_turn():
     async def read():
         """Read the stream the way the ASGI handler does, keepalive included."""
         async for chunk in stream_with_keepalive_async(
-            service.stream_data_async([QUESTION]), service.beat
+            service.stream_data_async(QUESTION), service.beat
         ):
             received.append(chunk)
 
@@ -864,7 +864,7 @@ async def test_a_landing_turn_keeps_what_another_tab_stored():
     service = _service_with_model(conversation, _hello_model)
     await sync_to_async(_land_from_another_tab)(conversation)
 
-    async for _ in service.stream_data_async([QUESTION]):
+    async for _ in service.stream_data_async(QUESTION):
         pass
 
     stored = await ChatConversation.objects.aget(pk=conversation.pk)

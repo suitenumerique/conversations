@@ -42,15 +42,13 @@ def ai_settings(settings):
 def project_hello_data_fixture():
     """Request payload with a simple Hello user message."""
     return {
-        "messages": [
-            {
-                "id": "msg-1",
-                "role": "user",
-                "parts": [{"text": "Hello", "type": "text"}],
-                "content": "Hello",
-                "createdAt": "2025-07-03T15:22:17.105Z",
-            }
-        ]
+        "message": {
+            "id": "msg-1",
+            "role": "user",
+            "parts": [{"text": "Hello", "type": "text"}],
+            "content": "Hello",
+            "createdAt": "2025-07-03T15:22:17.105Z",
+        }
     }
 
 

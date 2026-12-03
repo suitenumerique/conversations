@@ -439,8 +439,8 @@ async def test_run_agent_hands_connector_tools_to_the_agent_run(settings, mcp_se
         patch("chat.turn.usage._extract_co2_from_usage", return_value=0),
         patch.object(service, "_wait_for_history_summary", side_effect=_empty_async_gen),
     ):
-        messages = [UIMessage(id="msg-1", role="user", content="Hello", parts=[])]
-        assert not [event async for event in service._run_agent(messages)]
+        message = UIMessage(id="msg-1", role="user", content="Hello", parts=[])
+        assert not [event async for event in service._run_agent(message)]
 
     assert "datagouv_search_datasets" in captured["tools"]
 

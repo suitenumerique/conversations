@@ -170,7 +170,7 @@ async def test_forcing_several_connectors_reports_each_by_its_slug(service):
         events = [
             event
             async for event in service._run_agent(
-                [UIMessage(id="msg-1", role="user", content="Hello", parts=[])],
+                UIMessage(id="msg-1", role="user", content="Hello", parts=[]),
                 force_connectors=["down", "up", "undeclared"],
             )
         ]

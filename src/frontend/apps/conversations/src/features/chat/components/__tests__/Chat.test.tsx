@@ -541,8 +541,12 @@ describe('Chat message ownership', () => {
       await ask('hello');
     });
 
+    // Only the new message is sent: the question goes to the second
+    // conversation, and the refused one stays out of it.
     await waitFor(() => expect(sentBodies).toHaveLength(1));
-    expect(sentBodies[0]).toContain('An older question');
+    expect(JSON.parse(sentBodies[0])).toMatchObject({ id: 'conv-2' });
+    expect(sentBodies[0]).toContain('hello');
+    expect(sentBodies[0]).not.toContain('A very long question');
   });
 
   it('applies the fetched history even when a message is sent while it loads', async () => {

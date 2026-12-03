@@ -59,17 +59,15 @@ def mock_token_counter(monkeypatch):
     )
 
 
-@pytest.fixture(name="ui_messages")
-def ui_messages_fixture():
-    """Fixture for test UI messages."""
-    return [
-        UIMessage(
-            id="msg-1",
-            role="user",
-            content="Hello, how are you?",
-            parts=[TextUIPart(type="text", text="Hello, how are you?")],
-        )
-    ]
+@pytest.fixture(name="user_message")
+def user_message_fixture():
+    """Fixture for the test UI message."""
+    return UIMessage(
+        id="msg-1",
+        role="user",
+        content="Hello, how are you?",
+        parts=[TextUIPart(type="text", text="Hello, how are you?")],
+    )
 
 
 @pytest.fixture(name="agent_model")
@@ -87,7 +85,7 @@ def agent_model_fixture():
 @responses.activate
 async def test_langfuse_span_created_when_enabled_and_analytics_allowed(
     agent_model,
-    ui_messages,
+    user_message,
     settings,
     langfuse_client,
 ):
@@ -109,7 +107,7 @@ async def test_langfuse_span_created_when_enabled_and_analytics_allowed(
     service = AIAgentService(conversation, user=user)
     results = []
     with service.conversation_agent.override(model=agent_model):
-        async for result in service.stream_data_async(ui_messages):
+        async for result in service.stream_data_async(user_message):
             results.append(result)
 
     # Verify that results were generated
@@ -138,7 +136,7 @@ async def test_langfuse_span_created_when_enabled_and_analytics_allowed(
 @responses.activate
 async def test_langfuse_span_created_when_enabled_and_analytics_disabled(
     agent_model,
-    ui_messages,
+    user_message,
     settings,
     langfuse_client,
 ):
@@ -160,7 +158,7 @@ async def test_langfuse_span_created_when_enabled_and_analytics_disabled(
     service = AIAgentService(conversation, user=user)
     results = []
     with service.conversation_agent.override(model=agent_model):
-        async for result in service.stream_data_async(ui_messages):
+        async for result in service.stream_data_async(user_message):
             results.append(result)
 
     # Verify that results were generated
@@ -181,7 +179,7 @@ async def test_langfuse_span_created_when_enabled_and_analytics_disabled(
 
 @pytest.mark.asyncio
 @responses.activate
-async def test_no_langfuse_span_when_disabled(agent_model, ui_messages, langfuse_client):
+async def test_no_langfuse_span_when_disabled(agent_model, user_message, langfuse_client):
     """Test Langfuse span is not created when Langfuse is disabled."""
 
     # Mock Langfuse HTTP endpoints (should not be called)
@@ -198,7 +196,7 @@ async def test_no_langfuse_span_when_disabled(agent_model, ui_messages, langfuse
     service = AIAgentService(conversation, user=user)
     results = []
     with service.conversation_agent.override(model=agent_model):
-        async for result in service.stream_data_async(ui_messages):
+        async for result in service.stream_data_async(user_message):
             results.append(result)
 
     # Verify that results were generated
@@ -331,11 +329,7 @@ async def test_a_turn_error_in_sentry_names_its_langfuse_trace(
     async def serve():
         response = await client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            {
-                "messages": [
-                    {"id": "m-1", "role": "user", "parts": [{"type": "text", "text": "Hi"}]}
-                ]
-            },
+            {"message": {"id": "m-1", "role": "user", "parts": [{"type": "text", "text": "Hi"}]}},
             content_type="application/json",
             headers={"X-Request-ID": request_id},
         )

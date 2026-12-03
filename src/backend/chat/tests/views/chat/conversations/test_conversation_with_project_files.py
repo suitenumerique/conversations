@@ -113,7 +113,7 @@ def test_post_conversation_searches_project_collection(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [ASK_DOC_MESSAGE]},
+            data={"message": ASK_DOC_MESSAGE},
             format="json",
         )
 
@@ -164,7 +164,7 @@ def test_post_conversation_searches_both_collections_when_conversation_has_own(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [ASK_DOC_MESSAGE]},
+            data={"message": ASK_DOC_MESSAGE},
             format="json",
         )
 
@@ -267,7 +267,7 @@ def test_post_conversation_inlines_convo_doc_while_project_doc_stays_rag_only(
     with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
         response = api_client.post(
             f"/api/v1.0/chats/{conversation.pk}/conversation/",
-            data={"messages": [ASK_DOC_MESSAGE]},
+            data={"message": ASK_DOC_MESSAGE},
             format="json",
         )
 
@@ -312,7 +312,7 @@ def test_post_conversation_blocked_while_project_file_scanning(api_client):
 
     response = api_client.post(
         f"/api/v1.0/chats/{conversation.pk}/conversation/",
-        data={"messages": [ASK_DOC_MESSAGE]},
+        data={"message": ASK_DOC_MESSAGE},
         format="json",
     )
 

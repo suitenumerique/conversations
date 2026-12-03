@@ -539,4 +539,4 @@ def hello_user_message_fixture():
 @pytest.fixture(name="hello_conversation_data")
 def hello_conversation_data_fixture(hello_user_message):
     """Common request payload for a single Hello user message conversation."""
-    return {"messages": [hello_user_message]}
+    return {"message": hello_user_message}
