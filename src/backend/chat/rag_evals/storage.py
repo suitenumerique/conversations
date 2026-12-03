@@ -33,7 +33,7 @@ def _git(*args: str) -> str | None:
         return None
 
 
-def _git_meta() -> dict:
+def git_meta() -> dict:
     """Commit and dirty flag, from the env `make` passes into Docker, else from git."""
     if commit := os.environ.get("EVAL_GIT_COMMIT", "").strip():
         return {"commit": commit, "dirty": os.environ.get("EVAL_GIT_DIRTY", "").strip() == "1"}
@@ -51,7 +51,7 @@ def build_run_record(
 ) -> dict:
     """Everything needed to reproduce, compare and audit a run."""
     created_at = datetime.now(UTC)
-    git = _git_meta()
+    git = git_meta()
     return {
         "run_id": f"{created_at:%Y%m%dT%H%M%S%fZ}_{(git['commit'] or 'nogit')[:7]}",
         "created_at": created_at.isoformat(),

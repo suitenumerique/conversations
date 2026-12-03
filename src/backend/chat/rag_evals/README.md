@@ -57,7 +57,7 @@ make rag-eval RAG_EVAL_ARGS="--dataset service-public --method hybrid --no-score
 | `--index-name <name>` | the dataset name |
 | `--against <run id \| latest \| baseline:<name>>` | `baseline:<dataset>` |
 
-To re-index (e.g. with another parser), delete `data/state/<dataset>.json`, or index under another `--index-name` and pass the same one to `make rag-eval`. The old Albert collection is not deleted.
+To re-index (e.g. with another parser), delete `data/state/<dataset>.json`, or index under another `--index-name` and pass the same one to `make rag-eval`. The old Albert collection is not deleted. Guides already parsed with the same `RAG_DOCUMENT_PARSER` are reused from `data/parsed/<index>/`: delete that folder to parse them again, e.g. with another OCR model. Transient Albert errors are retried; after any other failure, the collection and the documents already stored are kept in `data/state/<index>.partial.json`, and indexing again resumes from there.
 
 ## Search queries
 
@@ -83,11 +83,24 @@ Run 10 documents first to see the token count before a larger size.
 `make rag-eval-answers RAG_EVAL_ARGS="--questions 5"` runs the agent on a fixed sample of ANSSI questions (5 by default, 196 at most) with the production search tool on the `anssi` index, then asks the same questions to the agent without documents. The judge is `LLM_EVAL_JUDGE_MODEL_HRID`, as for `make eval`; use another model than the agent's. The agent sees the guides in the listing production adds for attached documents, all marked as available through tools only: none is inlined, even if it would fit. It has none of its other tools, `summarize` included. Columns count questions:
 
 - **searched**: the agent called the search.
+- **found**: a search returned a chunk of the gold guide.
 - **correct**: the answer gives the key facts of the expected answer.
-- **faithful**: every claim comes from the returned chunks. Answers without a search don't count.
+- **faithful**: every claim comes from the returned chunks, or for a follow-up from the previous answer. Answers without a search don't count.
 - **memory_correct**: the answer without documents is correct, so the model already knew it.
 
-The answers and the judge's reasons are written to `data/answers/<model>.json`, replaced at each run: check the verdicts by hand before trusting the figures.
+`--extra` asks local questions instead, from `data/questions/anssi.json` (gitignored):
+
+```json
+{
+  "no_answer": [{"id": "NOANS.1", "text": "A question the guides do not answer"}],
+  "follow_up": [{"id": "FOLLOW.1", "previous": "GAUT.Q.21", "target": "GAUT.Q.22", "text": "Et leur complexité ?"}]
+}
+```
+
+- **no_answer**: correct when the agent says the documents do not give the answer. It is not asked from memory, and never `found`.
+- **follow_up**: `text` is asked after the ANSSI question `previous` and its expected answer, and judged on the expected answer of `target`, the ANSSI question it rephrases.
+
+Each run is written to `data/answers/<model>/<date>.json`, with the answers, the search queries, the judge's reasons, the judge model and the commit: check the verdicts by hand before trusting the figures. A question that fails is printed with its error and left out of the figures; when all fail, nothing is written.
 
 ## Reading the results
 
@@ -97,11 +110,11 @@ Metrics are given for all questions and per question type, plus the p50 and p95 
 - **mrr**: mean of 1 / rank of the first gold chunk.
 - **empty_rate**: share of questions with no result above the threshold (counted as misses).
 - **no_search**: share of questions the agent answered without searching.
-- **passage@k**: share of the gold passage found in the first k chunks (chunks of other documents don't count), averaged over the `n_passage` questions that have one. The gold passage is the expected answer's 5-word sequences found in the parsed guide (`data/parsed/<index>/`), so it does not depend on the chunking, but sequences cut by a chunk boundary count as missed. Answers with less than half of their sequences in the guide have no gold passage: they are paraphrased, or the parser lost the text. Service-Public has no expected answers, so it shows `-`.
+- **passage@k**: share of the gold passage found in the first k chunks (chunks of other documents don't count), averaged over the `n_passage` questions that have one. The gold passage is the expected answer's 5-word sequences found in the parsed guide (`data/parsed/<index>/`), so it does not depend on the chunking, but sequences cut by a chunk boundary count as missed. Sequences found more than once in the guide, e.g. a heading also in the table of contents, are left out. Answers with less than half of their sequences in the guide have no gold passage: they are paraphrased, or the parser lost the text. Service-Public has no expected answers, so it shows `-`.
 
 Deltas are candidate minus reference. `*` marks p < 0.05 (paired permutation test; hit@4, hit@5, mrr and passage@4 on `all` only).
 
-The comparison is refused when the question sets differ. It only warns when the query model, Albert models, collection, parser or indexing date changed: re-run the baseline before trusting the delta.
+The comparison is refused when the question sets differ. It only warns when the query model, Albert models, collection, parser, indexing date or `--limit` changed: re-run the baseline before trusting the delta.
 
 ## Dataset notes
 
