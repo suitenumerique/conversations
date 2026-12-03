@@ -78,6 +78,30 @@ By default, the conversation agent writes the query, with the production RAG too
 
 Run 10 documents first to see the token count before a larger size.
 
+## Answers
+
+`make rag-eval-answers RAG_EVAL_ARGS="--questions 5"` runs the agent on a fixed sample of ANSSI questions (5 by default, 196 at most) with the production search tool on the `anssi` index, then asks the same questions to the agent without documents. The judge is `LLM_EVAL_JUDGE_MODEL_HRID`, as for `make eval`; use another model than the agent's. The agent sees the guides in the listing production adds for attached documents, all marked as available through tools only: none is inlined, even if it would fit. It has none of its other tools, `summarize` included. Columns count questions:
+
+- **searched**: the agent called the search.
+- **found**: a search returned a chunk of the gold guide.
+- **correct**: the answer gives the key facts of the expected answer.
+- **faithful**: every claim comes from the returned chunks. Answers without a search don't count.
+- **memory_correct**: the answer without documents is correct, so the model already knew it.
+
+`--extra` asks local questions instead, from `data/questions/anssi.json` (gitignored):
+
+```json
+{
+  "no_answer": [{"id": "NOANS.1", "text": "A question the guides do not answer"}],
+  "follow_up": [{"id": "FOLLOW.1", "previous": "GAUT.Q.21", "target": "GAUT.Q.22", "text": "Et leur complexité ?"}]
+}
+```
+
+- **no_answer**: correct when the agent says the documents do not give the answer. It is not asked from memory, and never `found`.
+- **follow_up**: `text` is asked after the ANSSI question `previous` and its expected answer, and judged on the expected answer of `target`, the ANSSI question it rephrases.
+
+The answers, the search queries and the judge's reasons are written to `data/answers/<model>.json`, replaced at each run: check the verdicts by hand before trusting the figures. A question that fails is printed with its error and left out of the figures; when all fail, nothing is written.
+
 ## Reading the results
 
 Metrics are given for all questions and per question type, plus the p50 and p95 search latency:
