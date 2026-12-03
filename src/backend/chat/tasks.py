@@ -3,6 +3,7 @@
 import io
 import json
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from uuid import uuid4
 
@@ -19,12 +20,14 @@ import structlog
 from asgiref.sync import async_to_sync
 from botocore.exceptions import BotoCoreError, ClientError
 from celery.exceptions import SoftTimeLimitExceeded
+from pydantic import TypeAdapter
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 from core.log_fields import safe_error_fields
 
 from chat.agent_rag.conversation_reindexing import rebuild_conversation_collection
+from chat.agent_rag.document_converter.guards import DocumentTooLargeError, guard_zip_bomb
 from chat.agent_rag.indexing import index_project_attachment, parse_and_store_with_retry
 from chat.agents.history_processors import (
     generate_history_summary,
@@ -35,6 +38,10 @@ from chat.agents.history_processors import (
 from chat.constants import (
     DEINDEX_TASK_SOFT_TIME_LIMIT,
     DEINDEX_TASK_TIME_LIMIT,
+    PRESENTATION_EXCHANGE_PREFIX,
+    PRESENTATION_TASK_SOFT_TIME_LIMIT,
+    PRESENTATION_TASK_TIME_LIMIT,
+    PRESENTATION_WRITE_MARGIN_SECONDS,
     REINDEX_TASK_SOFT_TIME_LIMIT,
     REINDEX_TASK_TIME_LIMIT,
     SUMMARIZATION_TASK_SOFT_TIME_LIMIT,
@@ -49,8 +56,26 @@ from chat.constants import (
     TABULAR_TASK_TIME_LIMIT,
     TEXT_MIME_PREFIX,
 )
+from chat.file_generation import (
+    GENERIC_TEMPLATE,
+    PresentationBuildError,
+    TemplateOutline,
+    TemplateTooLargeError,
+    build_from_template,
+    build_presentation,
+    outline_template,
+)
 from chat.llm_configuration import get_model_configuration
 from chat.models import AttachmentStatus, ChatConversation, ChatConversationAttachment
+from chat.presentation_storage import (
+    DeckContent,
+    UserTemplateDeletedError,
+    UserTemplateTooLargeError,
+    read_exchange,
+    read_user_template,
+    store_deck,
+    write_exchange,
+)
 from chat.tabular import (
     TableQuery,
     TabularError,
@@ -365,18 +390,31 @@ def run_tabular_query_task(conversation_id: str, query: dict | None, deadline: f
 
 @app.task
 def purge_tabular_results_task():
-    """Delete the tabular outputs nobody will read. Run by Celery beat.
+    """Delete the tabular outputs and presentation exchanges nobody will read.
+
+    Run by Celery beat. The name and its cron setting predate the presentation
+    exchanges: renaming them would break rolling deploys and existing overrides.
 
     The tabular tool deletes each output once read, and the task writes none
     after the tool's deadline. An output older than TABULAR_RESULTS_MAX_AGE_SECONDS
     was left by a web process that died between the write and the read. Deleting a
-    conversation would not remove it: storage is cleaned by attachment key.
+    conversation would not remove it: storage is cleaned by attachment key. The
+    same goes for what the presentation tools exchange with their tasks.
     """
     cutoff = timezone.now() - timedelta(seconds=TABULAR_RESULTS_MAX_AGE_SECONDS)
-    _dirs, names = default_storage.listdir(TABULAR_RESULTS_PREFIX)
+    keys = []
+    for prefix in (TABULAR_RESULTS_PREFIX, PRESENTATION_EXCHANGE_PREFIX):
+        try:
+            _dirs, names = default_storage.listdir(prefix)
+        except FileNotFoundError:
+            continue  # A file system storage, where nothing was ever written there.
+        except (BotoCoreError, ClientError, OSError) as exc:
+            # A failing prefix must not keep the other one from being purged.
+            logger.error("purge_listing_failed", prefix=prefix, **safe_error_fields(exc))
+            continue
+        keys += [f"{prefix}{name}" for name in names]
     deleted = 0
-    for name in names:
-        key = f"{TABULAR_RESULTS_PREFIX}{name}"
+    for key in keys:
         try:
             if default_storage.get_modified_time(key) < cutoff:
                 default_storage.delete(key)
@@ -386,3 +424,125 @@ def purge_tabular_results_task():
             # the next run retries.
             continue
     logger.info("tabular_results_purged", deleted=deleted)
+
+
+class PresentationTaskError(Exception):
+    """A presentation task cannot go on; `error` is the code its tool turns into a message."""
+
+    def __init__(self, error: str):
+        super().__init__(error)
+        self.error = error
+
+
+def _check_presentation_deadline(deadline: float) -> None:
+    """Stop when the tool is about to give up: nobody would use what is written."""
+    if time.time() > deadline - PRESENTATION_WRITE_MARGIN_SECONDS:
+        raise PresentationTaskError("deadline")
+
+
+def _presentation_result(produce: Callable[[], str]) -> dict:
+    """Run a presentation task's work and report the key it returns, or why there is none.
+
+    Never raises: an exception would put its message, which can quote the user's
+    slides, in Redis and in the Celery failure log.
+    """
+    try:
+        return {"key": produce(), "error": None}
+    except SoftTimeLimitExceeded:
+        logger.warning("presentation_task_time_limit")
+        return {"key": None, "error": "time_limit"}
+    except PresentationTaskError as exc:
+        return {"key": None, "error": exc.error}
+    except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        logger.error("presentation_task_failed", **safe_error_fields(exc))
+        return {"key": None, "error": "failed"}
+
+
+def _use_user_template[T](key: str, use: Callable[[bytes], T], failure_event: str) -> T:
+    """Read a user template and hand it to `use`, telling a bad file from a storage failure."""
+    try:
+        blob = read_user_template(key)
+    except UserTemplateDeletedError as exc:
+        raise PresentationTaskError("template_deleted") from exc
+    except UserTemplateTooLargeError as exc:
+        raise PresentationTaskError("template_too_large") from exc
+    try:
+        guard_zip_bomb(blob)
+        return use(blob)
+    except SoftTimeLimitExceeded:
+        raise
+    except DocumentTooLargeError as exc:
+        raise PresentationTaskError("template_too_large") from exc
+    except TemplateTooLargeError as exc:
+        raise PresentationTaskError("too_many_copies") from exc
+    except Exception as exc:
+        # Not the traceback: a parsing error can quote the user's slides.
+        logger.warning(failure_event, **safe_error_fields(exc))
+        raise PresentationTaskError("template_unusable") from exc
+
+
+@app.task(
+    soft_time_limit=PRESENTATION_TASK_SOFT_TIME_LIMIT, time_limit=PRESENTATION_TASK_TIME_LIMIT
+)
+def outline_user_template_task(user_template_key: str, deadline: float) -> dict:
+    """Describe a user template for the presentation agent.
+
+    Enqueued by the presentation tools, which block on the result until `deadline`
+    (epoch seconds). Opening a pptx can take many times its size in memory, so it
+    is done here, off the web worker. Returns `{"key", "error"}`: the outline is
+    the JSON object at `key`, which the tool deletes once read.
+    """
+
+    def produce() -> str:
+        _check_presentation_deadline(deadline)
+        outline = _use_user_template(
+            user_template_key, outline_template, "presentation_template_unreadable"
+        )
+        _check_presentation_deadline(deadline)
+        return write_exchange(TypeAdapter(TemplateOutline).dump_json(outline))
+
+    return _presentation_result(produce)
+
+
+@app.task(
+    soft_time_limit=PRESENTATION_TASK_SOFT_TIME_LIMIT, time_limit=PRESENTATION_TASK_TIME_LIMIT
+)
+def build_deck_task(
+    exchange_key: str, user_template_key: str, conversation_id: str, deadline: float
+) -> dict:
+    """Build a deck and store it under the conversation.
+
+    Enqueued by the presentation tools, which block on the result until `deadline`
+    (epoch seconds). The `DeckContent` is the JSON object at `exchange_key`, which
+    the tool deletes; an empty `user_template_key` means the generic template.
+    Returns `{"key", "error"}`, with the storage key of the deck.
+    """
+
+    def produce() -> str:
+        _check_presentation_deadline(deadline)
+        content = DeckContent.model_validate_json(read_exchange(exchange_key))
+        if user_template_key:
+            blob = _use_user_template(
+                user_template_key,
+                lambda template: build_from_template(template, content.presentation, content.style),
+                "presentation_template_build_failed",
+            )
+        else:
+            try:
+                blob = build_presentation(GENERIC_TEMPLATE, content.presentation, content.style)
+            except PresentationBuildError as exc:
+                # The template is bundled with the application: a failure here is a
+                # deployment problem, not something a different brief would fix.
+                logger.error("presentation_build_failed", **safe_error_fields(exc))
+                raise PresentationTaskError("build_failed") from exc
+
+        _check_presentation_deadline(deadline)
+        try:
+            return store_deck(conversation_id, blob)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception as exc:
+            logger.error("presentation_store_failed", **safe_error_fields(exc))
+            raise PresentationTaskError("store_failed") from exc
+
+    return _presentation_result(produce)

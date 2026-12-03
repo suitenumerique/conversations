@@ -22,6 +22,8 @@ from django.core.files.storage import default_storage
 import pptx
 import pytest
 from asgiref.sync import sync_to_async
+from celery.exceptions import SoftTimeLimitExceeded, WorkerLostError
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from pydantic_ai import ModelResponse, RunContext
 from pydantic_ai.exceptions import AgentRunError, ModelHTTPError, ModelRetry
 from pydantic_ai.messages import (
@@ -54,14 +56,13 @@ from chat.file_generation import (
     outline_template,
 )
 from chat.llm_configuration import LLModel, LLMProvider
+from chat.presentation_storage import GENERATED_FOLDER, build_object_name
 from chat.tokens import count_approx_tokens
 from chat.tools.exceptions import ModelCannotRetry
 from chat.tools.generate_presentation import (
     DOWNLOAD_URL_EXPIRATION,
-    GENERATED_FOLDER,
     MAX_SLIDE_COUNT,
     StoredPresentation,
-    build_object_name,
     condense_sources,
     generate_presentation,
     update_presentation,
@@ -447,7 +448,7 @@ async def test_a_build_failure_is_a_server_side_soft_fail():
     ctx, _conversation, _user = await setup_context()
 
     with mock.patch(
-        "chat.tools.generate_presentation.build_presentation",
+        "chat.tasks.build_presentation",
         side_effect=PresentationBuildError("boom"),
     ):
         result = await run_tool(ctx)
@@ -461,15 +462,88 @@ async def test_a_storage_failure_soft_fails():
     """A deck that builds but cannot be stored soft-fails without a retry."""
     ctx, _conversation, _user = await setup_context()
 
-    with mock.patch(
-        "chat.tools.generate_presentation.store_presentation",
-        new_callable=mock.AsyncMock,
-        side_effect=Exception("boom"),
-    ):
+    with mock.patch("chat.tasks.store_deck", side_effect=Exception("boom")):
         result = await run_tool(ctx)
 
     assert isinstance(result, str)
     assert "could not be saved" in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("patched", "message"),
+    [
+        (
+            mock.patch("chat.tasks.build_presentation", side_effect=SoftTimeLimitExceeded()),
+            "too large to be processed",
+        ),
+        (
+            mock.patch("chat.tasks.build_presentation", side_effect=RuntimeError("Constats")),
+            "could not be completed",
+        ),
+        (
+            mock.patch("chat.tools.generate_presentation.PRESENTATION_RESULT_TIMEOUT_SECONDS", 0),
+            "could not be processed in time",
+        ),
+    ],
+    ids=["time_limit", "failed", "deadline"],
+)
+async def test_a_deck_the_task_could_not_build_is_explained(patched, message, json_logs):
+    """Each way the task gives up has its message, and no slide text is logged."""
+    ctx, _conversation, _user = await setup_context()
+
+    with patched:
+        result = await run_tool(ctx)
+
+    assert message in result
+    assert "Constats" not in str(json_logs())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "message", "revoked"),
+    [
+        (CeleryTimeoutError("slow"), "could not be processed in time", True),
+        (WorkerLostError("killed"), "could not be completed", False),
+    ],
+)
+async def test_a_build_without_an_answer_leaves_nothing_behind(error, message, revoked):
+    """The slides are not in the task arguments, and their exchange object is deleted."""
+    ctx, _conversation, _user = await setup_context()
+    task = mock.MagicMock()
+    task.delay.return_value.get.side_effect = error
+
+    with mock.patch("chat.tools.generate_presentation.build_deck_task", task):
+        result = await run_tool(ctx)
+
+    assert message in result
+    assert task.delay.return_value.revoke.called is revoked
+    task.delay.return_value.forget.assert_called_once()
+    assert "Constats" not in str(task.delay.call_args)
+    exchange_key = task.delay.call_args.args[0]
+    assert exchange_key.startswith("presentation-exchange/")
+    assert not await sync_to_async(default_storage.exists)(exchange_key)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_cleanup_does_not_lose_the_deck():
+    """
+    Neither storage failing to delete the exchange object, which the purge catches
+    up on, nor Redis failing to forget the result costs the user their link.
+    """
+    ctx, _conversation, _user = await setup_context()
+
+    with (
+        mock.patch("chat.presentation_storage.default_storage", wraps=default_storage) as storage,
+        mock.patch("celery.result.EagerResult.forget", side_effect=OSError("boom")) as forget,
+    ):
+        storage.delete.side_effect = OSError("boom")
+        result = await run_tool(ctx)
+
+    forget.assert_called_once()
+    storage.delete.assert_called_once()
+    assert result.metadata["url"] in result.return_value
+    await sync_to_async(default_storage.delete)(storage.delete.call_args.args[0])
 
 
 @pytest.mark.asyncio
@@ -1207,6 +1281,33 @@ async def test_a_template_with_too_much_text_is_refused():
         result = await run_tool(ctx, template_id=str(companion.id))
 
     assert "too much text to be used as a template" in result
+
+
+@pytest.mark.asyncio
+async def test_an_outline_over_its_time_limit_is_reported_before_the_agent_runs():
+    """The user is told their pptx is too large to process, and no generation is paid for."""
+    ctx, conversation, _user = await setup_context()
+    _template, companion = await add_template(conversation)
+    respond = mock.Mock()
+
+    with mock.patch("chat.tasks.outline_template", side_effect=SoftTimeLimitExceeded()):
+        result = await run_tool(ctx, respond=respond, template_id=str(companion.id))
+
+    assert "too large to be processed" in result
+    respond.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_storage_failure_does_not_blame_the_user_template():
+    """The user is asked to retry, not told that their pptx is damaged."""
+    ctx, conversation, _user = await setup_context()
+    _template, companion = await add_template(conversation)
+
+    # Not a botocore error: s3transfer raises its own once its retries run out.
+    with mock.patch("chat.tasks.read_user_template", side_effect=RuntimeError("boom")):
+        result = await run_tool(ctx, template_id=str(companion.id))
+
+    assert "could not be completed" in result
 
 
 @pytest.mark.asyncio

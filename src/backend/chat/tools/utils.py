@@ -1,15 +1,19 @@
 """Tool calling utilities for the chat agent."""
 
+import asyncio
 import functools
 import secrets
 import uuid
 from typing import Any, Callable, Iterable
 
 import structlog
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from pydantic import ValidationError
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.exceptions import ModelHTTPError, ToolFailed
 from pydantic_ai.messages import ToolCallPart
+
+from core.log_fields import safe_error_fields
 
 from chat import models
 from chat.docs_client import docs_document_url
@@ -49,6 +53,42 @@ def resolve_attachment_by_id(
             return attachment
 
     raise ModelRetry("document_id was not found among attached text documents.")
+
+
+def _clean_up_task(clean_up: Callable[[], Any]) -> None:
+    """Revoke or forget a task. Never raises: that would hide its result, or its timeout."""
+    try:
+        clean_up()
+    except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        logger.warning("task_clean_up_failed", **safe_error_fields(exc))
+
+
+def _publish_and_wait(task, args: tuple, timeout: float) -> Any:
+    """Publish a task, block on its result and clean up, all from the calling thread."""
+    async_result = task.delay(*args)
+    try:
+        return async_result.get(timeout=timeout)
+    except CeleryTimeoutError:
+        # Still queued: revoke so it doesn't run after the turn moved on. A
+        # running task is not stopped by revoke; its hard time limit caps it.
+        _clean_up_task(async_result.revoke)
+        raise
+    finally:
+        _clean_up_task(async_result.forget)
+
+
+async def wait_for_task(task, *args, timeout: float) -> Any:
+    """
+    Run a Celery task on a worker and return its result.
+
+    The publish, the wait and the clean-up are synchronous round trips, so they
+    run in a thread to keep the event loop free. It must be the same one: the
+    result keeps the Redis connection of the thread that published the task,
+    and two threads reading one connection corrupt each other's replies. Raises
+    Celery's ``TimeoutError`` when the result takes over ``timeout`` seconds,
+    queueing included, and whatever lost the task.
+    """
+    return await asyncio.to_thread(_publish_and_wait, task, args, timeout)
 
 
 def last_model_retry_soft_fail(

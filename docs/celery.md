@@ -20,7 +20,7 @@ Django app  --.delay()-->  Redis (broker, db 0)  -->  Celery worker  -->  runs t
   [Periodic tasks](#periodic-tasks).
 - **Result backend** — Redis db 0 (`CELERY_RESULT_BACKEND`). Results expire
   after `CELERY_RESULT_EXPIRES` seconds. The conversation document-parse,
-  tabular query and conversation re-index tasks read it. The summarization and debug tasks still write a result; the
+  tabular query, presentation and conversation re-index tasks read it. The summarization and debug tasks still write a result; the
   index and periodic tasks set `ignore_result=True`. See
   [Tasks and results](#tasks-and-results).
 
@@ -98,8 +98,8 @@ and `on_failure` callbacks all work without a result backend.
 
 A result backend exists (`CELERY_RESULT_BACKEND`), but a task returns a value
 only when a caller awaits it with `AsyncResult.get()`. The conversation
-document-parse, tabular query and conversation re-index tasks do this: the chat
-turn blocks on their result. `reindex_conversation_task` sets its own time
+document-parse, tabular query, presentation and conversation re-index tasks do
+this: the chat turn blocks on their result. `reindex_conversation_task` sets its own time
 limits, `REINDEX_TASK_SOFT_TIME_LIMIT` (480 s) and `REINDEX_TASK_TIME_LIMIT`
 (540 s), in `chat/constants.py`; the turn waits 10 s past the hard limit. The summarization and debug tasks
 are fire-and-forget but still write a result that expires unread. The index
@@ -111,6 +111,15 @@ the app can read it:
   related model (Postgres), polled via the API.
 - **Fine progress** (e.g. page 3/10 for a progress bar) → a Redis cache key
   keyed by the object id, polled via a small endpoint.
+
+`outline_user_template_task` and `build_deck_task` open the user's pptx and build
+the decks, which can take many times the size of the file in memory. Their limits
+are in `chat/constants.py`: 110 s soft, 120 s hard, and the tool waits 130 s, time
+spent in the queue included. Their arguments are only ids, storage keys and a
+deadline: the slides go through `presentation-exchange/` objects, because Celery
+logs the arguments of a task the worker does not know, as during a rolling deploy.
+The tool deletes these objects, and the hourly purge
+(`TABULAR_RESULTS_PURGE_CRON`) removes any left behind.
 
 Use `AsyncResult.get()` / `.status` for a new task only when a caller must
 await the return value directly; otherwise keep `ignore_result=True` and track
@@ -189,6 +198,43 @@ their own queue with `CELERY_TASK_ROUTES` and add a second
 (1800 s), defined in `chat/constants.py`, because the global
 `CELERY_TASK_SOFT_TIME_LIMIT` / `CELERY_TASK_TIME_LIMIT` (180 s / 300 s) are
 too short for a full de-index run.
+
+To keep memory-heavy decks away from the other tasks, give them their own queue
+and worker. Route them in `backend.envVars`:
+
+```yaml
+CELERY_TASK_ROUTES: '{"chat.tasks.build_deck_task": {"queue": "presentations"}, "chat.tasks.outline_user_template_task": {"queue": "presentations"}}'
+```
+
+Then add a worker to `backend.celeryWorkers`. The list in a values file replaces
+the default one, so keep the `default` entry, which serves the default queue:
+
+```yaml
+- name: presentations
+  replicas: 1
+  args: ["celery", "-A", "conversations.celery_app", "worker", "-l", "INFO", "-n", "conversations@%h", "-Q", "presentations", "--concurrency=1"]
+  resources:
+    limits:
+      memory: 3Gi
+  probes:
+    liveness:
+      exec:
+        command: ["/bin/sh", "-c", "celery -A conversations.celery_app inspect ping -d conversations@$HOSTNAME"]
+      initialDelaySeconds: 30
+      periodSeconds: 60
+      timeoutSeconds: 15
+      failureThreshold: 3
+    readiness:
+      exec:
+        command: ["/bin/sh", "-c", "celery -A conversations.celery_app inspect ping -d conversations@$HOSTNAME"]
+      initialDelaySeconds: 20
+      periodSeconds: 30
+      timeoutSeconds: 15
+      failureThreshold: 3
+```
+
+Add the worker before the route: nothing consumes the queue otherwise, and every
+deck times out.
 
 ## Deployment (Helm)
 

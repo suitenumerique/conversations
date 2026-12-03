@@ -1,15 +1,20 @@
 """Tests for chat tool utilities."""
 
+import asyncio
 import inspect
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import get_type_hints
+from unittest import mock
 
 import pytest
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.exceptions import ModelHTTPError
 
 from chat.tools.exceptions import ModelCannotRetry, UserContentModelRetry
-from chat.tools.utils import last_model_retry_soft_fail
+from chat.tools.utils import last_model_retry_soft_fail, wait_for_task
 
 
 def test_last_model_retry_soft_fail_preserves_function_metadata():
@@ -231,3 +236,43 @@ async def test_last_model_retry_soft_fail_does_not_log_user_content_reasons(capl
     ]
     assert caplog.records[0].msg["reason"] is None
     assert "salaire_secret" not in caplog.text
+
+
+class NewThreadExecutor(ThreadPoolExecutor):
+    """Run each call in a thread of its own, as a busy pool may do."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        """Submit to a new single-thread pool."""
+        return ThreadPoolExecutor(max_workers=1).submit(fn, *args, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_wait_for_task_talks_to_celery_from_one_thread():
+    """
+    A Celery result keeps the Redis connection of the thread that published it,
+    so using it from another thread could mix up the replies of two tasks.
+    """
+    asyncio.get_running_loop().set_default_executor(NewThreadExecutor())
+    threads = []
+
+    def record(outcome=None):
+        def call(*_args, **_kwargs):
+            threads.append(threading.current_thread())
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        return call
+
+    async_result = mock.Mock()
+    async_result.get.side_effect = record(CeleryTimeoutError("slow"))
+    async_result.revoke.side_effect = record()
+    async_result.forget.side_effect = record()
+    task = mock.Mock()
+    task.delay.side_effect = record(async_result)
+
+    with pytest.raises(CeleryTimeoutError):
+        await wait_for_task(task, "key", timeout=1)
+
+    assert len(threads) == 4  # delay, get, revoke, forget
+    assert len(set(threads)) == 1
