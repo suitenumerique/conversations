@@ -11,6 +11,7 @@ and this project adheres to
 ### Changed
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector
+- ⚡️(chat) send only the new message, not the whole conversation
 
 ### Security
 

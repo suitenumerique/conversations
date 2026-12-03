@@ -113,7 +113,8 @@ async def prepare_turn_inputs(
     model_supports_image = agent.configuration.supports_image
     ignored_images = []
     if not model_supports_image:
-        image_names = list_images(messages)
+        # The request carries only the new message: earlier turns come from storage.
+        image_names = list_images([*conversation.messages, messages[-1]])
         ignored_images += image_names
         if await project_has_image_attachments(conversation.project_id):
             ignored_images += ["images in the current project"]

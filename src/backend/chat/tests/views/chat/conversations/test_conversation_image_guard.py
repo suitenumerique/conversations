@@ -222,6 +222,33 @@ def test_image_kept_and_instruction_added_for_text_only_model(
     assert image_url in _persisted_image_urls(chat_conversation)
 
 
+def test_text_only_model_is_told_about_an_image_from_an_earlier_turn(
+    api_client, mock_ai_agent_service, text_only_llm
+):
+    """The request carries only the new message: earlier images come from storage."""
+    chat_conversation = ChatConversationFactory(owner__language="en-us", model_hrid="default-model")
+    api_client.force_login(chat_conversation.owner)
+
+    image_url = f"/media-key/{chat_conversation.pk}/sample.png"
+    turn1 = _image_message(
+        "What is in this image?",
+        attachments=[
+            FileUIPart(type="file", filename="sample.png", mediaType="image/png", url=image_url)
+        ],
+        msg_id="1",
+    )
+    _run_turn(api_client, mock_ai_agent_service, chat_conversation, turn1, _capturing_model({}))
+
+    turn2 = _image_message("And what colors are used?", msg_id="2")
+    captured: dict = {}
+    _run_turn(
+        api_client, mock_ai_agent_service, chat_conversation, turn2, _capturing_model(captured)
+    )
+
+    assert UNREADABLE_MARKER in captured["instructions"]
+    assert "sample.png" in captured["instructions"]
+
+
 def test_project_images_not_sent_but_instruction_added_for_text_only_model(
     api_client, mock_ai_agent_service, text_only_llm
 ):

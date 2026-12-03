@@ -350,6 +350,43 @@ describe('useChat against a backend stream', () => {
       false,
     );
   });
+
+  it('posts only the new message, not the whole conversation', async () => {
+    const chatBodies: { messages: UIMessage[] }[] = [];
+    fetchAPIMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('chat-cooldown')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ cooldown_seconds: 0 }),
+        });
+      }
+      chatBodies.push(JSON.parse(init!.body as string));
+      return Promise.resolve({ ok: true, body: streamOf(FULL_TURN) });
+    });
+
+    const { result } = renderHook(
+      () =>
+        useChat({
+          id: 'conv-1',
+          api: CHAT_API,
+          messages: [makeUserMessage('1', []), makeAssistantMessage('2')],
+        }),
+      { wrapper },
+    );
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'hello' });
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(chatBodies).toHaveLength(1);
+    expect(chatBodies[0].messages).toEqual([
+      expect.objectContaining({
+        role: 'user',
+        parts: [{ type: 'text', text: 'hello' }],
+      }),
+    ]);
+  });
 });
 
 // The force toggles are only worth anything if they reach the backend. The

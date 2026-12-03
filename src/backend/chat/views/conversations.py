@@ -327,6 +327,10 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         if not messages:
             return Response({"error": "No messages provided"}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Only the new message is used: the history is read from storage, never
+        # from what the client sends.
+        messages = messages[-1:]
+
         # Pin the model the first time the conversation is exercised. Existing
         # conversations keep their pinned model so a recovered main model never
         # moves a chat already in progress. A conditional UPDATE with
