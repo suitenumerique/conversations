@@ -1,7 +1,12 @@
 import { getCSRFToken } from '@/api';
 
 import { User } from './api/types';
-import { LOGIN_URL, LOGOUT_URL, PATH_AUTH_LOCAL_STORAGE } from './conf';
+import {
+  HOME_URL,
+  LOGIN_URL,
+  LOGOUT_URL,
+  PATH_AUTH_LOCAL_STORAGE,
+} from './conf';
 
 /** Safe email for display, since the API may return a null email. */
 export const getUserEmail = (user: User) => user.email ?? '';
@@ -19,8 +24,11 @@ export const getAuthUrl = () => {
 };
 
 export const setAuthUrl = () => {
-  if (window.location.pathname !== '/') {
-    localStorage.setItem(PATH_AUTH_LOCAL_STORAGE, window.location.pathname);
+  // The homepage is where an anonymous user lands, never the page they asked
+  // for: logging in from it must not replace the page remembered on the way.
+  const { pathname } = window.location;
+  if (pathname !== '/' && pathname !== HOME_URL) {
+    localStorage.setItem(PATH_AUTH_LOCAL_STORAGE, pathname);
   }
 };
 
