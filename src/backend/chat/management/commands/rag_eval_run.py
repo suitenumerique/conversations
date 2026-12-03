@@ -8,6 +8,7 @@ from chat.rag_evals.compare import IncomparableRunsError, compare_runs
 from chat.rag_evals.datasets import DATASETS, load_questions
 from chat.rag_evals.indexing import load_state
 from chat.rag_evals.metrics import KS
+from chat.rag_evals.passages import load_gold_passages
 from chat.rag_evals.rewrite import rewrite_queries
 from chat.rag_evals.search import (
     EvalAlbertRagBackend,
@@ -16,13 +17,23 @@ from chat.rag_evals.search import (
     retrieve,
 )
 
-COLUMNS = ("n", *(f"hit@{k}" for k in KS), "mrr", "empty_rate", "no_search")
+COLUMNS = (
+    "n",
+    *(f"hit@{k}" for k in KS),
+    "mrr",
+    "empty_rate",
+    "no_search",
+    "n_passage",
+    "passage@4",
+    "passage@10",
+    "passage@20",
+)
 
 
 class Command(BaseCommand):
     """Run the retrieval eval against the indexed eval collection."""
 
-    help = "Run the RAG retrieval eval (doc-level hit@k, MRR, latency)"
+    help = "Run the RAG retrieval eval (hit@k, MRR, passage@k, latency)"
 
     def add_arguments(self, parser):
         parser.add_argument("--dataset", choices=DATASETS, default="anssi")
@@ -58,15 +69,20 @@ class Command(BaseCommand):
             rewrite_model=None if options["no_rewrite"] else options["model"],
         )
         try:
-            state = load_state(options["index_name"] or dataset)
+            index_name = options["index_name"] or dataset
+            state = load_state(index_name)
             questions = load_questions(dataset)
+            gold_passages = load_gold_passages(questions, index_name)
             queries = (
                 rewrite_queries(questions, dataset, config.rewrite_model)
                 if config.rewrite_model
                 else None
             )
             results = retrieve(
-                EvalAlbertRagBackend(state.collection_id, config), questions, queries
+                EvalAlbertRagBackend(state.collection_id, config),
+                questions,
+                queries,
+                gold_passages=gold_passages,
             )
         except FileNotFoundError as error:
             raise CommandError(
@@ -102,8 +118,9 @@ class Command(BaseCommand):
         self.stdout.write(f"Search config: {config.label()}")
         self.stdout.write(f"{'':15}" + "".join(f"{column:>11}" for column in COLUMNS))
         for group, values in metrics.items():
-            row = "".join(f"{values[column]:>11.3f}" for column in COLUMNS[1:])
-            self.stdout.write(f"{group:15}{values['n']:>11}{row}")
+            cells = (values.get(column, "-") for column in COLUMNS)
+            row = "".join(f"{c:>11.3f}" if isinstance(c, float) else f"{c:>11}" for c in cells)
+            self.stdout.write(f"{group:15}{row}")
         self.stdout.write(
             f"Latency p50 {metrics['all']['latency_p50_ms']:.0f} ms, "
             f"p95 {metrics['all']['latency_p95_ms']:.0f} ms"
