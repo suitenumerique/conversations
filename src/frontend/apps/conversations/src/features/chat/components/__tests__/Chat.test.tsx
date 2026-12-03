@@ -8,10 +8,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { Mock } from 'vitest';
 
-import { fetchAPI } from '@/api';
+import { APIError, fetchAPI } from '@/api';
 import { ToastProvider } from '@/components/ToastProvider';
 import { getConversation } from '@/features/chat/api/useConversation';
 import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
@@ -512,5 +512,68 @@ describe('Chat connector notices', () => {
     expect(
       screen.queryByText('DataGouv could not be reached'),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('a conversation that no longer exists', () => {
+  const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
+
+  const LocationProbe = () => {
+    const location = useLocation();
+    return <div data-testid="location">{location.pathname}</div>;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePendingChatStore.setState({ input: '', files: null });
+  });
+
+  const renderAtDeletedConversation = () =>
+    render(
+      <MemoryRouter initialEntries={['/chat/deleted-conv']}>
+        <QueryClientProvider client={new QueryClient()}>
+          <CunninghamProvider>
+            <ToastProvider>
+              <Suspense fallback={null}>
+                <Routes>
+                  <Route
+                    path="/chat/:id"
+                    element={<Chat initialConversationId="deleted-conv" />}
+                  />
+                  <Route path="*" element={null} />
+                </Routes>
+                <LocationProbe />
+              </Suspense>
+            </ToastProvider>
+          </CunninghamProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+  it('drops the id from the URL to start a new conversation', async () => {
+    getConversationMock.mockRejectedValue(
+      new APIError('Failed to get the conversation', { status: 404 }),
+    );
+
+    renderAtDeletedConversation();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/),
+    );
+  });
+
+  it('keeps the URL when loading fails for another reason', async () => {
+    getConversationMock.mockRejectedValue(
+      new APIError('Failed to get the conversation', { status: 500 }),
+    );
+
+    renderAtDeletedConversation();
+
+    await waitFor(() => expect(getConversationMock).toHaveBeenCalled());
+    // Let the rejected fetch settle before checking nothing navigated.
+    await act(async () => {});
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/chat/deleted-conv',
+    );
   });
 });

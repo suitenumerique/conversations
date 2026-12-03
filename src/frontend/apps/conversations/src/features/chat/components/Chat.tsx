@@ -862,7 +862,14 @@ export const Chat = ({
             setConversationProjectId(conversation.project?.id ?? null);
             setHasInitialized(true);
           }
-        } catch {
+        } catch (error) {
+          if (!ignore && error instanceof APIError && error.status === 404) {
+            // The conversation was deleted (or never existed): every message
+            // sent to its id would fail. Drop the id from the URL so the user
+            // lands on a new conversation, without a history entry back to it.
+            void navigate('/', { replace: true });
+            return;
+          }
           // Optionally handle error (e.g., setInitialConversationMessages([]) or show error)
           if (!ignore) {
             setInitialConversationMessages([]);
