@@ -1,0 +1,96 @@
+# RAG retrieval eval
+
+Measures whether the Albert search returns the right document for each question of a dataset. Independent from the agent evals in `chat/evals/` (`make eval`).
+
+| Dataset | Questions | Documents | Tests |
+| --- | --- | --- | --- |
+| `anssi` (default) | 196 | 10 ANSSI guides (PDF) | parsing + search |
+| `service-public` | 300 | 3,572 Service-Public.fr pages (plain text) | search only |
+
+## First run
+
+Start with `service-public`: it needs no manual download and no OCR. Run the commands from the repository root.
+
+1. In `env.d/development/common`, set:
+   - `ALBERT_API_KEY`: your own key, as the collection is created in your Albert account.
+   - `LLM_DEFAULT_MODEL_HRID`: a working model of your LLM configuration. It writes the search queries (not needed with `--no-rewrite`).
+2. Install the dev dependencies (`pyarrow`):
+   ```bash
+   docker compose build app-dev
+   ```
+3. **`anssi` only**, before indexing:
+   - Open the [GSNC guide](https://cyber.gouv.fr/documents/388/secnumcloud-referentiel-exigences-v3.2.pdf) in a browser (scripts get an HTML page), save it, then move it to the corpus folder, which does not exist yet on a fresh clone. The other guides are downloaded automatically.
+     ```bash
+     mkdir -p src/backend/chat/rag_evals/data/corpus
+     mv <downloaded file> src/backend/chat/rag_evals/data/corpus/GSNC.pdf
+     ```
+   - In `env.d/development/common`, select the production parser and an OCR model of your LLM configuration:
+     ```ini
+     RAG_DOCUMENT_PARSER=chat.agent_rag.document_converter.parser.AdaptivePdfParser
+     OCR_HRID=<model hrid>
+     ```
+4. Index the documents, once per dataset (long):
+   ```bash
+   make rag-eval-index RAG_EVAL_ARGS="--dataset service-public"
+   make rag-eval-index RAG_EVAL_ARGS="--dataset anssi"
+   ```
+5. Run the eval, then make that run your baseline (baselines are local, none is committed):
+   ```bash
+   make rag-eval RAG_EVAL_ARGS="--dataset service-public --save --comment baseline"
+   make rag-eval-baseline RAG_EVAL_ARGS="--dataset service-public"
+   ```
+
+## Try a variant
+
+The run is compared with the dataset's baseline when there is one:
+
+```bash
+make rag-eval RAG_EVAL_ARGS="--dataset service-public --method hybrid --no-score-threshold --save --comment hybrid"
+```
+
+| Option | Default |
+| --- | --- |
+| `--method semantic\|lexical\|hybrid` | none sent, as in production (semantic) |
+| `--score-threshold <x>` or `--no-score-threshold` | 0.6, as in production |
+| `--limit <n>` | 20, to compute every k from one call |
+| `--model <hrid>` or `--no-rewrite` | `LLM_DEFAULT_MODEL_HRID` |
+| `--index-name <name>` | the dataset name |
+| `--against <run id \| latest \| baseline:<name>>` | `baseline:<dataset>` |
+
+To re-index (e.g. with another parser), delete `data/state/<dataset>.json`, or index under another `--index-name` and pass the same one to `make rag-eval`. The old Albert collection is not deleted.
+
+## Search queries
+
+By default, the conversation agent writes the query, with the production RAG tool and instructions. `--no-rewrite` searches the raw questions, to measure the search alone.
+
+- If the agent answers without searching, the search is forced and counted in `no_search`. Expect a higher rate than in production: the agent sees no attachment listing nor other tools.
+- Queries are cached in `data/rewrites/<dataset>/<model>.json`, and redrawn when the model or a production prompt changes. Delete the file to force it.
+
+## Reading the results
+
+Metrics are given for all questions and per question type, plus the p50 and p95 search latency:
+
+- **hit@k**: share of questions with a chunk of the gold document in the first k chunks (chunks, not distinct documents). Production uses k=4; k=5 matches the ANSSI eval.
+- **mrr**: mean of 1 / rank of the first gold chunk.
+- **empty_rate**: share of questions with no result above the threshold (counted as misses).
+- **no_search**: share of questions the agent answered without searching.
+
+Deltas are candidate minus reference. `*` marks p < 0.05 (paired permutation test; hit@4, hit@5 and mrr on `all` only).
+
+The comparison is refused when the question sets differ. It only warns when the query model, Albert models, collection, parser or indexing date changed: re-run the baseline before trusting the delta.
+
+## Dataset notes
+
+Local files are all gitignored: `data/` (sources, parsed Markdown, index state), `runs/<dataset>/` and `baselines/<dataset>.json`.
+
+**`anssi`**, from [`betagouv/anssi-recommandations-cyber-data`](https://github.com/betagouv/anssi-recommandations-cyber-data):
+
+- Pinned to `SOURCE_COMMIT` in `anssi.py`. The obsolete GHOM guide is dropped.
+- **Do not commit the data**: the repository is Apache-2.0, but the questions CSV says "fourni à des fins de développement uniquement", and we have not confirmed with ANSSI whether that restricts reuse.
+- The guide URLs of the CSV are dead; `anssi.py` maps them to the current ones. If a guide moves again, save it as `data/corpus/<REF>.pdf`: local files are used first.
+- SHA-256 of the `GSNC.pdf` used for the baseline: `4d0f37a84f53321ffd210f7b85f02d79b6ff9df75b98aef4d9345109c5d9dbae`.
+
+**`service-public`**, from [`AgentPublic/service-public`](https://huggingface.co/datasets/AgentPublic/service-public) (Licence Ouverte 2.0):
+
+- Pinned to `SNAPSHOT` in `service_public.py` (about 200 MB, downloaded on first use).
+- Each question is the title of its gold page and appears in no page body. Pages are indexed without their title, so the search must find the page that answers, not the matching title.

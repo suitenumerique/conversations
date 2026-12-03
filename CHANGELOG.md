@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(back) add a retrieval eval on ANSSI and Service-Public Q/A (make rag-eval)
+
 ### Changed
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector
