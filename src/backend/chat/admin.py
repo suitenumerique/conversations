@@ -1,8 +1,10 @@
 """Admin classes and registrations for chat application."""
 
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.db.models import (
     BigIntegerField,
+    Count,
     Exists,
     F,
     Func,
@@ -12,6 +14,7 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Coalesce, Length
+from django.forms.models import BaseInlineFormSet
 from django.template.defaultfilters import filesizeformat
 
 from . import models
@@ -314,11 +317,111 @@ class ModelHealthAdmin(admin.ModelAdmin):
         set_model_health(obj.provider, obj.model_id, obj.status)
 
 
+class ChatProjectAccessFormSet(BaseInlineFormSet):
+    """Refuse role changes that leave the project's existing accesses without an owner."""
+
+    def clean(self):
+        super().clean()
+        if not self.initial_forms:  # a project being added gets its creator as owner
+            return
+        # The check below must only count rows that save into this project's accesses.
+        # Rows sharing an id all save into the same access, the last one winning, and a
+        # row with the id of another project's access is not saved: either would let an
+        # owner row hide the demotion of the only owner.
+        access_ids = [form.instance.pk for form in self.initial_forms]
+        project_access_ids = {access.pk for access in self.get_queryset()}
+        if len(access_ids) != len(set(access_ids)) or not project_access_ids.issuperset(access_ids):
+            raise ValidationError(
+                "An access is listed twice or belongs to another project: "
+                "reload the page and try again."
+            )
+        if not any(
+            form.cleaned_data.get("role") == models.ProjectRoleChoices.OWNER
+            for form in self.initial_forms
+        ):
+            raise ValidationError(
+                "A project needs at least one owner: add the new owner, save, "
+                "then change this role."
+            )
+
+
+class ChatProjectAccessInline(admin.TabularInline):
+    """Users of a project and their role, listed on the project change page.
+
+    The user of an existing access is shown as text: an autocomplete widget on every
+    row would fetch its user in one query per row. Users are added in
+    `ChatProjectAccessAddInline`.
+
+    Accesses cannot be deleted here: removing a user also has to take their
+    conversations out of the project, which a deleted row would not do.
+    """
+
+    model = models.ChatProjectAccess
+    formset = ChatProjectAccessFormSet
+    can_delete = False
+    extra = 0
+    fields = ("user", "role", "created_at")
+    readonly_fields = ("user", "created_at")
+
+    def get_queryset(self, request):
+        """`user` is rendered on every row, so fetch it in the same query."""
+        return super().get_queryset(request).select_related("user")
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class ChatProjectAccessAddFormSet(BaseInlineFormSet):
+    """Refuse adding a user who already has an access to the project.
+
+    The rows of this inline start empty, so Django's own uniqueness check only compares
+    them with each other: a user already in the project would only fail when saved.
+    """
+
+    def clean(self):
+        super().clean()
+        added = [
+            form
+            for form in self.forms
+            if form.cleaned_data.get("user") and not self._should_delete_form(form)
+        ]
+        existing = set(
+            models.ChatProjectAccess.objects.filter(
+                project_id=self.instance.pk, user__in=[form.cleaned_data["user"] for form in added]
+            ).values_list("user_id", flat=True)
+        )
+        for form in added:
+            if form.cleaned_data["user"].pk in existing:
+                form.add_error("user", "This user already has an access to this project.")
+
+
+class ChatProjectAccessAddInline(admin.TabularInline):
+    """Empty rows to give users an access to the project."""
+
+    model = models.ChatProjectAccess
+    formset = ChatProjectAccessAddFormSet
+    extra = 0
+    autocomplete_fields = ("user",)
+    fields = ("user", "role")
+    verbose_name_plural = "add users"
+
+    def get_queryset(self, request):
+        """Existing accesses are listed by `ChatProjectAccessInline`."""
+        return super().get_queryset(request).none()
+
+
 @admin.register(models.ChatProject)
 class ChatProjectAdmin(admin.ModelAdmin):
-    """Admin class for the ChatProject model"""
+    """
+    Admin class for the ChatProject model.
 
-    search_fields = ("id", "title")
+    Rights come from the accesses inline, not from `owner`, which only records who
+    created the project: it is read-only once the project exists, and a project
+    created here gives its creator the owner role.
+    """
+
+    inlines = (ChatProjectAccessInline, ChatProjectAccessAddInline)
+    search_fields = ("id", "title", "accesses__user__email")
     ordering = ("-updated_at",)
     date_hierarchy = "created_at"
     list_filter = ("color", "icon")
@@ -328,9 +431,78 @@ class ChatProjectAdmin(admin.ModelAdmin):
         "id",
         "title",
         "owner",
+        "users_count",
         "collection_id",
         "icon",
         "color",
         "created_at",
         "updated_at",
     )
+
+    def get_queryset(self, request):
+        """Count each project's users in the changelist query.
+
+        A subquery, not `Count("accesses")`: an aggregate would join and group every
+        query of the page, the pagination counts included, while Django leaves an
+        unused subquery out of them.
+        """
+        users_count = (
+            models.ChatProjectAccess.objects.filter(project=OuterRef("pk"))
+            .values("project")
+            .annotate(count=Count("pk"))
+            .values("count")
+        )
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(users_count=Coalesce(Subquery(users_count), Value(0)))
+        )
+
+    def get_search_results(self, request, queryset, search_term):
+        """Drop the duplicates a search on users' emails makes, without `DISTINCT`.
+
+        Django would add `DISTINCT` over every column, `llm_instructions` included;
+        filtering on the matching ids keeps one row per project instead.
+        """
+        matches, may_have_duplicates = super().get_search_results(request, queryset, search_term)
+        if not may_have_duplicates:
+            return matches, False
+        return queryset.filter(pk__in=matches.values("pk")), False
+
+    @admin.display(description="Users", ordering="users_count")
+    def users_count(self, obj):
+        """Number of users with an access to the project."""
+        return obj.users_count
+
+    def get_object(self, request, object_id, from_field=None):
+        """Lock the project and its accesses before a POST reads them.
+
+        The admin runs the whole POST in one transaction, so the lock covers the owner
+        check of `ChatProjectAccessFormSet` and the saves after it: two people editing
+        roles at the same time cannot leave the project without an owner.
+        """
+        obj = super().get_object(request, object_id, from_field)
+        if obj is not None and request.method == "POST":
+            models.ChatProject.objects.select_for_update().filter(pk=obj.pk).first()
+            list(models.ChatProjectAccess.objects.select_for_update().filter(project=obj))
+        return obj
+
+    def get_readonly_fields(self, request, obj=None):
+        """The creator is set when the project is created, never moved afterwards."""
+        if obj is not None:
+            return ("owner",)
+        return ()
+
+    def save_related(self, request, form, formsets, change):
+        """Give the creator of a project added here the owner role.
+
+        Runs after the inline is saved, so the creator ends up owner even when the
+        inline also listed them with a lower role.
+        """
+        super().save_related(request, form, formsets, change)
+        if not change:
+            models.ChatProjectAccess.objects.update_or_create(
+                project=form.instance,
+                user=form.instance.owner,
+                defaults={"role": models.ProjectRoleChoices.OWNER},
+            )
