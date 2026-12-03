@@ -22,6 +22,7 @@ from django.core.files.storage import default_storage
 import pptx
 import pytest
 from asgiref.sync import sync_to_async
+from celery.exceptions import SoftTimeLimitExceeded
 from pydantic_ai import ModelResponse, RunContext
 from pydantic_ai.exceptions import AgentRunError, ModelHTTPError, ModelRetry
 from pydantic_ai.messages import (
@@ -1207,6 +1208,20 @@ async def test_a_template_with_too_much_text_is_refused():
         result = await run_tool(ctx, template_id=str(companion.id))
 
     assert "too much text to be used as a template" in result
+
+
+@pytest.mark.asyncio
+async def test_an_outline_over_its_time_limit_is_reported_before_the_agent_runs():
+    """The user is told their pptx is too large to process, and no generation is paid for."""
+    ctx, conversation, _user = await setup_context()
+    _template, companion = await add_template(conversation)
+    respond = mock.Mock()
+
+    with mock.patch("chat.tasks.outline_template", side_effect=SoftTimeLimitExceeded()):
+        result = await run_tool(ctx, respond=respond, template_id=str(companion.id))
+
+    assert "too large to be processed" in result
+    respond.assert_not_called()
 
 
 @pytest.mark.asyncio

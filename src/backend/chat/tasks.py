@@ -3,6 +3,7 @@
 import io
 import json
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ import structlog
 from asgiref.sync import async_to_sync
 from botocore.exceptions import BotoCoreError, ClientError
 from celery.exceptions import SoftTimeLimitExceeded
+from pydantic import TypeAdapter
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
@@ -35,6 +37,9 @@ from chat.agents.history_processors import (
 from chat.constants import (
     DEINDEX_TASK_SOFT_TIME_LIMIT,
     DEINDEX_TASK_TIME_LIMIT,
+    PRESENTATION_TASK_SOFT_TIME_LIMIT,
+    PRESENTATION_TASK_TIME_LIMIT,
+    PRESENTATION_WRITE_MARGIN_SECONDS,
     REINDEX_TASK_SOFT_TIME_LIMIT,
     REINDEX_TASK_TIME_LIMIT,
     SUMMARIZATION_TASK_SOFT_TIME_LIMIT,
@@ -49,8 +54,15 @@ from chat.constants import (
     TABULAR_TASK_TIME_LIMIT,
     TEXT_MIME_PREFIX,
 )
+from chat.file_generation import TemplateOutline, outline_template
 from chat.llm_configuration import get_model_configuration
 from chat.models import AttachmentStatus, ChatConversation, ChatConversationAttachment
+from chat.presentation_storage import (
+    UserTemplateDeletedError,
+    UserTemplateTooLargeError,
+    read_user_template,
+    write_exchange,
+)
 from chat.tabular import (
     TableQuery,
     TabularError,
@@ -386,3 +398,74 @@ def purge_tabular_results_task():
             # the next run retries.
             continue
     logger.info("tabular_results_purged", deleted=deleted)
+
+
+class PresentationTaskError(Exception):
+    """A presentation task cannot go on; `error` is the code its tool turns into a message."""
+
+    def __init__(self, error: str):
+        super().__init__(error)
+        self.error = error
+
+
+def _check_presentation_deadline(deadline: float) -> None:
+    """Stop when the tool is about to give up: nobody would use what is written."""
+    if time.time() > deadline - PRESENTATION_WRITE_MARGIN_SECONDS:
+        raise PresentationTaskError("deadline")
+
+
+def _presentation_result(produce: Callable[[], str]) -> dict:
+    """Run a presentation task's work and report the key it returns, or why there is none.
+
+    Never raises: an exception would put its message, which can quote the user's
+    slides, in Redis and in the Celery failure log.
+    """
+    try:
+        return {"key": produce(), "error": None}
+    except SoftTimeLimitExceeded:
+        logger.warning("presentation_task_time_limit")
+        return {"key": None, "error": "time_limit"}
+    except PresentationTaskError as exc:
+        return {"key": None, "error": exc.error}
+    except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        logger.error("presentation_task_failed", **safe_error_fields(exc))
+        return {"key": None, "error": "failed"}
+
+
+def _use_user_template[T](key: str, use: Callable[[bytes], T], failure_event: str) -> T:
+    """Read a user template and hand it to `use`, telling a bad file from a storage failure."""
+    try:
+        return use(read_user_template(key))
+    except SoftTimeLimitExceeded, BotoCoreError, ClientError:
+        raise
+    except UserTemplateDeletedError as exc:
+        raise PresentationTaskError("template_deleted") from exc
+    except UserTemplateTooLargeError as exc:
+        raise PresentationTaskError("template_too_large") from exc
+    except Exception as exc:
+        # Not the traceback: a parsing error can quote the user's slides.
+        logger.warning(failure_event, **safe_error_fields(exc))
+        raise PresentationTaskError("template_unusable") from exc
+
+
+@app.task(
+    soft_time_limit=PRESENTATION_TASK_SOFT_TIME_LIMIT, time_limit=PRESENTATION_TASK_TIME_LIMIT
+)
+def outline_user_template_task(user_template_key: str, deadline: float) -> dict:
+    """Describe a user template for the presentation agent.
+
+    Enqueued by the presentation tools, which block on the result until `deadline`
+    (epoch seconds). Opening a pptx can take many times its size in memory, so it
+    is done here, off the web worker. Returns `{"key", "error"}`: the outline is
+    the JSON object at `key`, which the tool deletes once read.
+    """
+
+    def produce() -> str:
+        _check_presentation_deadline(deadline)
+        outline = _use_user_template(
+            user_template_key, outline_template, "presentation_template_unreadable"
+        )
+        _check_presentation_deadline(deadline)
+        return write_exchange(TypeAdapter(TemplateOutline).dump_json(outline))
+
+    return _presentation_result(produce)
