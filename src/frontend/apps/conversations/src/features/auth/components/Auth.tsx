@@ -7,7 +7,7 @@ import { useConfig } from '@/core';
 import { HOME_URL } from '../conf';
 import { useAuth } from '../hooks';
 import { attemptSilentLogin, canAttemptSilentLogin } from '../silentLogin';
-import { getAuthUrl, gotoLogin } from '../utils';
+import { getAuthUrl, gotoLogin, setAuthUrl } from '../utils';
 
 export const Auth = ({ children }: PropsWithChildren) => {
   const { isLoading, pathAllowed, isFetchedAfterMount, authenticated } =
@@ -40,6 +40,8 @@ export const Auth = ({ children }: PropsWithChildren) => {
   /**
    * If the user is not authenticated and the path is not allowed,
    * try silent login first, then fall back to the login page.
+   * Every branch leaves the requested page (the identity provider sends back
+   * to the root), so remember it first.
    */
   if (!authenticated && !pathAllowed) {
     if (isConfigLoading) {
@@ -49,6 +51,7 @@ export const Auth = ({ children }: PropsWithChildren) => {
         </Box>
       );
     }
+    setAuthUrl();
     if (config?.FRONTEND_SILENT_LOGIN_ENABLED && canAttemptSilentLogin()) {
       attemptSilentLogin(30);
     } else if (config?.FRONTEND_HOMEPAGE_FEATURE_ENABLED) {
