@@ -16,6 +16,10 @@ and this project adheres to
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
 
+### Changed
+
+- ♻️(back) build presentations in a Celery task
+
 ### Fixed
 
 - 🐛(back) cite each source once per turn, Docs documents by URL #982
