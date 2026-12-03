@@ -5,7 +5,11 @@ interface PendingChatState {
   files: FileList | null;
   projectId: string | null;
   hasProjectInstructions: boolean;
+  // False when the message is only handed back to the composer, for the user
+  // to send (or not) themselves.
+  autoSubmit: boolean;
   setPendingChat: (input: string, files: FileList | null) => void;
+  restorePendingChat: (input: string, files: FileList | null) => void;
   setProjectId: (id: string | null) => void;
   setHasProjectInstructions: (value: boolean) => void;
   clearPendingInput: () => void;
@@ -17,7 +21,10 @@ export const usePendingChatStore = create<PendingChatState>((set) => ({
   files: null,
   projectId: null,
   hasProjectInstructions: false,
-  setPendingChat: (input, files) => set({ input, files }),
+  autoSubmit: true,
+  setPendingChat: (input, files) => set({ input, files, autoSubmit: true }),
+  restorePendingChat: (input, files) =>
+    set({ input, files, autoSubmit: false }),
   setProjectId: (id) => set({ projectId: id }),
   setHasProjectInstructions: (value) => set({ hasProjectInstructions: value }),
   clearPendingInput: () =>
@@ -25,6 +32,7 @@ export const usePendingChatStore = create<PendingChatState>((set) => ({
       input: '',
       files: null,
       hasProjectInstructions: false,
+      autoSubmit: true,
     }),
   clearPendingChat: () =>
     set({
@@ -32,5 +40,6 @@ export const usePendingChatStore = create<PendingChatState>((set) => ({
       files: null,
       projectId: null,
       hasProjectInstructions: false,
+      autoSubmit: true,
     }),
 }));

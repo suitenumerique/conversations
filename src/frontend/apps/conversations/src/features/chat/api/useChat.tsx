@@ -19,6 +19,9 @@ import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferenc
 // from the ingress (an HTML page) as well as from the backend, so it is told
 // apart here, by status, and reported as a code the chat knows.
 export const REQUEST_TOO_LARGE_ERROR = 'request_too_large';
+// A 404 means the conversation is gone (deleted from another tab or device
+// while this page stayed open): sending to it again cannot work.
+export const CONVERSATION_NOT_FOUND_ERROR = 'conversation_not_found';
 
 const fetchAPIAdapter = async (
   input: RequestInfo | URL,
@@ -62,6 +65,9 @@ const fetchAPIAdapter = async (
   const response = await fetchAPI(url, init);
   if (response.status === 413) {
     throw new Error(REQUEST_TOO_LARGE_ERROR);
+  }
+  if (response.status === 404) {
+    throw new Error(CONVERSATION_NOT_FOUND_ERROR);
   }
   return response;
 };

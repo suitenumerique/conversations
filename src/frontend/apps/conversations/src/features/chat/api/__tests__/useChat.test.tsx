@@ -11,6 +11,7 @@ import { fetchAPI } from '@/api';
 import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 
 import {
+  CONVERSATION_NOT_FOUND_ERROR,
   REQUEST_TOO_LARGE_ERROR,
   isConnectorUnavailableEvent,
   isImagesSkippedEvent,
@@ -409,6 +410,26 @@ describe('useChat on a 413', () => {
 
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ message: REQUEST_TOO_LARGE_ERROR }),
+    );
+  });
+});
+
+describe('useChat on a 404', () => {
+  it('reports the conversation_not_found code to onError', async () => {
+    mockFetchAPI(() => ({
+      ok: false,
+      status: 404,
+      text: () => Promise.resolve('{"detail":"Not found."}'),
+    }));
+    const onError = vi.fn();
+
+    const { result } = renderUseChat({ onError });
+
+    await sendHello(result);
+    await waitFor(() => expect(result.current.status).toBe('error'));
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: CONVERSATION_NOT_FOUND_ERROR }),
     );
   });
 });

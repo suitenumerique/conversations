@@ -35,6 +35,7 @@ import { useReindexProjectAttachment } from '@/features/attachments/api/useReind
 import { useUploadFile } from '@/features/attachments/hooks/useUploadFile';
 import { getUploadContentType } from '@/features/attachments/utils/fileTypes';
 import {
+  CONVERSATION_NOT_FOUND_ERROR,
   ImagesSkippedEventKind,
   REQUEST_TOO_LARGE_ERROR,
   stampImagesSkippedOnLatestUserMessage,
@@ -89,6 +90,23 @@ export const REMOTE_STREAM_POLL_MS = 3000;
 
 const imagesBannerStorageKey = (conversationId: string) =>
   `${IMAGES_BANNER_STORAGE_PREFIX}${conversationId}`;
+
+const joinDrafts = (...texts: (string | undefined)[]) =>
+  texts.filter((text) => text?.trim()).join('\n\n');
+
+// The files of a sent message stay in the composer for a moment after the
+// send: the same file in both lists is kept once.
+const mergeFiles = (
+  ...lists: (FileList | null | undefined)[]
+): FileList | null => {
+  const files = [...new Set(lists.flatMap((list) => Array.from(list ?? [])))];
+  if (files.length === 0) {
+    return null;
+  }
+  const dataTransfer = new DataTransfer();
+  files.forEach((file) => dataTransfer.items.add(file));
+  return dataTransfer.files;
+};
 
 // Define Attachment type locally (mirroring backend structure)
 export interface Attachment {
@@ -238,10 +256,15 @@ export const Chat = ({
   // switch (A -> B) can be told apart from the other reasons the effect below
   // re-runs.
   const loadedConversationIdRef = useRef(initialConversationId);
-  const lastSubmissionRef = useRef<{
-    input: string;
-    files: FileList | null;
-  } | null>(null);
+  // One per chat instance, which `useChat` rebuilds whenever this id changes. A
+  // chat keeps the error handler of the render that created it, so a late
+  // failure reads the submission of its own chat, not one sent since in
+  // another conversation.
+  const chatId = conversationId ?? 'new';
+  const lastSubmissionRef = useMemo<{
+    chatId: string;
+    current: { input: string; files: FileList | null } | null;
+  }>(() => ({ chatId, current: null }), [chatId]);
   // A message refused as too large is left on screen, but every request
   // carries the whole list: it is taken off at the next send, or the next
   // message would be refused with it.
@@ -272,7 +295,9 @@ export const Chat = ({
     files: pendingFiles,
     projectId: pendingProjectId,
     hasProjectInstructions,
+    autoSubmit: pendingAutoSubmit,
     setPendingChat,
+    restorePendingChat,
     setProjectId,
     setHasProjectInstructions,
     clearPendingInput,
@@ -343,6 +368,31 @@ export const Chat = ({
       return;
     }
 
+    // The conversation was deleted while this page stayed open. Move to a new
+    // conversation and hand the message back to its composer: sending it is
+    // left to the user, since the answer would lack the earlier exchanges.
+    if (error.message === CONVERSATION_NOT_FOUND_ERROR) {
+      // A late failure from a conversation the user has already left: the one
+      // on screen is fine, there is nothing to recover.
+      if (conversationId !== activeConversationIdRef.current) {
+        return;
+      }
+      // What was typed while the send was on its way goes along, after the
+      // rejected message: neither is lost, neither is sent.
+      restorePendingChat(
+        joinDrafts(lastSubmissionRef.current?.input, draftRef.current.input),
+        mergeFiles(lastSubmissionRef.current?.files, draftRef.current.files),
+      );
+      showToast(
+        'info',
+        t('This conversation no longer exists.'),
+        undefined,
+        5000,
+      );
+      void navigate('/', { replace: true });
+      return;
+    }
+
     // Sending cleared the input: put the message back so it can be shortened
     // and sent again. Its bubble stays until then: taking it off the list
     // right after it was added flashes it and scrolls the view back.
@@ -377,6 +427,24 @@ export const Chat = ({
     [],
   );
 
+  // What the composer holds now, for the history fetch to hand back if the
+  // conversation turns out to be gone: that effect only sees its first render.
+  const draftRef = useRef({ input, files });
+  draftRef.current = { input, files };
+
+  // The conversation on screen, or null once the page is gone. A chat keeps
+  // the error handler of the render that created it, so its failure can land
+  // after the user moved to another conversation.
+  const activeConversationIdRef = useRef<string | null | undefined>(
+    conversationId,
+  );
+  useEffect(() => {
+    activeConversationIdRef.current = conversationId;
+    return () => {
+      activeConversationIdRef.current = null;
+    };
+  }, [conversationId]);
+
   // Deliberately not memoized: the hook keeps the latest handler in a ref, so a
   // fresh closure each render is what keeps `setMessages` pointing at the
   // current conversation's chat.
@@ -406,7 +474,7 @@ export const Chat = ({
     // `useChat` rebuilds the chat whenever its id differs from the instance's,
     // and an instance with no id gets a generated one - so `undefined` never
     // matches and the new-chat screen would rebuild on every render.
-    id: conversationId ?? 'new',
+    id: chatId,
     messages: initialConversationMessages,
     api: apiUrl,
     onError: onErrorChat,
@@ -794,7 +862,9 @@ export const Chat = ({
       if (pendingFiles) {
         setFiles(pendingFiles);
       }
-      setShouldAutoSubmit(true);
+      if (pendingAutoSubmit) {
+        setShouldAutoSubmit(true);
+      }
     }
     // Clear input/files but keep projectId alive until conversation is created
     clearPendingInput();
@@ -890,7 +960,16 @@ export const Chat = ({
             setConversationProjectId(conversation.project?.id ?? null);
             setHasInitialized(true);
           }
-        } catch {
+        } catch (error) {
+          if (!ignore && error instanceof APIError && error.status === 404) {
+            // The conversation was deleted (or never existed): every message
+            // sent to its id would fail. Drop the id from the URL so the user
+            // lands on a new conversation, without a history entry back to it.
+            // Whatever the composer holds goes along, not sent.
+            restorePendingChat(draftRef.current.input, draftRef.current.files);
+            void navigate('/', { replace: true });
+            return;
+          }
           // Optionally handle error (e.g., setInitialConversationMessages([]) or show error)
           if (!ignore) {
             setInitialConversationMessages([]);

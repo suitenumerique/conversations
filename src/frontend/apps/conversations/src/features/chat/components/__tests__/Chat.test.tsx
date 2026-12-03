@@ -8,10 +8,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
-import { MemoryRouter } from 'react-router';
+import type { ReactNode } from 'react';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  useParams,
+} from 'react-router';
 import type { Mock } from 'vitest';
 
-import { fetchAPI } from '@/api';
+import { APIError, fetchAPI } from '@/api';
 import { ToastProvider } from '@/components/ToastProvider';
 import { getConversation } from '@/features/chat/api/useConversation';
 import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
@@ -70,8 +79,9 @@ vi.mock('@/features/chat/api/useAssistantHealth', () => ({
 vi.mock('@/features/chat/api/useLLMConfiguration', () => ({
   useLLMConfiguration: () => ({ data: { models: [] } }),
 }));
+const createChatConversationMock = vi.hoisted(() => vi.fn());
 vi.mock('@/features/chat/api/useCreateConversation', () => ({
-  useCreateChatConversation: () => ({ mutate: vi.fn() }),
+  useCreateChatConversation: () => ({ mutate: createChatConversationMock }),
 }));
 vi.mock('@/features/attachments/api/useProjectAttachments', () => ({
   useProjectAttachments: () => ({ data: undefined }),
@@ -135,8 +145,8 @@ const HISTORY = [
   },
 ];
 
-const chatTree = (conversationId: string | undefined) => (
-  <MemoryRouter>
+const withProviders = (children: ReactNode, initialEntries?: string[]) => (
+  <MemoryRouter initialEntries={initialEntries}>
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -144,14 +154,15 @@ const chatTree = (conversationId: string | undefined) => (
     >
       <CunninghamProvider>
         <ToastProvider>
-          <Suspense fallback={null}>
-            <Chat initialConversationId={conversationId} />
-          </Suspense>
+          <Suspense fallback={null}>{children}</Suspense>
         </ToastProvider>
       </CunninghamProvider>
     </QueryClientProvider>
   </MemoryRouter>
 );
+
+const chatTree = (conversationId: string | undefined) =>
+  withProviders(<Chat initialConversationId={conversationId} />);
 
 const renderChat = (conversationId: string | undefined = 'conv-1') =>
   render(chatTree(conversationId));
@@ -614,6 +625,232 @@ describe('Chat connector notices', () => {
     );
     expect(
       screen.queryByText('DataGouv could not be reached'),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('a conversation that no longer exists', () => {
+  const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
+
+  const LocationProbe = () => {
+    const location = useLocation();
+    const navigationType = useNavigationType();
+    return (
+      <>
+        <div data-testid="location">{location.pathname}</div>
+        <div data-testid="navigation-type">{navigationType}</div>
+      </>
+    );
+  };
+
+  // Moves the page elsewhere, as a click in the left panel would.
+  let goTo: (path: string) => void = () => {};
+  const NavigateProbe = () => {
+    const navigate = useNavigate();
+    goTo = (path) => void navigate(path);
+    return null;
+  };
+
+  // Like the conversation page: one Chat, fed the id from the URL.
+  const ChatAtUrl = () => {
+    const { id } = useParams();
+    return <Chat initialConversationId={id} />;
+  };
+
+  const expectReplacedBy = async (pathname: RegExp | string) => {
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(pathname),
+    );
+    // No history entry back to the conversation that is gone.
+    expect(screen.getByTestId('navigation-type')).toHaveTextContent('REPLACE');
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePendingChatStore.setState({ input: '', files: null, autoSubmit: true });
+  });
+
+  const renderAtDeletedConversation = () =>
+    render(
+      withProviders(
+        <>
+          <Routes>
+            <Route path="/chat/:id" element={<ChatAtUrl />} />
+            {/* Keyed apart: the app renders the two routes through different
+                pages, so moving between them remounts Chat. */}
+            <Route
+              path="/"
+              element={<Chat key="new" initialConversationId={undefined} />}
+            />
+          </Routes>
+          <LocationProbe />
+          <NavigateProbe />
+        </>,
+        ['/chat/deleted-conv'],
+      ),
+    );
+
+  it('drops the id from the URL to start a new conversation', async () => {
+    getConversationMock.mockRejectedValue(
+      new APIError('Failed to get the conversation', { status: 404 }),
+    );
+
+    renderAtDeletedConversation();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/),
+    );
+    expect(screen.getByTestId('navigation-type')).toHaveTextContent('REPLACE');
+  });
+
+  it('hands what was typed meanwhile to the new conversation', async () => {
+    let failLoading: () => void = () => {};
+    getConversationMock.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        failLoading = () =>
+          reject(
+            new APIError('Failed to get the conversation', { status: 404 }),
+          );
+      }),
+    );
+
+    renderAtDeletedConversation();
+    await userEvent.type(screen.getByRole('textbox'), 'A draft');
+    await act(async () => {
+      failLoading();
+    });
+
+    await expectReplacedBy(/^\/$/);
+    await waitFor(() =>
+      expect(screen.getByRole('textbox')).toHaveValue('A draft'),
+    );
+    expect(createChatConversationMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the URL when loading fails for another reason', async () => {
+    getConversationMock.mockRejectedValue(
+      new APIError('Failed to get the conversation', { status: 500 }),
+    );
+
+    renderAtDeletedConversation();
+
+    await waitFor(() => expect(getConversationMock).toHaveBeenCalled());
+    // Let the rejected fetch settle before checking nothing navigated.
+    await act(async () => {});
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/chat/deleted-conv',
+    );
+  });
+
+  const NOT_FOUND = {
+    ok: false,
+    status: 404,
+    text: () => Promise.resolve('{"detail":"Not found."}'),
+  };
+
+  // Sends to the deleted conversation get their 404 only once the returned
+  // function is called; sends elsewhere are answered.
+  const holdNotFound = () => {
+    let fail: () => void = () => {};
+    const notFound = new Promise((resolve) => {
+      fail = () => resolve(NOT_FOUND);
+    });
+    mockFetchAPI((url) =>
+      url.startsWith('chats/deleted-conv/')
+        ? notFound
+        : { ok: true, body: streamOf(ANSWER_STREAM) },
+    );
+    return () => act(async () => fail());
+  };
+
+  // Deleted from another tab while this one stayed open: the history loads
+  // fine, and only the send finds out.
+  const openAndAsk = async (text: string) => {
+    getConversationMock.mockResolvedValue({ messages: HISTORY });
+    renderAtDeletedConversation();
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+    await act(async () => {
+      await ask(text);
+    });
+  };
+
+  // What the new conversation's composer was handed.
+  const handedBack = async () => {
+    await expectReplacedBy(/^\/$/);
+    const composer = screen.getByRole<HTMLTextAreaElement>('textbox');
+    await waitFor(() => expect(composer).not.toHaveValue(''));
+    // Handed back, not sent again: sending from the new page would start by
+    // creating its conversation.
+    expect(createChatConversationMock).not.toHaveBeenCalled();
+    return composer.value;
+  };
+
+  it('moves an open page to a new conversation, message back in the composer', async () => {
+    mockFetchAPI(() => NOT_FOUND);
+
+    await openAndAsk('Hello');
+
+    expect(
+      await screen.findByText('This conversation no longer exists.'),
+    ).toBeInTheDocument();
+    expect(await handedBack()).toBe('Hello');
+  });
+
+  // The send fails late: the user has started a new message meanwhile.
+  it('keeps both the rejected message and what was typed since', async () => {
+    const failSend = holdNotFound();
+
+    await openAndAsk('Hello');
+    await userEvent.type(screen.getByRole('textbox'), 'A second thought');
+    await failSend();
+
+    expect(await handedBack()).toBe('Hello\n\nA second thought');
+  });
+
+  // The user went elsewhere, sent a message there, and came back before the
+  // first send failed.
+  it('hands back the message sent in this conversation, not a later one', async () => {
+    const failSend = holdNotFound();
+
+    await openAndAsk('Hello');
+    act(() => goTo('/chat/other-conv'));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+    await act(async () => {
+      await ask('Something else');
+    });
+    await waitFor(() =>
+      expect(messageTexts()).toEqual([
+        ...HISTORY_TEXTS,
+        'You said: Something else',
+        'Assistant IA replied: An answer.',
+      ]),
+    );
+    act(() => goTo('/chat/deleted-conv'));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+    await failSend();
+
+    expect(await handedBack()).toBe('Hello');
+  });
+
+  // A chat keeps the error handler it was created with: the failure of a send
+  // made before switching conversations still reaches it.
+  it('ignores a late failure from a conversation the user has left', async () => {
+    const failSend = holdNotFound();
+
+    await openAndAsk('Hello');
+    act(() => goTo('/chat/other-conv'));
+    await waitFor(() =>
+      expect(getConversationMock).toHaveBeenCalledWith({ id: 'other-conv' }),
+    );
+    await failSend();
+
+    // Give a wrong redirect the time to happen before checking it did not.
+    await act(async () => {});
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/chat/other-conv',
+    );
+    expect(
+      screen.queryByText('This conversation no longer exists.'),
     ).not.toBeInTheDocument();
   });
 });

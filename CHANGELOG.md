@@ -28,6 +28,7 @@ and this project adheres to
 - 🚸(front) show the title of a Docs document in the sources
 - 🔧(helm) fix the storage hostname of uploads in the local Tilt stack
 - 🐛(front) return to the requested page after login
+- 🐛(front) start a new conversation when the current one was deleted
 
 ## [0.0.31] - 2026-12-01
 
