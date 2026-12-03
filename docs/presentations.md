@@ -11,6 +11,17 @@ This tool is **feature-flag gated** and registered directly on the conversation 
 `summarize` tool documented in [attachments.md](attachments.md), it is enabled globally
 rather than per model).
 
+## Vocabulary
+
+- **Generic template**: the pptx bundled with the application, used when the user
+  provides none.
+- **User template**: a pptx the user attached, whose slides and layouts a deck reuses.
+- **Outline**: the description of a user template's slides and layouts, as given to the
+  presentation agent.
+- **Presentation**: the content the presentation agent writes: a title and ordered
+  slides, before it becomes a file.
+- **Deck**: the downloadable pptx built from a presentation, a style and a template.
+
 ## Enabling the tool
 
 The tool is disabled by default (`presentation_generation` in
@@ -32,11 +43,16 @@ tool is registered (and visible to the model) only for requests where it is enab
 brief + slide_count + source documents
   → fit to the token budget       verbatim, long ones summarized, truncated, or left out
   → PresentationAgent (LLM)      produces a validated Presentation spec
-  → renderer                      Markdown in each field → pptx runs, lists, tables
-  → builder                       assembles the deck from the bundled template
-  → object storage (S3/MinIO)     the .pptx bytes are written
+  → build_deck_task (Celery)
+      → renderer                  Markdown in each field → pptx runs, lists, tables
+      → builder                   assembles the deck from the generic or user template
+      → object storage (S3/MinIO) the .pptx bytes are written
   → presigned URL                 a time-limited link is returned to the user
 ```
+
+When the user gives a template, `outline_user_template_task` describes its slides for
+the agent first. No pptx is opened in the web process: see
+[Celery](celery.md#tasks-and-results) for the limits and how the slides reach the tasks.
 
 - **Source documents** are the conversation's READY text attachments, or the ones the
   model picks with `document_ids` (which may also target project-library files; `[]`
@@ -98,10 +114,10 @@ goes when a document is deleted. An edit summarizes long documents again once th
 
 ## Limitations
 
-Every deck uses the bundled template. An attached pptx template or slide master,
-logos, images, charts and diagrams are not supported yet. The tool description
-and every tool result say so, so the model tells the user rather than claiming
-they were applied.
+A deck is built from the generic template, or from the slides and layouts of a pptx
+the user attached. New logos, images, charts and diagrams are not supported yet. Every
+tool result says so, so the model tells the user rather than claiming they were
+applied.
 
 When the documents do not all fit, each one gets an equal share of the budget,
 whatever the size of the others: a document over its share is summarized even when

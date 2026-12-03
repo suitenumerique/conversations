@@ -282,27 +282,54 @@ def test_task_keeps_the_chart_note_when_the_table_is_capped():
 
 
 def test_purge_deletes_only_old_tabular_results(caplog):
-    """Results left unread past an hour are deleted; recent ones and other keys stay."""
+    """
+    Results and presentation exchanges left past an hour are deleted; recent ones
+    and other keys stay.
+    """
     # A prefix of its own: tests running in parallel share the bucket.
     prefix = f"tabular-results-purge-test-{time.time_ns()}/"
     result_key = default_storage.save(
         f"{prefix}orphan.json", ContentFile(b'{"content": "| n |", "chart": null}')
     )
+    exchange_prefix = f"presentation-exchange-purge-test-{time.time_ns()}/"
+    exchange_key = default_storage.save(f"{exchange_prefix}orphan.json", ContentFile(b"{}"))
     other_key = default_storage.save(f"{prefix[:-1]}-other/keep.csv", ContentFile(b"a"))
 
-    with patch("chat.tasks.TABULAR_RESULTS_PREFIX", prefix), caplog.at_level(logging.INFO):
+    with (
+        patch("chat.tasks.TABULAR_RESULTS_PREFIX", prefix),
+        patch("chat.tasks.PRESENTATION_EXCHANGE_PREFIX", exchange_prefix),
+        caplog.at_level(logging.INFO),
+    ):
         purge_tabular_results_task()
         assert default_storage.exists(result_key)
+        assert default_storage.exists(exchange_key)
 
         with patch("chat.tasks.timezone") as task_timezone:
             task_timezone.now.return_value = timezone.now() + timedelta(hours=1, minutes=1)
             purge_tabular_results_task()
 
     assert not default_storage.exists(result_key)
+    assert not default_storage.exists(exchange_key)
     assert default_storage.exists(other_key)
     purged = [r.msg for r in caplog.records if r.msg["event"] == "tabular_results_purged"]
-    assert [line["deleted"] for line in purged] == [0, 1]
+    assert [line["deleted"] for line in purged] == [0, 2]
     default_storage.delete(other_key)
+
+
+@pytest.mark.parametrize(
+    ("error", "logged"),
+    [(FileNotFoundError("missing folder"), False), (PermissionError("denied"), True)],
+)
+def test_purge_goes_on_when_a_prefix_cannot_be_listed(error, logged, caplog):
+    """A missing folder is normal on a file system storage; any other failure is logged."""
+    with patch("chat.tasks.default_storage") as storage:
+        storage.listdir.side_effect = [error, ([], ["orphan.json"])]
+        storage.get_modified_time.return_value = timezone.now() - timedelta(hours=2)
+        purge_tabular_results_task()
+
+    storage.delete.assert_called_once_with("presentation-exchange/orphan.json")
+    errors = [r.msg["event"] for r in caplog.records if r.levelno == logging.ERROR]
+    assert errors == (["purge_listing_failed"] if logged else [])
 
 
 def _ctx(conversation):

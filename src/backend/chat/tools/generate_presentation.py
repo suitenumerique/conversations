@@ -8,8 +8,6 @@ import time
 
 from django.conf import settings
 from django.core.cache import cache
-from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 from django.db.models import Q
 
 import structlog
@@ -25,7 +23,6 @@ from core.file_upload.utils import generate_retrieve_policy
 from core.log_fields import safe_error_fields
 
 from chat import models
-from chat.agent_rag.document_converter.guards import DocumentTooLargeError, guard_zip_bomb
 from chat.agents.presentation import PresentationAgent
 from chat.constants import (
     PRESENTATION_RESULT_TIMEOUT_SECONDS,
@@ -33,19 +30,19 @@ from chat.constants import (
     TEXT_MIME_PREFIX,
 )
 from chat.file_generation import (
-    GENERIC_TEMPLATE,
     MAX_SLIDE_COUNT,
     Presentation,
-    PresentationBuildError,
     PresentationStyle,
     TemplatedPresentation,
     TemplateOutline,
-    TemplateTooLargeError,
-    build_from_template,
-    build_presentation,
 )
-from chat.presentation_storage import delete_exchange, read_exchange
-from chat.tasks import outline_user_template_task
+from chat.presentation_storage import (
+    DeckContent,
+    delete_exchange,
+    read_exchange,
+    write_exchange,
+)
+from chat.tasks import build_deck_task, outline_user_template_task
 from chat.tokens import compute_document_budget, count_approx_tokens, truncate_to_tokens
 from chat.tools.document_summarize import read_document_content, summarize_documents
 from chat.tools.exceptions import ModelCannotRetry
@@ -58,15 +55,6 @@ from chat.tools.utils import (
 )
 
 logger = structlog.get_logger(__name__)
-
-PPTX_EXTENSION = "pptx"
-
-# Generated decks are ephemeral, one-off artifacts with no attachment row to back
-# them, so they live under a dedicated prefix rather than the durable
-# ``attachments/`` folder. This lets a storage lifecycle rule expire objects under
-# ``<conversation>/generated/`` without ever touching real attachments; configure
-# such a rule on the bucket, as nothing else prunes these objects.
-GENERATED_FOLDER = "generated"
 
 # Lifetime of the download link. Longer than the default retrieve policy, which
 # is tuned for URLs the LLM reads at once: this one is for a user to click.
@@ -91,7 +79,6 @@ SOURCE_CONDENSE_INSTRUCTIONS = (
 SOURCE_SUMMARY_CACHE_TIMEOUT = 30 * 60  # 30 minutes
 
 SUMMARY_WRAPPER = "<documents_summary_{boundary}>\n{summary}\n</documents_summary_{boundary}>"
-
 
 TIMEOUT_MESSAGE = (
     "The presentation could not be processed in time. "
@@ -118,6 +105,14 @@ TASK_ERROR_MESSAGES = {
     "template_too_large": (
         "The user's pptx is too large to be used as a template. You must explain this to the user."
     ),
+    "too_many_copies": (
+        "The presentation could not be generated: it would be too large, as it "
+        "copies too many times the user's slides holding charts or embedded "
+        "files. You must explain this to the user, and offer a deck with fewer "
+        "copies of those slides."
+    ),
+    "build_failed": "The presentation could not be generated because of a server-side error.",
+    "store_failed": "The presentation was generated but could not be saved.",
 }
 
 
@@ -145,40 +140,6 @@ class StoredPresentation(BaseModel):
     # version keeps its id, so undoing again goes one step further back.
     version_id: str = Field(default_factory=lambda: secrets.token_hex(8))
     parent_id: str | None = None
-
-
-def build_object_name() -> str:
-    """
-    Build a non-guessable file name, shaped as ``presentation_<hex>.pptx``.
-
-    The name stays fixed rather than drawn from the deck title: the title is
-    written by the deck agent, which read the documents, and the presigned URL
-    that carries the name goes back to the main model.
-    """
-    return f"presentation_{secrets.token_hex(4)}.{PPTX_EXTENSION}"
-
-
-@sync_to_async
-def store_presentation(conversation, blob: bytes) -> str:
-    """
-    Write the deck to object storage and return a presigned URL to download it.
-
-    The deck is a one-off artifact, so no attachment row is created: it is
-    reachable through a signed, time-limited URL rather than a durable record.
-    The key is scoped to the conversation to keep the artifact tied to it, under
-    the ``generated`` prefix so a lifecycle rule can prune it (see GENERATED_FOLDER).
-    """
-    key = f"{conversation.pk}/{GENERATED_FOLDER}/{build_object_name()}"
-    # The last segment is not a UUID, so this key does NOT match
-    # AttachmentMixin.MEDIA_STORAGE_URL_PATTERN and cannot be served through the
-    # cookie-authenticated media proxy: the deck is reached only via the
-    # presigned URL returned below. Route it through the proxy and it would 403.
-    #
-    # Storage may hand back a different name than requested (S3 is configured
-    # with AWS_S3_FILE_OVERWRITE=False), so sign the key that was written.
-    key = default_storage.save(key, ContentFile(blob))
-
-    return generate_retrieve_policy(key, expiration=DOWNLOAD_URL_EXPIRATION)
 
 
 @sync_to_async
@@ -249,33 +210,6 @@ def get_template_key(conversation, template_id: str) -> str:
     if not (companion.conversion_from or "").lower().endswith(".pptx"):
         raise ModelRetry("template_id must point to an attached pptx file.")
     return companion.conversion_from
-
-
-@sync_to_async
-def read_template(key: str) -> bytes:
-    """
-    Read the user's pptx from storage, refusing a deleted or oversized file and a
-    decompression bomb.
-
-    The size is the stored one: a presigned upload is not held to the limit.
-    """
-    if not default_storage.exists(key):
-        raise ModelCannotRetry(
-            "The user's pptx this presentation is built from was deleted. You must "
-            "explain this to the user, and offer to make a new presentation."
-        )
-    too_large = ModelCannotRetry(
-        "The user's pptx is too large to be used as a template. You must explain this to the user."
-    )
-    if default_storage.size(key) > settings.ATTACHMENT_MAX_SIZE:
-        raise too_large
-    with default_storage.open(key) as file:
-        blob = file.read()
-    try:
-        guard_zip_bomb(blob)
-    except DocumentTooLargeError as exc:
-        raise too_large from exc
-    return blob
 
 
 def _source_budget() -> int:
@@ -519,7 +453,7 @@ async def _run_presentation_task(task, *args, unusable_message: str) -> str:
     if result["error"] == "template_unusable":
         raise ModelCannotRetry(unusable_message)
     if result["error"]:
-        raise ModelCannotRetry(TASK_ERROR_MESSAGES[result["error"]])
+        raise ModelCannotRetry(TASK_ERROR_MESSAGES.get(result["error"], FAILED_MESSAGE))
     return result["key"]
 
 
@@ -595,45 +529,33 @@ async def save_presentation(
     reading the documents, and this reply goes back to the main model.
     """
     presentation = stored.presentation
-    if stored.template_key:
-        try:
-            template = await read_template(stored.template_key)
-            blob = await sync_to_async(build_from_template)(template, presentation, stored.style)
-        except ModelCannotRetry:
-            raise
-        except TemplateTooLargeError as exc:
-            raise ModelCannotRetry(
-                "The presentation could not be generated: it would be too large, as it "
-                "copies too many times the user's slides holding charts or embedded "
-                "files. You must explain this to the user, and offer a deck with fewer "
-                "copies of those slides."
-            ) from exc
-        except Exception as exc:
-            # A pptx we cannot use, not something a different brief would fix.
-            # Not the traceback: a parsing error can quote the user's slides.
-            logger.warning("presentation_template_build_failed", **safe_error_fields(exc))
-            raise ModelCannotRetry(
+    content = DeckContent(presentation=presentation, style=stored.style)
+    try:
+        exchange_key = await sync_to_async(write_exchange)(content.model_dump_json().encode())
+    except Exception as exc:
+        logger.error("presentation_exchange_write_failed", **safe_error_fields(exc))
+        raise ModelCannotRetry(FAILED_MESSAGE) from exc
+    try:
+        deck_key = await _run_presentation_task(
+            build_deck_task,
+            exchange_key,
+            stored.template_key,
+            str(ctx.deps.conversation.pk),
+            unusable_message=(
                 "The presentation could not be generated because the user's pptx "
                 "could not be used as a template. You must explain this to the user."
-            ) from exc
-    else:
-        try:
-            blob = await sync_to_async(build_presentation)(
-                GENERIC_TEMPLATE, presentation, stored.style
-            )
-        except PresentationBuildError as exc:
-            # The template is bundled with the application: a failure here is a
-            # deployment problem, not something a different brief would fix.
-            logger.exception("presentation_build_failed")
-            raise ModelCannotRetry(
-                "The presentation could not be generated because of a server-side error."
-            ) from exc
+            ),
+        )
+    finally:
+        await sync_to_async(delete_exchange)(exchange_key)
 
     try:
-        url = await store_presentation(ctx.deps.conversation, blob)
+        url = await sync_to_async(generate_retrieve_policy)(
+            deck_key, expiration=DOWNLOAD_URL_EXPIRATION
+        )
     except Exception as exc:
-        logger.exception("presentation_store_failed")
-        raise ModelCannotRetry("The presentation was generated but could not be saved.") from exc
+        logger.exception("presentation_sign_failed")
+        raise ModelCannotRetry(TASK_ERROR_MESSAGES["store_failed"]) from exc
 
     logger.info(
         "presentation_saved",
