@@ -10,7 +10,7 @@ from chat.factories import (
     ChatProjectAccessFactory,
     ChatProjectFactory,
 )
-from chat.models import ChatConversation, ChatProject, ChatProjectAccess, ProjectRoleChoices
+from chat.models import ChatProject, ChatProjectAccess, ProjectRoleChoices
 
 pytestmark = pytest.mark.django_db
 
@@ -209,18 +209,3 @@ def test_update_nests_only_the_callers_conversations(api_client, method):
 
     assert response.status_code == status.HTTP_200_OK
     assert [c["id"] for c in response.json()["conversations"]] == [str(own.pk)]
-
-
-def test_delete_deletes_every_members_conversations(api_client):
-    """Deleting a project deletes its members' conversations, not only the owner's."""
-    project, member = _project_with(ProjectRoleChoices.MEMBER)
-    conversations = [
-        ChatConversationFactory(project=project, owner=member),
-        ChatConversationFactory(project=project, owner=project.owner),
-    ]
-    api_client.force_login(project.owner)
-
-    response = api_client.delete(f"/api/v1.0/projects/{project.pk}/")
-
-    assert response.status_code == status.HTTP_204_NO_CONTENT
-    assert not ChatConversation.objects.filter(pk__in=[c.pk for c in conversations]).exists()

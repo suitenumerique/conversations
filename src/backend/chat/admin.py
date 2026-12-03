@@ -482,6 +482,16 @@ class ChatProjectAdmin(admin.ModelAdmin):
             return ("owner",)
         return ()
 
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        """Require the creator of a project added here: they become its owner.
+
+        The model allows none, for projects whose creator's account is deleted.
+        """
+        form = super().get_form(request, obj, change=change, **kwargs)
+        if obj is None:
+            form.base_fields["owner"].required = True
+        return form
+
     def save_related(self, request, form, formsets, change):
         """Give the creator of a project added here the owner role.
 

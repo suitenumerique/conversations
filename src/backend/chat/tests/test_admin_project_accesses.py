@@ -71,6 +71,18 @@ def test_admin_add_project_gives_the_creator_the_owner_role(admin_client):
     ]
 
 
+def test_admin_add_project_requires_a_creator(admin_client):
+    """A project added without a creator would have no owner: the form refuses it."""
+    response = admin_client.post(
+        reverse("admin:chat_chatproject_add"),
+        {**project_form(UserFactory()), "owner": "", **accesses_formsets()},
+    )
+
+    assert response.status_code == 200
+    assert response.context["adminform"].form.errors["owner"] == ["This field is required."]
+    assert not ChatProject.objects.exists()
+
+
 def test_admin_add_project_keeps_the_creator_owner_when_the_inline_says_otherwise(
     admin_client,
 ):

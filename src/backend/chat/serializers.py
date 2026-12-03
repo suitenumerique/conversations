@@ -4,7 +4,9 @@ from typing import Optional
 from urllib.parse import quote
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from django_pydantic_field.rest_framework import SchemaField  # pylint: disable=no-name-in-module
 from drf_spectacular.utils import extend_schema_field
@@ -94,16 +96,43 @@ class ChatConversationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("You do not have access to this project.")
         return project
 
+    def create(self, validated_data):
+        """Recheck the project access under the project lock before creating.
+
+        `revoke_access` detaches the user's conversations under the same lock:
+        without it, a conversation created meanwhile would stay in a project
+        its owner no longer has access to.
+        """
+        project = validated_data.get("project")
+        if project is None:
+            return super().create(validated_data)
+        with transaction.atomic():
+            locked = models.ChatProject.objects.select_for_update().filter(pk=project.pk).first()
+            if locked is None or not locked.accesses.filter(user=validated_data["owner"]).exists():
+                raise serializers.ValidationError(
+                    {"project": "You do not have access to this project."}
+                )
+            return super().create(validated_data)
+
     def update(self, instance, validated_data):
         # Project is immutable after creation — no moving or detaching
         if "project" in validated_data:
             raise serializers.ValidationError(
                 {"project": "This field can only be set at creation time."}
             )
-        # If title is being changed, mark it as user-set
-        if "title" in validated_data and validated_data["title"] != instance.title:
-            instance.title_set_by_user_at = timezone.now()
-        return super().update(instance, validated_data)
+        # Save the title only: a full save would write back every column as it
+        # was read, undoing a detach from the project or messages a turn stored
+        # in the meantime.
+        update_fields = ["updated_at"]
+        if "title" in validated_data:
+            # If title is being changed, mark it as user-set
+            if validated_data["title"] != instance.title:
+                instance.title_set_by_user_at = timezone.now()
+                update_fields.append("title_set_by_user_at")
+            instance.title = validated_data["title"]
+            update_fields.append("title")
+        instance.save(update_fields=update_fields)
+        return instance
 
 
 class ChatConversationInputSerializer(serializers.Serializer):
@@ -515,14 +544,38 @@ class ProjectAccessUserSerializer(serializers.ModelSerializer):
 
 
 class ChatProjectAccessSerializer(serializers.ModelSerializer):
-    """A user's role on a project."""
+    """A user's role on a project, and what the caller may do with it.
+
+    Only the role is writable: an access never changes hands.
+    """
 
     user = ProjectAccessUserSerializer(read_only=True)
+    abilities = serializers.SerializerMethodField()
 
     class Meta:  # pylint: disable=missing-class-docstring
         model = models.ChatProjectAccess
-        fields = ["id", "user", "role"]
-        read_only_fields = fields
+        fields = ["id", "user", "role", "abilities"]
+        read_only_fields = ["id", "user", "abilities"]
+
+    def get_abilities(self, access) -> dict:
+        """Return what the caller may do with this access."""
+        return access.get_abilities(self.context["request"].user)
+
+
+class ChatProjectAccessCreateSerializer(ChatProjectAccessSerializer):
+    """Give an existing, active user a role on the project of the view."""
+
+    user = serializers.PrimaryKeyRelatedField(queryset=User.objects.filter(is_active=True))
+
+    def validate_user(self, user):
+        """Refuse a user who already has an access to the project."""
+        if self.context["project"].accesses.filter(user=user).exists():
+            raise serializers.ValidationError(_("This user already has access to the project."))
+        return user
+
+    def to_representation(self, instance):
+        """Show the created access like the list does."""
+        return ChatProjectAccessSerializer(instance, context=self.context).data
 
 
 class ModelHealthItemSerializer(serializers.Serializer):  # pylint: disable=abstract-method

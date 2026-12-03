@@ -275,3 +275,15 @@ class ProjectCreateDailyThrottle(AtomicWindowThrottle):
     """Daily ceiling on project creation, per user."""
 
     scope = "project_create_daily"
+
+
+class ProjectShareHourlyThrottle(AtomicWindowThrottle):
+    """Hourly ceiling on adding people to projects, per user: each one sends an email."""
+
+    scope = "project_share_hourly"
+
+
+class ProjectShareDailyThrottle(AtomicWindowThrottle):
+    """Daily ceiling on adding people to projects, per user: each one sends an email."""
+
+    scope = "project_share_daily"
