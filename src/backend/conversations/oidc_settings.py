@@ -36,6 +36,10 @@ class OIDCSettings:
     OIDC_OP_LOGOUT_ENDPOINT = values.Value(
         None, environ_name="OIDC_OP_LOGOUT_ENDPOINT", environ_prefix=None
     )
+    # Used by the `migrate_users_to_accounts` command.
+    OIDC_OP_USERS_IMPORT_ENDPOINT = values.Value(
+        None, environ_name="OIDC_OP_USERS_IMPORT_ENDPOINT", environ_prefix=None
+    )
     OIDC_AUTHENTICATE_CLASS = "lasuite.oidc_login.views.OIDCAuthenticationRequestView"
     OIDC_CALLBACK_CLASS = "core.authentication.views.OIDCAuthenticationCallbackView"
     OIDC_AUTH_REQUEST_EXTRA_PARAMS = values.DictValue(
@@ -123,6 +127,7 @@ class OIDCSettings:
         environ_name="OIDC_USERINFO_SHORTNAME_FIELD",
         environ_prefix=None,
     )
+    OIDC_USER_ISSUER_FIELD = "issuer"
 
     # Logout must stay POST-only (CSRF-protected): a GET logout lets any site
     # log users out (and start IdP logout) with a plain link.

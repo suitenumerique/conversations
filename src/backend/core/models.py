@@ -139,6 +139,16 @@ class User(AbstractBaseUser, BaseModel, auth_models.PermissionsMixin):
         blank=True,
         null=True,
     )
+    # A sub is only unique for its issuer. Null for the users created before this field.
+    # Not a URLField: save() validates it, and would refuse an issuer on a bare hostname
+    # (e.g. http://keycloak:8080), which would block the login.
+    issuer = models.CharField(
+        _("issuer"),
+        help_text=_("The OIDC provider which issued the sub."),
+        max_length=255,
+        blank=True,
+        null=True,
+    )
 
     full_name = models.CharField(_("full name"), max_length=100, null=True, blank=True)
     short_name = models.CharField(_("short name"), max_length=50, null=True, blank=True)

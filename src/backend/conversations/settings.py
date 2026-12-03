@@ -419,6 +419,7 @@ class Base(
         "django.contrib.staticfiles",
         # OIDC third party
         "mozilla_django_oidc",
+        "lasuite.oidc_login",
         "lasuite.malware_detection",
     ]
 
