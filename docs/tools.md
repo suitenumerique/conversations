@@ -244,19 +244,31 @@ three of these hold:
 | The user is in the beta cohort | `FEATURE_FLAG_DATAGOUV_CONNECTOR` |
 | The user allowed it | `User.allow_datagouv_connector` (off by default), **or** the user forced the connector for that turn from the chat box |
 
-`DataGouvConnector` in `chat/mcp_servers.py` holds all three. The first two are
+`UserConnector` in `chat/connectors/turn.py` holds all three, for any connector;
+`datagouv_connector()` in `chat/connectors/datagouv.py` builds it for data.gouv,
+with `allow_datagouv_connector` as the opt-in. The first two are
 turn-independent and answered once per request as `enabled`; adding the third
 gives `available`: a connector the user has actually consented to. The third
 depends on the turn, because forcing stands in for the opt-in — which is why
 `toolsets()` asks for `available or forced` rather than `available` alone. A force never satisfies the first two: it is consent,
 not configuration, and one the gates deny is logged and dropped.
 
+A turn holds every connector at once, in a `TurnConnectors` (same module),
+built by `turn_connectors()` in `chat/connectors/registry.py` — the only place
+that names them, so the agent, the stream and the analytics never do. Forces
+and outages are per slug: a force on a slug the turn does not hold is logged
+(`connector_forced_but_not_declared`) and dropped, and each connector that goes
+down owes its own notice. Two slugs whose tool prefixes overlap (`data` and
+`data_gouv` both claim `data_gouv_search`) are refused: the first declared is
+kept and the later one is left out of the turn and logged
+(`connector_prefix_overlap`), so a tool call can never reach the wrong server.
+
 What the connector *is* lives apart from that per-turn state, in a
 `ConnectorDefinition` (`chat/connectors/definition.py`): an immutable,
 keyword-only value holding its slug, name, URL, `tier`, instructions for the
 model, timeouts and feature flag. `chat/connectors/datagouv.py` builds the
 data.gouv one from `DATAGOUV_CONNECTOR_*`, or returns none when the URL is
-empty, and `DataGouvConnector` reads its endpoint, timeouts, cohort and
+empty, and `UserConnector` reads its endpoint, timeouts, cohort and
 wordings from it. A definition is validated when built: the `tier`
 (`internal`, `partner` or `user`, for how far the connector's operator is
 trusted) is required, and bad slugs, malformed URLs and negative or
@@ -284,12 +296,14 @@ connector's toolset carries our own instruction on when to reach for them:
 official French public data, or a request for a dataset, a file or an API. It is
 supplied through the toolset's `get_instructions`, so it reaches the model
 exactly when the tools do. The wording belongs to
-`DataGouvConnector.instruction()`, never to the server (see
+`UserConnector.instruction()`, never to the server (see
 `include_instructions=False` below).
 
-The connector's toolsets are attached per turn, inside `_run_agent`'s
-`AsyncExitStack`. A connector that cannot be reached is logged and dropped for
-that turn: the user still gets an answer, built without it. A third-party
+The connectors' toolsets are attached per turn, inside `_run_agent`'s
+`AsyncExitStack`, one connector after the other, each on its own
+`init_timeout`. A connector that cannot be reached is logged and dropped for
+that turn, and only it: the others keep their tools, and the user still gets
+an answer, built without it. A third-party
 service being down must never cost someone their turn.
 
 What the user is told about that depends on whether they asked for it. A
@@ -326,7 +340,9 @@ rest of the turn.
 
 `POST /chats/{id}/conversation/` takes a `force_datagouv` query parameter (boolean,
 default `false`), alongside the existing `force_web_search`. It applies to that
-turn only, and stands in for `User.allow_datagouv_connector`.
+turn only, and stands in for `User.allow_datagouv_connector`. The view turns it
+into a list of slugs (`["datagouv"]`), which is all the agent knows; #985 makes
+the request itself carry the list.
 
 The request is per turn; the UI control is not reset by sending. A force the
 user switches on stays on until they switch it off, surviving a reload, as

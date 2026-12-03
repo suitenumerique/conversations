@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- ♻️(back) replace DataGouvConnector with a generic UserConnector
+- ✨(back) run several connectors in one turn, each failing on its own
+
 ### Security
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)

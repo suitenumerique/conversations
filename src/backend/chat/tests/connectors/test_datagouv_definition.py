@@ -6,10 +6,13 @@ from uuid import uuid4
 import pytest
 from pydantic_ai.mcp import MCPToolset
 
-from chat.connectors.datagouv import DATAGOUV_INSTRUCTIONS, datagouv_definition
+from chat.connectors.datagouv import (
+    DATAGOUV_INSTRUCTIONS,
+    datagouv_connector,
+    datagouv_definition,
+)
 from chat.connectors.definition import ConnectorDefinition, Tier
 from chat.factories import UserFactory
-from chat.mcp_servers import DataGouvConnector
 
 pytestmark = pytest.mark.django_db
 
@@ -57,8 +60,8 @@ def test_a_malformed_url_setting_disables_the_connector(settings, _configured):
     """A bad deployment value is logged, not raised: chat keeps working for everyone."""
     settings.DATAGOUV_CONNECTOR_URL = "https://mcp.data.gouv.fr/mcp\n"
 
-    with patch("chat.mcp_servers.logger") as logger:
-        connector = DataGouvConnector.for_user(UserFactory(allow_datagouv_connector=True), uuid4())
+    with patch("chat.connectors.datagouv.logger") as logger:
+        connector = datagouv_connector(UserFactory(allow_datagouv_connector=True), uuid4())
 
     assert connector.definition is None
     assert not connector.enabled
@@ -67,11 +70,11 @@ def test_a_malformed_url_setting_disables_the_connector(settings, _configured):
 
 
 def test_the_connector_reads_its_definition(_configured):
-    """`DataGouvConnector` takes its endpoint, timeouts and wordings from it.
+    """The data.gouv `UserConnector` takes its endpoint, timeouts and wordings from it.
 
     The derived wordings read exactly as they did when hard-coded.
     """
-    connector = DataGouvConnector.for_user(UserFactory(allow_datagouv_connector=True), uuid4())
+    connector = datagouv_connector(UserFactory(allow_datagouv_connector=True), uuid4())
     definition = connector.definition
 
     assert definition == datagouv_definition()
@@ -79,7 +82,7 @@ def test_the_connector_reads_its_definition(_configured):
     assert connector.init_timeout == definition.init_timeout
     assert connector.instruction() == definition.instructions
 
-    with patch("chat.mcp_servers.MCPToolset", wraps=MCPToolset) as mcp_toolset:
+    with patch("chat.connectors.turn.MCPToolset", wraps=MCPToolset) as mcp_toolset:
         (toolset,) = connector.toolsets()
 
     mcp_toolset.assert_called_once_with(
