@@ -65,7 +65,9 @@ class ChatAttachmentMixin(AttachmentMixin):  # pylint: disable=abstract-method
         """
         Check if the user has permission to access the holder of the attachment.
 
-        The holder pk in the media URL can be either a conversation or a project.
+        Only conversation files are served. Project files are refused to every
+        role: they are shared between users and are not opened from the UI
+        until a real malware scanner checks them.
         Raises PermissionDenied if the user does not have permission.
         """
         if not user.is_authenticated:
@@ -75,15 +77,8 @@ class ChatAttachmentMixin(AttachmentMixin):  # pylint: disable=abstract-method
 
         # We don't need to check the ChatConversationAttachment here because
         # if the storage object exists, it means the attachment is linked to
-        # the holder (conversation or project), which is verified by the
-        # ownership queries below.
-
-        # Try conversation first (most common case)
+        # the holder, which is verified by the ownership query below.
         if models.ChatConversation.objects.filter(pk=holder_pk, owner=user).exists():
-            return
-
-        # Try project
-        if models.ChatProject.objects.filter(pk=holder_pk, owner=user).exists():
             return
 
         raise PermissionDenied()

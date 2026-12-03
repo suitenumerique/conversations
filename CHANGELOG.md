@@ -12,6 +12,7 @@ and this project adheres to
 
 - ✨(back) declare MCP connectors in MCP_CONNECTORS
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
+- ✨(back) add member, admin and owner roles on projects
 
 ### Changed
 
