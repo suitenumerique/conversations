@@ -7,7 +7,7 @@ import pytest
 from chat.rag_evals import storage
 from chat.rag_evals.compare import IncomparableRunsError, compare_runs
 from chat.rag_evals.indexing import IndexState
-from chat.rag_evals.metrics import QuestionResult
+from chat.rag_evals.metrics import QuestionResult, compute_metrics
 from chat.rag_evals.search import SearchConfig
 from chat.rag_evals.storage import build_run_record, load_run, promote_baseline, save_run
 
@@ -55,6 +55,32 @@ def test_compare_runs_flags_drift_and_refuses_other_datasets(monkeypatch):
         compare_runs(reference, {**candidate, "dataset_sha256": "other"})
 
 
+def test_compare_runs_compares_passages_only_on_the_same_questions(monkeypatch):
+    """Passage recall is compared when both runs score the same questions, else a warning
+    replaces its deltas and p-value, as for runs older than the metric."""
+
+    def record(recalls):
+        run = make_record(monkeypatch, ["bge-m3"], [True] * 31)
+        for result, recall in zip(run["results"], recalls, strict=False):
+            result["passage"] = {"passage@4": recall}
+        run["metrics"] = compute_metrics([QuestionResult(**result) for result in run["results"]])
+        return run
+
+    reference, candidate = record([0.0] * 30), record([1.0] * 30)
+    comparison = compare_runs(reference, candidate)
+    assert comparison.deltas["all"]["passage@4"] == 1.0
+    assert comparison.significant["passage@4"] is True
+    assert not comparison.warnings
+
+    older = record([])
+    for result in older["results"]:
+        del result["passage"]
+    for other in (older, record([0.0] * 31)):
+        comparison = compare_runs(other, candidate)
+        assert "passage@4" not in comparison.deltas["all"] | comparison.p_values
+        assert any("passage@k" in warning for warning in comparison.warnings)
+
+
 def test_runs_are_saved_loaded_and_promoted_without_question_text(tmp_path, monkeypatch):
     """`latest` and `baseline:<name>` resolve, and records only carry ids and refs."""
     monkeypatch.setattr(storage, "RUNS_DIR", tmp_path / "runs")
@@ -84,4 +110,5 @@ def test_runs_are_saved_loaded_and_promoted_without_question_text(tmp_path, monk
         "ranked_refs": ["GAUT"],
         "latency_ms": 10.0,
         "agent_searched": True,
+        "passage": None,
     }

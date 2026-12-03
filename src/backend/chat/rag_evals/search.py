@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from chat.agent_rag.document_rag_backends.albert_rag_backend import AlbertRagBackend
 from chat.rag_evals.base import Question
 from chat.rag_evals.metrics import QuestionResult
+from chat.rag_evals.passages import Passage, passage_recalls
 
 
 class SearchConfig(BaseModel):
@@ -75,6 +76,7 @@ def retrieve(
     backend: EvalAlbertRagBackend,
     questions: list[Question],
     queries: dict[str, AgentQuery] | None = None,
+    gold_passages: dict[str, Passage] | None = None,
 ) -> list[QuestionResult]:
     """Search each question, or the agent's query for it, in turn, timing every call."""
     results = []
@@ -92,6 +94,9 @@ def retrieve(
                 ) from error
             raise
         latency_ms = (time.perf_counter() - start) * 1000
+        passage = (gold_passages or {}).get(question.id)
+        # Chunks of other documents are blanked rather than dropped, to keep the ranks.
+        gold_chunks = [r.content if r.url == question.gold_ref else "" for r in response.data]
         results.append(
             QuestionResult(
                 question_id=question.id,
@@ -100,6 +105,7 @@ def retrieve(
                 ranked_refs=[result.url for result in response.data],
                 latency_ms=latency_ms,
                 agent_searched=agent_query.searched,
+                passage=passage_recalls(passage, gold_chunks) if passage else None,
             )
         )
     return results

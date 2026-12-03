@@ -34,8 +34,23 @@ def test_compute_metrics_uses_chunk_ranks_and_keeps_empty_results():
             "empty_rate": 1,
             "no_search": 1,
             "n": 1,
+            "n_passage": 0,
         }
     )
+
+
+def test_passage_recall_is_averaged_over_the_questions_with_a_gold_passage():
+    """Questions without a gold passage are left out, and counted out of `n_passage`."""
+    results = [
+        QuestionResult("q1", "Usuelle", "GAUT", ["GAUT"], 1.0, passage={"passage@4": 1.0}),
+        QuestionResult("q2", "Usuelle", "GAUT", ["GAUT"], 1.0, passage={"passage@4": 0.5}),
+        QuestionResult("q3", "Complexe", "GAUT", ["GAUT"], 1.0),
+    ]
+    metrics = compute_metrics(results)
+
+    assert metrics["all"]["passage@4"] == pytest.approx(0.75)
+    assert (metrics["all"]["n"], metrics["all"]["n_passage"]) == (3, 2)
+    assert "passage@4" not in metrics["Complexe"]
 
 
 def test_paired_permutation_test_separates_real_gains_from_noise():

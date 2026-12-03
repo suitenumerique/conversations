@@ -19,10 +19,10 @@ from chat.rag_evals.search import (
 SEARCH_URL = "https://albert.api.etalab.gouv.fr/v1/search"
 
 
-def _chunk(document_name):
+def _chunk(document_name, content="..."):
     return {
         "method": "semantic",
-        "chunk": {"id": 1, "content": "...", "metadata": {"document_name": document_name}},
+        "chunk": {"id": 1, "content": content, "metadata": {"document_name": document_name}},
         "score": 0.8,
     }
 
@@ -93,6 +93,29 @@ def test_retrieve_searches_the_agent_queries_and_flags_forced_searches(question)
         "salutation",
     ]
     assert [result.agent_searched for result in results] == [True, False]
+
+
+@respx.mock
+def test_retrieve_scores_the_gold_passage_in_chunks_of_the_gold_guide_only(question):
+    """The same text in another guide does not count, but that chunk keeps its rank."""
+    text = "un deux trois quatre cinq"
+    respx.post(SEARCH_URL).mock(
+        return_value=Response(
+            200,
+            json={
+                "data": [_chunk("GHYG", text), _chunk("GAUT", text)],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 0},
+            },
+        )
+    )
+    gold = {question.id: {tuple(text.split())}}
+
+    backend = EvalAlbertRagBackend("7", SearchConfig())
+    scored = retrieve(backend, [question], gold_passages=gold)[0]
+
+    assert scored.passage["passage@1"] == 0.0
+    assert scored.passage["passage@4"] == 1.0
+    assert retrieve(backend, [question])[0].passage is None
 
 
 @respx.mock

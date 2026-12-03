@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from chat.rag_evals.metrics import QuestionResult, paired_permutation_test, question_scores
 
 SIGNIFICANCE_LEVEL = 0.05
-TESTED_METRICS = ("hit@4", "hit@5", "mrr")
+TESTED_METRICS = ("hit@4", "hit@5", "mrr", "passage@4")
 DRIFT_FIELDS = (
     ("search_config", "rewrite_model"),
     ("albert_models",),
@@ -44,6 +44,11 @@ def _scores_by_question(record: dict) -> dict[str, dict[str, float]]:
     }
 
 
+def _with_passage(scores: dict[str, dict[str, float]]) -> set[str]:
+    """Ids of the questions scored on a gold passage."""
+    return {question_id for question_id, names in scores.items() if "passage@4" in names}
+
+
 def compare_runs(reference: dict, candidate: dict) -> Comparison:
     """Metric deltas, paired permutation p-values, and warnings on query, Albert or index drift."""
     if reference["dataset_sha256"] != candidate["dataset_sha256"]:
@@ -57,26 +62,34 @@ def compare_runs(reference: dict, candidate: dict) -> Comparison:
         if _field(reference, path) != _field(candidate, path)
     ]
 
+    reference_scores = _scores_by_question(reference)
+    candidate_scores = _scores_by_question(candidate)
+    same_passages = _with_passage(reference_scores) == _with_passage(candidate_scores)
+    if not same_passages:
+        warnings.append("The runs have gold passages for different questions: no passage@k delta")
+
     deltas = {
         group: {
             name: value - reference["metrics"][group][name]
             for name, value in metrics.items()
-            if name != "n" and name in reference["metrics"][group]
+            if name not in ("n", "n_passage")
+            and name in reference["metrics"][group]
+            and (same_passages or not name.startswith("passage@"))
         }
         for group, metrics in candidate["metrics"].items()
         if group in reference["metrics"]
     }
 
-    reference_scores = _scores_by_question(reference)
-    candidate_scores = _scores_by_question(candidate)
-    question_ids = sorted(reference_scores)
-    p_values = {
-        name: paired_permutation_test(
-            [reference_scores[qid][name] for qid in question_ids],
-            [candidate_scores[qid][name] for qid in question_ids],
-        )
-        for name in TESTED_METRICS
-    }
+    p_values = {}
+    for name in TESTED_METRICS:
+        if name.startswith("passage@") and not same_passages:
+            continue
+        question_ids = [qid for qid in sorted(reference_scores) if name in reference_scores[qid]]
+        if question_ids:
+            p_values[name] = paired_permutation_test(
+                [reference_scores[qid][name] for qid in question_ids],
+                [candidate_scores[qid][name] for qid in question_ids],
+            )
     return Comparison(
         deltas=deltas,
         p_values=p_values,

@@ -11,7 +11,7 @@ import pytest
 from chat.management.commands import rag_eval_run
 from chat.rag_evals import anssi, storage
 from chat.rag_evals.indexing import IndexState
-from chat.rag_evals.metrics import QuestionResult
+from chat.rag_evals.metrics import KS, QuestionResult
 from chat.rag_evals.search import AgentQuery, EvalCollectionMissingError
 from chat.rag_evals.storage import load_run
 
@@ -37,6 +37,12 @@ def eval_env_fixture(tmp_path, monkeypatch):
             albert_models=["bge-m3"],
         ),
     )
+    # Only the first question has a gold passage, so a question type has none.
+    monkeypatch.setattr(
+        rag_eval_run,
+        "load_gold_passages",
+        lambda questions, _index_name: {questions[0].id: {("a", "b", "c", "d", "e")}},
+    )
     monkeypatch.setattr(
         rag_eval_run,
         "rewrite_queries",
@@ -46,7 +52,7 @@ def eval_env_fixture(tmp_path, monkeypatch):
     )
 
 
-def _retrieve(_backend, questions, queries=None):
+def _retrieve(_backend, questions, queries=None, gold_passages=None):
     return [
         QuestionResult(
             q.id,
@@ -55,16 +61,17 @@ def _retrieve(_backend, questions, queries=None):
             [q.gold_ref],
             10.0 * i,
             queries is None or queries[q.id].searched,
+            {f"passage@{k}": 0.5 for k in KS} if q.id in gold_passages else None,
         )
         for i, q in enumerate(questions, 1)
     ]
 
 
-def _miss_everything(_backend, questions, _queries=None):
+def _miss_everything(_backend, questions, _queries=None, **_kwargs):
     return [QuestionResult(q.id, q.type, q.gold_ref, [], 10.0) for q in questions]
 
 
-def _missing_collection(_backend, _questions, _queries=None):
+def _missing_collection(_backend, _questions, _queries=None, **_kwargs):
     raise EvalCollectionMissingError("Eval collection not found, re-run make rag-eval-index")
 
 
@@ -78,6 +85,7 @@ def test_rag_eval_run_prints_metrics_compares_and_reports_missing_collection(mon
     call_command("rag_eval_run", "--save", stdout=out)
 
     assert "hit@4" in out.getvalue() and "Complexe" in out.getvalue()
+    assert "passage@4" in out.getvalue() and "0.500" in out.getvalue()
     assert load_run("latest", "anssi")["metrics"]["all"]["no_search"] > 0
     assert load_run("latest", "anssi")["search_config"] == {
         "method": None,
