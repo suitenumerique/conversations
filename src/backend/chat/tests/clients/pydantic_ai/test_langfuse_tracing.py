@@ -355,4 +355,8 @@ async def test_a_turn_error_in_sentry_names_its_langfuse_trace(
     start = json.loads(chunks[0].decode().removeprefix("data: "))
     assert start["messageId"] == f"trace-{request_id}"
     langfuse_client.flush()
-    assert bytes.fromhex(request_id) in responses.calls[0].request.body
+    # Skip other calls, e.g. tiktoken fetching its encoding on first use
+    export = next(
+        call for call in responses.calls if call.request.url.startswith("https://langfuse.example.com")
+    )
+    assert bytes.fromhex(request_id) in export.request.body

@@ -11,6 +11,7 @@ and this project adheres to
 ### Security
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
+- 🔒️(back) refuse a chat message too long for the model's context
 
 ## [0.0.31] - 2026-12-01
 
