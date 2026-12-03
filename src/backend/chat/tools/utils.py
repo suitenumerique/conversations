@@ -1,11 +1,13 @@
 """Tool calling utilities for the chat agent."""
 
+import asyncio
 import functools
 import secrets
 import uuid
 from typing import Any, Callable, Iterable
 
 import structlog
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from pydantic import ValidationError
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.exceptions import ModelHTTPError, ToolFailed
@@ -49,6 +51,26 @@ def resolve_attachment_by_id(
             return attachment
 
     raise ModelRetry("document_id was not found among attached text documents.")
+
+
+async def wait_for_task(task, *args, timeout: float) -> Any:
+    """
+    Run a Celery task on a worker and return its result.
+
+    The publish, the wait and the clean-up are synchronous round trips, so they
+    run in threads to keep the event loop free. Raises Celery's ``TimeoutError``
+    past ``timeout`` seconds, queueing included, and whatever lost the task.
+    """
+    async_result = await asyncio.to_thread(task.delay, *args)
+    try:
+        return await asyncio.to_thread(async_result.get, timeout=timeout)
+    except CeleryTimeoutError:
+        # Still queued: revoke so it doesn't run after the turn moved on. A
+        # running task is not stopped by revoke; its hard time limit caps it.
+        await asyncio.to_thread(async_result.revoke)
+        raise
+    finally:
+        await asyncio.to_thread(async_result.forget)
 
 
 def last_model_retry_soft_fail(

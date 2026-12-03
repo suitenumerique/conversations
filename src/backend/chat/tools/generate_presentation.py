@@ -4,6 +4,7 @@ import hashlib
 import html
 import json
 import secrets
+import time
 
 from django.conf import settings
 from django.core.cache import cache
@@ -13,7 +14,8 @@ from django.db.models import Q
 
 import structlog
 from asgiref.sync import sync_to_async
-from pydantic import BaseModel, Field, ValidationError
+from celery.exceptions import TimeoutError as CeleryTimeoutError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.exceptions import AgentRunError
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ToolReturn, ToolReturnPart
@@ -25,7 +27,11 @@ from core.log_fields import safe_error_fields
 from chat import models
 from chat.agent_rag.document_converter.guards import DocumentTooLargeError, guard_zip_bomb
 from chat.agents.presentation import PresentationAgent
-from chat.constants import TABULAR_MIME_TYPES, TEXT_MIME_PREFIX
+from chat.constants import (
+    PRESENTATION_RESULT_TIMEOUT_SECONDS,
+    TABULAR_MIME_TYPES,
+    TEXT_MIME_PREFIX,
+)
 from chat.file_generation import (
     GENERIC_TEMPLATE,
     MAX_SLIDE_COUNT,
@@ -37,8 +43,9 @@ from chat.file_generation import (
     TemplateTooLargeError,
     build_from_template,
     build_presentation,
-    outline_template,
 )
+from chat.presentation_storage import delete_exchange, read_exchange
+from chat.tasks import outline_user_template_task
 from chat.tokens import compute_document_budget, count_approx_tokens, truncate_to_tokens
 from chat.tools.document_summarize import read_document_content, summarize_documents
 from chat.tools.exceptions import ModelCannotRetry
@@ -47,6 +54,7 @@ from chat.tools.utils import (
     last_model_retry_soft_fail,
     prompt_boundary,
     resolve_attachment_by_id,
+    wait_for_task,
 )
 
 logger = structlog.get_logger(__name__)
@@ -83,6 +91,34 @@ SOURCE_CONDENSE_INSTRUCTIONS = (
 SOURCE_SUMMARY_CACHE_TIMEOUT = 30 * 60  # 30 minutes
 
 SUMMARY_WRAPPER = "<documents_summary_{boundary}>\n{summary}\n</documents_summary_{boundary}>"
+
+
+TIMEOUT_MESSAGE = (
+    "The presentation could not be processed in time. "
+    "You must explain this to the user and ask them to retry later."
+)
+TIME_LIMIT_MESSAGE = (
+    "The presentation, or the user's pptx, is too large to be processed. "
+    "You must explain this to the user, and suggest a smaller one."
+)
+FAILED_MESSAGE = (
+    "The presentation could not be completed. "
+    "You must explain this to the user and ask them to retry later."
+)
+# Why a task produced nothing (its `error`), as told to the model. What makes a
+# user template unusable depends on the task.
+TASK_ERROR_MESSAGES = {
+    "deadline": TIMEOUT_MESSAGE,
+    "time_limit": TIME_LIMIT_MESSAGE,
+    "failed": FAILED_MESSAGE,
+    "template_deleted": (
+        "The user's pptx this presentation is built from was deleted. You must "
+        "explain this to the user, and offer to make a new presentation."
+    ),
+    "template_too_large": (
+        "The user's pptx is too large to be used as a template. You must explain this to the user."
+    ),
+}
 
 
 class StoredPresentation(BaseModel):
@@ -465,19 +501,47 @@ def find_presentations(ctx: RunContext) -> list[StoredPresentation]:
     return decks
 
 
+async def _run_presentation_task(task, *args, unusable_message: str) -> str:
+    """Run a presentation task on a Celery worker and return the key of what it stored."""
+    deadline = time.time() + PRESENTATION_RESULT_TIMEOUT_SECONDS
+    try:
+        result = await wait_for_task(
+            task, *args, deadline, timeout=PRESENTATION_RESULT_TIMEOUT_SECONDS
+        )
+    except CeleryTimeoutError as exc:
+        raise ModelCannotRetry(TIMEOUT_MESSAGE) from exc
+    except Exception as exc:
+        # The tasks report their own errors: this is a worker killed (hard time
+        # limit, memory) before it could, one that does not know the task yet, or
+        # the broker or result backend failing.
+        logger.error("presentation_task_lost", **safe_error_fields(exc))
+        raise ModelCannotRetry(FAILED_MESSAGE) from exc
+    if result["error"] == "template_unusable":
+        raise ModelCannotRetry(unusable_message)
+    if result["error"]:
+        raise ModelCannotRetry(TASK_ERROR_MESSAGES[result["error"]])
+    return result["key"]
+
+
 async def load_template_outline(key: str) -> TemplateOutline:
     """Describe the user's slides for the presentation agent."""
-    try:
-        outline = await sync_to_async(outline_template)(await read_template(key))
-    except ModelCannotRetry:
-        raise
-    except Exception as exc:
-        # Not the traceback: a parsing error can quote the user's slides.
-        logger.warning("presentation_template_unreadable", **safe_error_fields(exc))
-        raise ModelCannotRetry(
+    outline_key = await _run_presentation_task(
+        outline_user_template_task,
+        key,
+        unusable_message=(
             "The user's pptx could not be read as a template: it may be damaged. "
             "You must explain this to the user."
-        ) from exc
+        ),
+    )
+    try:
+        outline = TypeAdapter(TemplateOutline).validate_json(
+            await sync_to_async(read_exchange)(outline_key)
+        )
+    except Exception as exc:
+        logger.error("presentation_outline_read_failed", **safe_error_fields(exc))
+        raise ModelCannotRetry(FAILED_MESSAGE) from exc
+    finally:
+        await sync_to_async(delete_exchange)(outline_key)
     # Its whole text goes into the agent's prompt, as source documents do.
     if count_approx_tokens(outline.description) > _source_budget():
         raise ModelCannotRetry(

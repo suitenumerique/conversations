@@ -113,3 +113,13 @@ STREAM_TEXT_FLUSH_CHARS = 200
 # cost is that a turn whose reader vanished keeps looking live for one window,
 # which resolves itself.
 STREAM_LIVE_WINDOW_SECONDS = 120
+
+# Presentation task limits (outline of a user template, build of a deck). The tools
+# wait a bit past the hard limit, time spent in the queue included.
+PRESENTATION_TASK_SOFT_TIME_LIMIT = 110  # seconds, raises SoftTimeLimitExceeded
+PRESENTATION_TASK_TIME_LIMIT = 120  # seconds, worker is SIGKILLed
+PRESENTATION_RESULT_TIMEOUT_SECONDS = PRESENTATION_TASK_TIME_LIMIT + 10
+# The tasks write nothing this long before the tool's deadline, to cover clock skew.
+PRESENTATION_WRITE_MARGIN_SECONDS = 5
+# Content passed between the tools and the tasks; the tools delete it once used.
+PRESENTATION_EXCHANGE_PREFIX = "presentation-exchange/"
