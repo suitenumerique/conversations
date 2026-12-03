@@ -10,7 +10,10 @@ DATA_DIR = Path(__file__).parent / "data"
 
 @dataclass(frozen=True)
 class Question:
-    """A question whose gold document is `gold_ref`."""
+    """A question whose gold document is `gold_ref`.
+
+    `previous` is the question of the conversation's first turn, when this one follows it up.
+    """
 
     id: str
     text: str
@@ -18,6 +21,7 @@ class Question:
     type: str
     expected_answer: str
     page: str
+    previous: Question | None = None
 
 
 def dataset_sha256(pairs: Iterable[tuple[str, str]]) -> str:

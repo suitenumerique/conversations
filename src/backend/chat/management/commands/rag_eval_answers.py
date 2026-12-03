@@ -17,7 +17,7 @@ from chat.rag_evals.datasets import load_questions
 from chat.rag_evals.indexing import load_state
 
 DATASET = "anssi"
-COLUMNS = ("searched", "correct", "faithful", "memory_correct")
+COLUMNS = ("searched", "found", "correct", "faithful", "memory_correct")
 
 
 class Command(BaseCommand):
@@ -27,6 +27,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--questions", type=int, default=5, help="Size of the fixed sample.")
+        parser.add_argument(
+            "--extra",
+            action="store_true",
+            help="Ask the local no-answer and follow-up questions instead of ANSSI's.",
+        )
         parser.add_argument("--index-name", default=DATASET)
         parser.add_argument("--model", default=settings.LLM_DEFAULT_MODEL_HRID)
 
@@ -36,18 +41,33 @@ class Command(BaseCommand):
         except FileNotFoundError as error:
             raise CommandError(f"{error} (run make rag-eval-index first)") from error
         questions = load_questions(DATASET)
+        if options["extra"]:
+            try:
+                questions = anssi.load_extra_questions(questions)
+            except FileNotFoundError as error:
+                raise CommandError(f"{error} (see chat/rag_evals/README.md)") from error
         sample = random.Random(0).sample(  # noqa: S311
             questions, min(options["questions"], len(questions))
         )
         guides = anssi.load_guides(anssi.source_file("jointure-nom-guide.csv"))
-        results = asyncio.run(
+        results, failures = asyncio.run(
             answer_questions(
                 sample, options["model"], state.collection_id, build_attachments(state, guides)
             )
         )
 
+        for question_id, error in failures.items():
+            self.stdout.write(f"Failed {question_id}: {type(error).__name__}: {error}")
+        if not results:
+            raise CommandError("Every question failed, nothing was saved")
         self.stdout.write(f"Model: {options['model']}, judge: {judge_model_hrid()}")
-        self.stdout.write(f"Saved {save_answers(results, options['model'])}")
+        if judge_model_hrid() == options["model"]:
+            self.stdout.write(
+                self.style.WARNING(
+                    "Warning: the judge is the agent's model, set LLM_EVAL_JUDGE_MODEL_HRID"
+                )
+            )
+        self.stdout.write(f"Saved {save_answers(results, options['model'], options['extra'])}")
         tokens = sum(r.input_tokens for r in results), sum(r.output_tokens for r in results)
         self.stdout.write(f"Agent tokens: {tokens[0]} in, {tokens[1]} out (judge not counted)")
         self.stdout.write(f"{'':15}" + "".join(f"{column:>16}" for column in ("n", *COLUMNS)))

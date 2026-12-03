@@ -2,7 +2,8 @@
 
 import csv
 import io
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import httpx
@@ -91,4 +92,34 @@ def load_questions(path: Path, guides: list[Guide]) -> list[Question]:
         )
         for row in _read_rows(path)
         if row["REF Guide"].strip() in refs
+    ]
+
+
+def load_extra_questions(questions: list[Question]) -> list[Question]:
+    """The local questions the guides don't answer, and the follow-ups of ANSSI questions.
+
+    A follow-up has the gold guide and answer of its `target`, an ANSSI question it
+    rephrases so that it only makes sense after `previous`.
+    """
+    extra = json.loads((DATA_DIR / "questions" / "anssi.json").read_text())
+    by_id = {question.id: question for question in questions}
+    return [
+        Question(
+            id=case["id"],
+            text=case["text"],
+            gold_ref="",
+            type="no_answer",
+            expected_answer="",
+            page="",
+        )
+        for case in extra["no_answer"]
+    ] + [
+        replace(
+            by_id[case["target"]],
+            id=case["id"],
+            text=case["text"],
+            type="follow_up",
+            previous=by_id[case["previous"]],
+        )
+        for case in extra["follow_up"]
     ]
