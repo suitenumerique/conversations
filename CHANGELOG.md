@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(back) build a ConnectorDefinition from a declaration
+
 ### Changed
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector

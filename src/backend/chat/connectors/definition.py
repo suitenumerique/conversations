@@ -3,7 +3,8 @@
 A definition describes one remote MCP server — who it is, where it is, how far
 we trust it, which cohort may use it and what the model is told about it — and
 nothing else. It holds no per-turn state, no secret and does no I/O, so it can
-be built from any source (the data.gouv settings today) and shared freely.
+be built from any source (a `MCP_CONNECTORS` declaration, see `from_dict`) and
+shared freely.
 """
 
 import enum
@@ -49,8 +50,8 @@ class Tier(enum.StrEnum):
     INTERNAL = "internal"
     # A public body or contracted vendor outside our infrastructure.
     PARTNER = "partner"
-    # Declared by an end user; nobody reviewed it.
-    USER = "user"
+    # Nobody reviewed it, e.g. a server declared by an end user.
+    UNTRUSTED = "untrusted"
 
 
 def _timeout(slug: str, name: str, value: Any) -> float | None:
@@ -66,6 +67,16 @@ def _timeout(slug: str, name: str, value: Any) -> float | None:
             f"or 0 for no limit, not {value!r}."
         )
     return float(value) or None
+
+
+# Applied when a timeout is left out. The MCP client's own read timeout is
+# five minutes, long enough for a stalled server to cost a turn.
+DEFAULT_INIT_TIMEOUT = 5.0
+DEFAULT_READ_TIMEOUT = 30.0
+
+# The fields a declaration must give, and those it may.
+REQUIRED_FIELDS = ("slug", "name", "url", "tier", "instructions")
+OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,11 +97,11 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
     # When the model should reach for the connector's tools. Written by us,
     # never taken from the server, whose descriptions say how but never when.
     instructions: str
-    # Seconds; None means no limit (`0` is accepted and stored as None).
+    # Seconds; `0` means no limit and is stored as None.
     # `init_timeout` bounds connecting and the initialize handshake,
     # `read_timeout` each tool call afterwards.
-    init_timeout: float | None = None
-    read_timeout: float | None = None
+    init_timeout: float | None = DEFAULT_INIT_TIMEOUT
+    read_timeout: float | None = DEFAULT_READ_TIMEOUT
     # The `FEATURE_FLAGS` field gating the connector to a cohort, or None for
     # everyone the deployment serves.
     feature_flag: str | None = None
@@ -118,6 +129,38 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
         # Frozen: normalising `0` to None goes through object.__setattr__.
         for name in ("init_timeout", "read_timeout"):
             object.__setattr__(self, name, _timeout(self.slug, name, getattr(self, name)))
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "ConnectorDefinition":
+        """A definition from one declaration, as a deployment writes it.
+
+        Raises ValueError on anything it cannot use as written: an unknown or
+        missing field, an unknown tier, a `null` timeout, or any value
+        `__post_init__` refuses. Nothing is guessed or dropped, so a typo never
+        yields a connector with weaker settings than the ones intended.
+        Timeouts left out get the defaults; `0`, never `null`, means no limit.
+        """
+        if not isinstance(data, dict):
+            raise ValueError(f"A connector declaration must be an object, not {data!r}.")
+        label = repr(data.get("slug", "?"))
+        unknown = sorted(set(data) - set(REQUIRED_FIELDS) - set(OPTIONAL_FIELDS))
+        if unknown:
+            raise ValueError(f"Connector {label} has unknown fields: {', '.join(unknown)}.")
+        missing = [name for name in REQUIRED_FIELDS if name not in data]
+        if missing:
+            raise ValueError(f"Connector {label} is missing: {', '.join(missing)}.")
+        try:
+            tier = Tier(data["tier"])
+        except ValueError as error:
+            raise ValueError(
+                f"Connector {label} has an unknown tier {data['tier']!r}: "
+                f"expected one of {', '.join(Tier)}."
+            ) from error
+        for name in ("init_timeout", "read_timeout"):
+            if name in data and data[name] is None:
+                raise ValueError(f"Connector {label}: {name} cannot be null; use 0 for no limit.")
+        # Every key is a known field by now; those left out get the field defaults.
+        return cls(**{**data, "tier": tier})
 
     def _check_url(self):
         """An absolute HTTP(S) URL with a host, and nothing a parser could misread."""

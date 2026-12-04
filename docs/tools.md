@@ -260,7 +260,7 @@ model, timeouts and feature flag. `chat/connectors/datagouv.py` builds the
 data.gouv one from `DATAGOUV_CONNECTOR_*`, or returns none when the URL is
 empty, and `UserConnector` reads its endpoint, timeouts, cohort and
 wordings from it. A definition is validated when built: the `tier`
-(`internal`, `partner` or `user`, for how far the connector's operator is
+(`internal`, `partner` or `untrusted`, for how far the connector's operator is
 trusted) is required, and bad slugs, malformed URLs and negative or
 non-finite timeouts are refused — `0` means no limit. The forced and
 unreachable wordings the model sees are derived from the connector's `name`.
