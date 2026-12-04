@@ -1,0 +1,73 @@
+{
+  "models": [
+    {
+      "hrid": "albert-gemma-4-31b",
+      "model_name": "gemma-4-31b-it",
+      "human_readable_name": "Gemma 4 31B (Albert)",
+      "provider_name": "albert",
+      "profile": null,
+      "settings": {},
+      "is_active": true,
+      "supports_image": true,
+      "system_prompt": "settings.AI_AGENT_INSTRUCTIONS",
+      "tools": "settings.AI_AGENT_TOOLS"
+    },
+    {
+      "hrid": "albert-ministral-3-8b",
+      "model_name": "ministral-3-8b-instruct-2512",
+      "human_readable_name": "Ministral 3 8B (Albert)",
+      "provider_name": "albert",
+      "profile": null,
+      "settings": {},
+      "is_active": true,
+      "supports_image": false,
+      "system_prompt": "settings.AI_AGENT_INSTRUCTIONS",
+      "tools": "settings.AI_AGENT_TOOLS"
+    },
+    {
+      "hrid": "albert-mistral-medium-3-5",
+      "model_name": "mistral-medium-3-5",
+      "human_readable_name": "Mistral Medium 3.5 (Albert)",
+      "provider_name": "albert",
+      "profile": null,
+      "settings": {},
+      "is_active": true,
+      "supports_image": false,
+      "system_prompt": "settings.AI_AGENT_INSTRUCTIONS",
+      "tools": "settings.AI_AGENT_TOOLS"
+    },
+    {
+      "hrid": "albert-gpt-oss-120b",
+      "model_name": "gpt-oss-120b",
+      "human_readable_name": "GPT-OSS 120B (Albert)",
+      "provider_name": "albert",
+      "profile": null,
+      "settings": {},
+      "is_active": true,
+      "supports_image": false,
+      "system_prompt": "settings.AI_AGENT_INSTRUCTIONS",
+      "tools": "settings.AI_AGENT_TOOLS"
+    },
+    {
+      "hrid": "albert-deepseek-v4-flash",
+      "model_name": "deepseek-v4-flash-0731",
+      "human_readable_name": "DeepSeek V4 Flash (Albert)",
+      "provider_name": "albert",
+      "profile": null,
+      "settings": {},
+      "is_active": true,
+      "supports_image": false,
+      "system_prompt": "settings.AI_AGENT_INSTRUCTIONS",
+      "tools": "settings.AI_AGENT_TOOLS"
+    }
+  ],
+  "providers": [
+    {
+      "hrid": "albert",
+      "base_url": "settings.AI_BASE_URL",
+      "api_key": "settings.AI_API_KEY",
+      "kind": "openai",
+      "co2_handling": null
+    }
+  ]
+}

@@ -105,9 +105,44 @@ coverage gaps (= regressions with `--fail-on-regression`), so use such runs for
 run-vs-run diffs (`--against`) rather than baseline comparison.
 
 Model selection:
-- tested model = `LLM_DEFAULT_MODEL_HRID`
+- tested model = `--model <hrid>` if given, otherwise `LLM_DEFAULT_MODEL_HRID`. The hrid must
+  be a key of `LLM_CONFIGURATIONS`, otherwise the command fails and lists the configured models.
+  The saved run records the model actually tested (`params.model_hrid`).
 - judge model = `LLM_EVAL_JUDGE_MODEL_HRID` (falls back to `LLM_DEFAULT_MODEL_HRID` if empty;
   a warning is printed when judge == tested model, since self-grading is biased)
+
+#### Eval-only models (`configuration/llm/evals.json`)
+
+`run_evals` adds the models declared in `conversations/configuration/llm/evals.json` to the app's
+`LLM_CONFIGURATIONS`, for this command only: they never appear in the app. The file declares
+every Albert chat model (`albert-gemma-4-31b`, `albert-ministral-3-8b`,
+`albert-mistral-medium-3-5`, `albert-gpt-oss-120b`, `albert-deepseek-v4-flash`) with the same
+system prompt and tools as `default-model`, so only the model changes between runs.
+
+- The provider reuses `AI_BASE_URL` / `AI_API_KEY`, so it assumes the app's provider is Albert
+  (as in the development environment). If the file can't be loaded, a warning is printed and only
+  the app's models are available.
+- An hrid already used by the app configuration is rejected: eval models never replace app models.
+- Point `LLM_EVAL_CONFIGURATION_FILE_PATH` to another file to use other models, or set it to an
+  empty string to disable this.
+- To add a model, copy an entry and change `hrid`, `model_name` and `human_readable_name`
+  (list Albert's models with `GET https://albert.api.etalab.gouv.fr/v1/models`).
+
+#### Comparing two models
+
+Keep the same judge for both runs (ideally a third model, e.g.
+`LLM_EVAL_JUDGE_MODEL_HRID=albert-gpt-oss-120b`), then save one run per model:
+
+```bash
+make eval EVAL_ARGS='--save --model default-model --comment "gemma (app default)"'
+make eval EVAL_ARGS='--save --model albert-ministral-3-8b --comment "ministral 8b"'
+
+# Side-by-side in the dashboard (the "Modèle" column shows which model each run tested)
+make eval-dashboard
+
+# Or as a CLI diff of the two runs
+make eval-compare EVAL_ARGS="--run RUN_B --against RUN_A"
+```
 
 ### Saving runs, baselines, and comparison
 

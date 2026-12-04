@@ -650,6 +650,13 @@ class Base(
         environ_name="LLM_EVAL_JUDGE_MODEL_HRID",
         environ_prefix=None,
     )
+    # Extra models (not exposed in the app) that run_evals can test with --model.
+    # Empty string disables loading them.
+    LLM_EVAL_CONFIGURATION_FILE_PATH = values.Value(
+        os.path.join(BASE_DIR, "conversations/configuration/llm/evals.json"),
+        environ_name="LLM_EVAL_CONFIGURATION_FILE_PATH",
+        environ_prefix=None,
+    )
     LLM_SUMMARIZATION_MODEL_HRID = values.Value(
         "default-summarization-model",
         environ_name="LLM_SUMMARIZATION_MODEL_HRID",
