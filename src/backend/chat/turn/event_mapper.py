@@ -26,7 +26,7 @@ from core import instrumentation
 from chat.ai_sdk_types import SourceUrlUIPart
 from chat.clients.pydantic_ui_message_converter import tool_chart
 from chat.clients.schema import StreamingState
-from chat.connectors.turn import UserConnector
+from chat.connectors.turn import TurnConnectors
 from chat.llm_configuration import LLModel
 from chat.turn.trail import TurnTrail
 from chat.turn.usage import TokenMeter
@@ -71,7 +71,7 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
         model_configuration: LLModel,
         supports_streaming: bool,
         fake_streaming_delay: float,
-        datagouv: UserConnector,
+        connectors: TurnConnectors,
         seen_source_urls: set[str],
         source_titles: dict[str, str],
     ):
@@ -81,7 +81,7 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
         self._model_configuration = model_configuration
         self._supports_streaming = supports_streaming
         self._fake_streaming_delay = fake_streaming_delay
-        self._datagouv = datagouv
+        self._connectors = connectors
         # Each source is cited once a turn, even when several tools return it.
         self._seen_source_urls = seen_source_urls
         # Titles by URL, for the sources the browser cannot read the title of.
@@ -244,8 +244,8 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
     def _tool_result_events(self, event: FunctionToolResultEvent) -> Iterator[events_v4.Event]:
         """The events for one tool result: outage notice, sources, then the result."""
         # An outage reaches the model as a failed ToolReturnPart.
-        if self._datagouv.take_outage():
-            yield connector_unavailable_notice(self._datagouv.connector_id)
+        for connector in self._connectors.take_outages():
+            yield connector_unavailable_notice(connector.connector_id)
         if isinstance(event.part, ToolReturnPart):
             if event.part.metadata and (sources := event.part.metadata.get("sources")):
                 for source_url in sources:

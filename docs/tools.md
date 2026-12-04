@@ -253,6 +253,11 @@ depends on the turn, because forcing stands in for the opt-in — which is why
 `toolsets()` asks for `available or forced` rather than `available` alone. A force never satisfies the first two: it is consent,
 not configuration, and one the gates deny is logged and dropped.
 
+A turn holds every connector at once, in a `TurnConnectors` (same module),
+built by `turn_connectors()` in `chat/connectors/registry.py` — the only place
+that names them, so the agent, the stream and the analytics never do. Forces
+and outages are per slug.
+
 What the connector *is* lives apart from that per-turn state, in a
 `ConnectorDefinition` (`chat/connectors/definition.py`): an immutable,
 keyword-only value holding its slug, name, URL, `tier`, instructions for the
@@ -328,7 +333,9 @@ rest of the turn.
 
 `POST /chats/{id}/conversation/` takes a `force_datagouv` query parameter (boolean,
 default `false`), alongside the existing `force_web_search`. It applies to that
-turn only, and stands in for `User.allow_datagouv_connector`.
+turn only, and stands in for `User.allow_datagouv_connector`. The view turns it
+into a list of slugs (`["datagouv"]`), which is all the agent knows; #985 makes
+the request itself carry the list.
 
 The request is per turn; the UI control is not reset by sending. A force the
 user switches on stays on until they switch it off, surviving a reload, as
