@@ -3,7 +3,8 @@
 A definition describes one remote MCP server — who it is, where it is, how far
 we trust it, which cohort may use it and what the model is told about it — and
 nothing else. It holds no per-turn state, no secret and does no I/O, so it can
-be built from any source (the data.gouv settings today) and shared freely.
+be built from any source (a `MCP_CONNECTORS` declaration, see `from_dict`) and
+shared freely.
 """
 
 import enum
@@ -68,6 +69,16 @@ def _timeout(slug: str, name: str, value: Any) -> float | None:
     return float(value) or None
 
 
+# Applied when a declaration leaves a timeout out. The MCP client's own read
+# timeout is five minutes, long enough for a stalled server to cost a turn.
+DEFAULT_INIT_TIMEOUT = 5.0
+DEFAULT_READ_TIMEOUT = 30.0
+
+# The fields a declaration must give, and those it may.
+REQUIRED_FIELDS = ("slug", "name", "url", "tier", "instructions")
+OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag")
+
+
 @dataclass(frozen=True, kw_only=True)
 class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
     """One connector, as an immutable, validated value.
@@ -118,6 +129,43 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
         # Frozen: normalising `0` to None goes through object.__setattr__.
         for name in ("init_timeout", "read_timeout"):
             object.__setattr__(self, name, _timeout(self.slug, name, getattr(self, name)))
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "ConnectorDefinition":
+        """A definition from one declaration, as a deployment writes it.
+
+        Raises ValueError on anything it cannot use as written: an unknown or
+        missing field, an unknown tier, or any value `__post_init__` refuses.
+        Nothing is guessed or dropped, so a typo never yields a connector with
+        weaker settings than the ones intended. Timeouts left out get the
+        defaults; `0` means no limit.
+        """
+        if not isinstance(data, dict):
+            raise ValueError(f"A connector declaration must be an object, not {data!r}.")
+        label = repr(data.get("slug", "?"))
+        unknown = sorted(set(data) - set(REQUIRED_FIELDS) - set(OPTIONAL_FIELDS))
+        if unknown:
+            raise ValueError(f"Connector {label} has unknown fields: {', '.join(unknown)}.")
+        missing = [name for name in REQUIRED_FIELDS if name not in data]
+        if missing:
+            raise ValueError(f"Connector {label} is missing: {', '.join(missing)}.")
+        try:
+            tier = Tier(data["tier"])
+        except ValueError as error:
+            raise ValueError(
+                f"Connector {label} has an unknown tier {data['tier']!r}: "
+                f"expected one of {', '.join(Tier)}."
+            ) from error
+        return cls(
+            slug=data["slug"],
+            name=data["name"],
+            url=data["url"],
+            tier=tier,
+            instructions=data["instructions"],
+            init_timeout=data.get("init_timeout", DEFAULT_INIT_TIMEOUT),
+            read_timeout=data.get("read_timeout", DEFAULT_READ_TIMEOUT),
+            feature_flag=data.get("feature_flag"),
+        )
 
     def _check_url(self):
         """An absolute HTTP(S) URL with a host, and nothing a parser could misread."""
