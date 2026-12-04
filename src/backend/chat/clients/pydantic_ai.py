@@ -81,6 +81,7 @@ import hashlib
 import json
 import time
 import uuid
+from collections.abc import Collection
 from contextlib import AsyncExitStack, ExitStack, suppress
 from typing import AsyncGenerator, List, Optional
 
@@ -145,8 +146,9 @@ from chat.clients.schema import (
     ImagePostRunActions,
     PreparedHistory,
 )
-from chat.connectors.datagouv import datagouv_connector
+from chat.connectors.registry import turn_connectors
 from chat.connectors.runtime import enter_mcp_toolsets
+from chat.connectors.turn import UserConnector
 from chat.constants import (
     ACCESS_FULL_CONTEXT,
     HISTORY_SUMMARY_CLAIM_DEAD_GRACE_SECONDS,
@@ -314,7 +316,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             self._support_streaming = streaming
 
         self._init_feature_flags()
-        self._datagouv = datagouv_connector(self.user, conversation.pk)
+        self._connectors = turn_connectors(self.user, conversation.pk)
         self._fake_streaming_delay = settings.FAKE_STREAMING_DELAY
 
         self._context_deps = ContextDeps(
@@ -420,11 +422,11 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self,
         messages: List[UIMessage],
         force_web_search: bool = False,
-        force_datagouv: bool = False,
+        force_connectors: Collection[str] = (),
     ):
         """Return Vercel-AI-SDK formatted events."""
         return convert_async_generator_to_sync(
-            self.stream_data_async(messages, force_web_search, force_datagouv)
+            self.stream_data_async(messages, force_web_search, force_connectors)
         )
 
     def stop_streaming(self):
@@ -473,7 +475,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self,
         messages: List[UIMessage],
         force_web_search: bool = False,
-        force_datagouv: bool = False,
+        force_connectors: Collection[str] = (),
     ):
         """Stream the agent run as a Vercel AI SDK UI message stream."""
         await self._clean()
@@ -508,7 +510,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             )
 
             try:
-                async for event in self._run_agent(messages, force_web_search, force_datagouv):
+                async for event in self._run_agent(messages, force_web_search, force_connectors):
                     for translated in translator.translate(event):
                         yield self.event_encoder.encode(translated)
             except ModelHTTPError as exc:
@@ -610,11 +612,11 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self,
         messages: List[UIMessage],
         force_web_search: bool = False,
-        force_datagouv: bool = False,
+        force_connectors: Collection[str] = (),
     ):
         """Return Vercel-AI-SDK formatted events."""
 
-        async for chunk in self._stream_content(messages, force_web_search, force_datagouv):
+        async for chunk in self._stream_content(messages, force_web_search, force_connectors):
             yield chunk
 
     async def _agent_stop_streaming(self, force_cache_check: Optional[bool] = False) -> None:
@@ -852,7 +854,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
 
         return True
 
-    def _setup_datagouv_instruction(self) -> None:
+    def _setup_connector_instruction(self, connector: UserConnector) -> None:
         """Tell the model a forced connector could not be reached.
 
         Only called on a forced turn whose connection failed: whenever the tools
@@ -861,47 +863,63 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         """
 
         @self.conversation_agent.instructions
-        def datagouv_prompt() -> str:
-            """Dynamic system prompt function for the unreachable forced connector."""
-            return self._datagouv.instruction()
+        def connector_prompt() -> str:
+            """Dynamic system prompt function for an unreachable forced connector."""
+            return connector.instruction()
 
-    async def _enter_datagouv_toolsets(self, stack: AsyncExitStack, force_datagouv: bool):
-        """Record this turn's force, then connect the connector's toolsets.
+    async def _enter_connector_toolsets(
+        self, stack: AsyncExitStack, force_connectors: Collection[str]
+    ) -> tuple[list, dict[str, bool]]:
+        """Record this turn's forces, then connect each connector's toolsets.
 
-        The force is recorded first because it stands in for the opt-in: it
-        decides whether there are toolsets to connect at all.
+        The forces are recorded first because they stand in for the opt-in:
+        they decide whether there are toolsets to connect at all.
+
+        Each connector is entered on its own deadline, so one that is down or
+        slow costs the turn only its own tools. Returns the connected toolsets,
+        and whether each connector that had toolsets to enter got through, by slug.
         """
-        if force_datagouv:
-            self._datagouv.force()
+        self._connectors.force(force_connectors)
 
-        return await enter_mcp_toolsets(
-            stack,
-            self._datagouv.toolsets(),
-            # None means no limit, as for asyncio.timeout.
-            timeout=self._datagouv.init_timeout,
-        )
+        toolsets = []
+        connected: dict[str, bool] = {}
+        for connector in self._connectors:
+            wanted = connector.toolsets()
+            if not wanted:
+                continue
+            entered = await enter_mcp_toolsets(
+                stack,
+                wanted,
+                # None means no limit, as for asyncio.timeout.
+                timeout=connector.init_timeout,
+            )
+            toolsets.extend(entered)
+            connected[connector.connector_id] = bool(entered)
+        return toolsets, connected
 
-    async def _settle_datagouv(self, connected: bool):
-        """Report a forced connector this turn, once it is entered.
+    async def _settle_forced_connectors(self, connected: dict[str, bool]):
+        """Report each forced connector this turn, once they are all entered.
 
-        A forced turn is reported whatever came of it. An unforced turn needs
-        nothing here: connected tools bring their own instruction, and a
+        A forced connector is reported whatever came of it. An unforced one
+        needs nothing here: connected tools bring their own instruction, and a
         connector that failed silently stays silent.
         """
-        # False when the gates denied the force, which stays silent by design.
-        if self._datagouv.forced:
-            async for event in self._report_forced_datagouv(connected):
+        # Leaves out a force the gates denied, which stays silent by design.
+        for connector in self._connectors.forced():
+            async for event in self._settle_forced_connector(
+                connector, connected.get(connector.connector_id, False)
+            ):
                 yield event
 
-    async def _report_forced_datagouv(self, connected: bool):
-        """Settle a forced connector: instruct the model, and tell the user."""
-        self._datagouv.mark_connected(connected)
+    async def _settle_forced_connector(self, connector: UserConnector, connected: bool):
+        """Settle one forced connector: instruct the model, and tell the user."""
+        connector.mark_connected(connected)
         if not connected:
-            self._setup_datagouv_instruction()
-        async for event in self._report_forced_connector(connected):
+            self._setup_connector_instruction(connector)
+        async for event in self._report_forced_connector(connector, connected):
             yield event
 
-    async def _report_forced_connector(self, connected: bool):
+    async def _report_forced_connector(self, connector: UserConnector, connected: bool):
         """Record a forced connector, and tell the UI when it was missing.
 
         Button usage is the adoption signal the Settings opt-in cannot give:
@@ -913,12 +931,12 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         await acapture_event(
             "connector_forced",
             self.user.pk,
-            properties={"connector_id": self._datagouv.connector_id, "reachable": connected},
+            properties={"connector_id": connector.connector_id, "reachable": connected},
         )
         if connected:
             return
 
-        yield connector_unavailable_notice(self._datagouv.connector_id)
+        yield connector_unavailable_notice(connector.connector_id)
 
     async def _check_should_enable_rag(self, conversation_has_own_documents: bool) -> bool:
         """Check if RAG should be enabled based on actually-indexed documents.
@@ -1677,7 +1695,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self,
         messages: List[UIMessage],
         force_web_search: bool = False,
-        force_datagouv: bool = False,
+        force_connectors: Collection[str] = (),
     ) -> AsyncGenerator[events_v4.Event | events_v5.Event, None]:
         """Run the Pydantic AI agent and stream events.
 
@@ -1759,7 +1777,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         async for event in self._stream_agent_run(
             [inputs.user_prompt] + inputs.input_images,
             history,
-            force_datagouv,
+            force_connectors,
             inputs.image_actions,
         ):
             yield event
@@ -1768,7 +1786,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self,
         agent_input: list,
         history: list[ModelMessage],
-        force_datagouv: bool,
+        force_connectors: Collection[str],
         image_actions: ImagePostRunActions,
     ) -> AsyncGenerator[events_v4.Event | events_v5.Event, None]:
         """Iterate the agent graph and store the turn it produced.
@@ -1778,9 +1796,9 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         to `_finalize_conversation`.
         """
         async with AsyncExitStack() as stack:
-            mcp_toolsets = await self._enter_datagouv_toolsets(stack, force_datagouv)
+            mcp_toolsets, connected = await self._enter_connector_toolsets(stack, force_connectors)
 
-            async for event in self._settle_datagouv(connected=bool(mcp_toolsets)):
+            async for event in self._settle_forced_connectors(connected):
                 yield event
 
             append_filler_after_dangling_request(history)
@@ -1819,7 +1837,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                     model_configuration=self.conversation_agent.configuration,
                     supports_streaming=self._support_streaming,
                     fake_streaming_delay=self._fake_streaming_delay,
-                    datagouv=self._datagouv,
+                    connectors=self._connectors,
                     seen_source_urls={source.url for source in self._docs_link_sources},
                     source_titles=await self._docs_source_titles(),
                 )

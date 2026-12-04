@@ -1,11 +1,13 @@
-"""A connector's state for one user and one turn: `UserConnector`.
+"""One user's connectors for one turn: `UserConnector` and `TurnConnectors`.
 
-Built from a `ConnectorDefinition`, it holds the gates (configured, cohort,
-opt-in), the force, and what a failure owes the user. The caller (see
-AIAgentService) tells it what happens and asks it what to do; it owns none of
-the streaming, the analytics or the agent wiring around that.
+A `UserConnector` is built from a `ConnectorDefinition` and holds the gates
+(configured, cohort, opt-in), the force, and what a failure owes the user.
+`TurnConnectors` holds every connector of the turn. The caller (see
+AIAgentService) tells them what happens and asks them what to do; they own none
+of the streaming, the analytics or the agent wiring around that.
 """
 
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -230,3 +232,43 @@ class UserConnector:  # pylint: disable=too-many-instance-attributes
         if self.forced:
             return definition.forced_instruction
         return definition.instructions
+
+
+@dataclass
+class TurnConnectors:
+    """Every connector of one user's turn.
+
+    Built afresh for each turn (see AIAgentService), like the connectors it
+    holds, in the order the deployment offers them.
+    """
+
+    connectors: list[UserConnector]
+    conversation_pk: UUID
+
+    def __iter__(self) -> Iterator[UserConnector]:
+        return iter(self.connectors)
+
+    def get(self, slug: str) -> UserConnector | None:
+        """The connector with this slug, or None when the turn has none."""
+        return next((c for c in self.connectors if c.connector_id == slug), None)
+
+    def force(self, slugs: Collection[str]) -> None:
+        """Record the connectors the user demanded this turn.
+
+        A force on a connector the turn does not hold is dropped: a force never
+        widens access.
+        """
+        for slug in slugs:
+            if connector := self.get(slug):
+                connector.force()
+
+    def forced(self) -> list[UserConnector]:
+        """The connectors this turn forced and the gates allowed."""
+        return [connector for connector in self.connectors if connector.forced]
+
+    def take_outages(self) -> list[UserConnector]:
+        """The connectors that now owe the user a notice, each consumed once.
+
+        Every connector is asked, so one connector's outage never hides another's.
+        """
+        return [connector for connector in self.connectors if connector.take_outage()]
