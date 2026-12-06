@@ -15,6 +15,7 @@ and this project adheres to
 ### Security
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
+- ⬆️(front) upgrade cross-spawn to 7.1.2 (CVE-2026-137199)
 
 ### Fixed
 

@@ -1,14 +1,3 @@
 # Each entry needs a reason and an expiry date, so a skipped
 # vulnerability comes back on its own instead of staying hidden.
-vulnerabilities:
-  - id: CVE-2026-137199
-    purls:
-      - "pkg:npm/cross-spawn@7.0.6"
-    # All fixed releases (7.1.0+, 6.0.7+) were published on 2026-11-28
-    # or later, inside the 7-day package cooldown. Upgrade once 7.1.0
-    # is out of it, then delete this entry.
-    expired_at: 2026-12-05
-    statement: >-
-      Windows-only command injection when spawning batch files.
-      cross-spawn is a dev-only dependency (eslint, jest, i18next-parser)
-      run on Linux and macOS, and is not shipped in any image.
+vulnerabilities: []
