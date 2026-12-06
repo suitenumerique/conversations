@@ -12,6 +12,7 @@ from asgiref.sync import sync_to_async
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelRetry
 from pydantic_ai.messages import ToolReturn
+from pydantic_ai.usage import RunUsage
 
 from core.log_fields import safe_error_fields
 
@@ -100,6 +101,22 @@ async def _summarize_documents_chunks(documents_chunks, summarization_agent, ctx
     return doc_chunk_summaries
 
 
+async def _run_summarization(summarization_agent, prompt, ctx) -> str:
+    """
+    Run one summarization call and add its tokens to the conversation's usage.
+
+    Its requests are left out: pydantic-ai stops a run at 50 requests, so a summary
+    of 50 chunks would fail, and the agent could not answer after it.
+    """
+    usage = RunUsage()
+    try:
+        resp = await summarization_agent.run(prompt, usage=usage)
+    finally:
+        usage.requests = 0
+        ctx.usage.incr(usage)
+    return resp.output or ""
+
+
 async def summarize_chunk(idx, chunk, total_chunks, summarization_agent, ctx):
     """Summarize a single chunk of text."""
     boundary = prompt_boundary()
@@ -115,7 +132,7 @@ async def summarize_chunk(idx, chunk, total_chunks, summarization_agent, ctx):
     logger.debug("summarize_chunk_started", chunk=idx, total_chunks=total_chunks)
 
     try:
-        resp = await summarization_agent.run(sum_prompt, usage=ctx.usage)
+        return await _run_summarization(summarization_agent, sum_prompt, ctx)
     except Exception as exc:
         logger.warning(
             "summarize_chunk_failed",
@@ -126,8 +143,6 @@ async def summarize_chunk(idx, chunk, total_chunks, summarization_agent, ctx):
         raise ModelRetry(
             "An error occurred while summarizing a part of the document chunk."
         ) from exc
-
-    return resp.output or ""
 
 
 async def _summarize_text_attachments(
@@ -239,12 +254,10 @@ async def summarize_documents(
     logger.debug("summarize_merge_started")
 
     try:
-        merged_resp = await summarization_agent.run(merged_prompt, usage=ctx.usage)
+        final_summary = (await _run_summarization(summarization_agent, merged_prompt, ctx)).strip()
     except Exception as exc:
         logger.warning("summarize_merge_failed", **safe_error_fields(exc))
         raise ModelRetry("An error occurred while generating the final summary.") from exc
-
-    final_summary = (merged_resp.output or "").strip()
 
     if not final_summary:
         raise ModelRetry("The summarization produced an empty result.")
