@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(evals) add a --model flag to run_evals to compare models #1031
+
 ### Changed
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector

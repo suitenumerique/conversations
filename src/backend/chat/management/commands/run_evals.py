@@ -20,6 +20,7 @@ from chat.evals.configs.base import EvalConfig, split_dataset_file
 from chat.evals.report_builder import build_dataset_result
 from chat.evals.storage import build_run_record, save_run
 from chat.evals.tool_output import capture_tool_output_from_run
+from chat.llm_configuration import load_llm_configuration
 
 
 class _EvalAgent(ConversationAgent):
@@ -34,8 +35,15 @@ class Command(BaseCommand):
 
     help = "Run behavioral evals on ConversationAgent"
     requires_system_checks = []
+    model_hrid: str = ""
 
     def add_arguments(self, parser):
+        parser.add_argument(
+            "--model",
+            default=None,
+            help="HRID of the model to evaluate (must be in LLM_CONFIGURATIONS). "
+            "Defaults to LLM_DEFAULT_MODEL_HRID.",
+        )
         parser.add_argument(
             "--dataset",
             choices=list(REGISTRY),
@@ -105,6 +113,10 @@ class Command(BaseCommand):
                 "the mock model, not the real LLM. Disable it before running evals."
             )
 
+        self._register_eval_models()
+        self.model_hrid = self._resolve_tested_model_hrid(options["model"])
+        self.stdout.write(f"Tested model: {self.model_hrid}\n")
+
         use_llm_judge = not options["no_llm_judge"]
         self._configure_judge(use_llm_judge)
 
@@ -142,7 +154,7 @@ class Command(BaseCommand):
         }
         dataset_paths = {config.name: config.dataset_path for config, _ in reports}
         params = {
-            "model_hrid": settings.LLM_DEFAULT_MODEL_HRID,
+            "model_hrid": self.model_hrid,
             "judge_model_hrid": judge_model_hrid if use_llm_judge else None,
             "llm_judge": use_llm_judge,
             "runs_per_case": options["runs"],
@@ -169,12 +181,12 @@ class Command(BaseCommand):
         if not use_llm_judge:
             return
         judge_model_hrid = self._resolve_judge_model_hrid()
-        if judge_model_hrid == settings.LLM_DEFAULT_MODEL_HRID:
+        if judge_model_hrid == self.model_hrid:
             self.stderr.write(
                 self.style.WARNING(
                     f"⚠  Judge model == tested model ('{judge_model_hrid}'): LLMJudge scores "
                     "are subject to self-grading bias. Set LLM_EVAL_JUDGE_MODEL_HRID to a "
-                    "different model for more reliable judgments."
+                    "model other than the one passed to --model for more reliable judgments."
                 )
             )
         configuration = settings.LLM_CONFIGURATIONS[judge_model_hrid]
@@ -184,6 +196,38 @@ class Command(BaseCommand):
             else configuration.model_name
         )
         set_default_judge_model(judge_model)
+
+    def _register_eval_models(self) -> None:
+        """Add the models of LLM_EVAL_CONFIGURATION_FILE_PATH to LLM_CONFIGURATIONS.
+
+        They are only visible to this command, so --model and LLM_EVAL_JUDGE_MODEL_HRID
+        can use models the app doesn't expose.
+        """
+        path = (settings.LLM_EVAL_CONFIGURATION_FILE_PATH or "").strip()
+        if not path:
+            return
+        try:
+            eval_models = load_llm_configuration(path)
+        except (OSError, ValueError) as exc:
+            # pydantic's ValidationError is a ValueError (e.g. AI_API_KEY unset):
+            # evals on app models must keep working without the extra models.
+            self.stderr.write(self.style.WARNING(f"⚠  Eval models from '{path}' not loaded: {exc}"))
+            return
+        app_models = dict(settings.LLM_CONFIGURATIONS)
+        if conflicts := sorted(app_models.keys() & eval_models.keys()):
+            raise CommandError(
+                f"Models in '{path}' reuse hrids of the app configuration: "
+                f"{', '.join(conflicts)}. Rename them."
+            )
+        settings.LLM_CONFIGURATIONS = {**app_models, **eval_models}
+
+    @staticmethod
+    def _resolve_tested_model_hrid(requested: str | None) -> str:
+        model_hrid = (requested or "").strip() or settings.LLM_DEFAULT_MODEL_HRID
+        if model_hrid not in settings.LLM_CONFIGURATIONS:
+            available = ", ".join(sorted(settings.LLM_CONFIGURATIONS))
+            raise CommandError(f"Unknown model '{model_hrid}'. Configured models: {available}")
+        return model_hrid
 
     def _resolve_judge_model_hrid(self) -> str:
         configured_judge = (settings.LLM_EVAL_JUDGE_MODEL_HRID or "").strip()
@@ -254,12 +298,12 @@ class Command(BaseCommand):
         dataset.evaluators = [*dataset.evaluators, *self._build_evaluators(config, use_llm_judge)]
 
         if config.make_task_fn is not None:
-            run_agent = config.make_task_fn(settings.LLM_DEFAULT_MODEL_HRID)
+            run_agent = config.make_task_fn(self.model_hrid)
         else:
             agent_cls = config.agent_class or (
                 ConversationAgent if config.enable_tools else _EvalAgent
             )
-            agent = agent_cls(model_hrid=settings.LLM_DEFAULT_MODEL_HRID)
+            agent = agent_cls(model_hrid=self.model_hrid)
 
             async def run_agent(inputs: EvalInputs, *, _agent=agent) -> str:
                 prompt = inputs.user_message
