@@ -165,6 +165,7 @@ def _clean_request_parts(parts: list, kept_tool_call_ids: set[str]) -> list:
                 tool_call_id=part.tool_call_id,
                 tool_name=tool_name,
                 content=f"<{tool_name} response compacted>",
+                outcome=part.outcome,
             )
         )
     return kept_parts

@@ -10,7 +10,7 @@ from django.core.files.storage import default_storage
 
 import pytest
 import respx
-from pydantic_ai.messages import ModelMessage, ModelRequest, RetryPromptPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart, is_retry
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from rest_framework import status
 
@@ -206,8 +206,10 @@ def test_invalid_tool_arguments_end_with_an_answer_not_an_error(
 
     async def agent_model(messages: list[ModelMessage], _info: AgentInfo):
         last_parts = messages[-1].parts
-        tool_results.extend(p.content for p in last_parts if isinstance(p, ToolReturnPart))
-        if len(messages) == 1 or any(isinstance(p, RetryPromptPart) for p in last_parts):
+        tool_results.extend(
+            p.content for p in last_parts if isinstance(p, ToolReturnPart) and not is_retry(p)
+        )
+        if len(messages) == 1 or any(is_retry(p) for p in last_parts):
             calls.append(1)
             yield {0: DeltaToolCall(name="query_table", json_args=json.dumps(UNSUPPORTED_QUERY))}
         else:

@@ -216,6 +216,7 @@ def test_post_conversation_with_local_image_url(
                     "content": "This is an image of a single pixel.",
                     "id": None,
                     "part_kind": "text",
+                    "citations": None,
                     "provider_details": None,
                     "provider_name": None,
                 }
@@ -229,6 +230,7 @@ def test_post_conversation_with_local_image_url(
             "usage": {
                 "audio_seconds": 0.0,
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -236,10 +238,15 @@ def test_post_conversation_with_local_image_url(
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 9,
             },
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "function:function::agent_model",
+            "canonical_system": None,
+            "history_digest": None,
+            "failed_attempts": None,
         },
     ]
 
@@ -523,6 +530,7 @@ def test_post_conversation_with_local_image_url_in_history(
                         "content": "This is an image of a single pixel.",
                         "id": None,
                         "part_kind": "text",
+                        "citations": None,
                     }
                 ],
                 "provider_details": None,
@@ -531,6 +539,7 @@ def test_post_conversation_with_local_image_url_in_history(
                 "timestamp": "2025-10-18T20:48:20.286204Z",
                 "usage": {
                     "cache_audio_read_tokens": 0,
+                    "cache_write_1h_tokens": 0,
                     "cache_read_tokens": 0,
                     "cache_write_tokens": 0,
                     "cost": None,
@@ -538,6 +547,7 @@ def test_post_conversation_with_local_image_url_in_history(
                     "input_audio_tokens": 0,
                     "input_tokens": 50,
                     "output_audio_tokens": 0,
+                    "output_reasoning_tokens": 0,
                     "output_tokens": 9,
                 },
             },
@@ -729,7 +739,12 @@ def test_post_conversation_with_local_image_url_in_history(
             "kind": "response",
             "model_name": "function::agent_model",
             "parts": [
-                {"content": "This is an image of a single pixel.", "id": None, "part_kind": "text"}
+                {
+                    "content": "This is an image of a single pixel.",
+                    "citations": None,
+                    "id": None,
+                    "part_kind": "text",
+                }
             ],
             "provider_details": None,
             "provider_name": None,
@@ -737,6 +752,7 @@ def test_post_conversation_with_local_image_url_in_history(
             "timestamp": "2025-10-18T20:48:20.286204Z",
             "usage": {
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -744,6 +760,7 @@ def test_post_conversation_with_local_image_url_in_history(
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 9,
             },
         },
@@ -778,6 +795,7 @@ def test_post_conversation_with_local_image_url_in_history(
                     "content": "This is an image of square, very small and nice.",
                     "id": None,
                     "part_kind": "text",
+                    "citations": None,
                     "provider_details": None,
                     "provider_name": None,
                 }
@@ -791,6 +809,7 @@ def test_post_conversation_with_local_image_url_in_history(
             "usage": {
                 "audio_seconds": 0.0,
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -798,9 +817,14 @@ def test_post_conversation_with_local_image_url_in_history(
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 11,
             },
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "function:function::agent_model",
+            "canonical_system": None,
+            "history_digest": None,
+            "failed_attempts": None,
         },
     ]

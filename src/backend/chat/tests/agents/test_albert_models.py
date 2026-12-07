@@ -288,9 +288,8 @@ def test_validate_completion_normalizes_custom_type_with_function_payload(albert
 @pytest.mark.asyncio
 async def test_request_joins_list_content(albert_model, httpx2_mock, caplog):
     """List-shaped message content (Albert/Mistral answer with references) is
-    joined into a string: str items kept, `text` taken from dict items, other
-    parts dropped with a log of their type only. The answer never reaches a
-    serializer warning."""
+    joined into a string: str items and text parts kept, other parts dropped.
+    The answer never reaches a serializer warning or the logs."""
     httpx2_mock.post("https://test-albert-api.com/chat/completions").mock(
         return_value=httpx.Response(
             200,
@@ -327,11 +326,6 @@ async def test_request_joins_list_content(albert_model, httpx2_mock, caplog):
         )
 
     assert response.parts == [TextPart(content="Paris is the capital of France.")]
-    assert [
-        record.msg["part_type"]
-        for record in caplog.records
-        if record.name == "chat.providers.albert_models"
-    ] == ["int"]
     assert "Paris" not in caplog.text
 
 

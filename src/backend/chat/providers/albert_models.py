@@ -2,17 +2,11 @@
 
 from typing import Any
 
-import structlog
 from openai.types import chat
-from pydantic_ai.models.openai import (
-    ChatCompletionChunk,
-    OpenAIChatModel,
-    OpenAIStreamedResponse,
-    _ChatCompletion,
-)
+from openai.types.chat import ChatCompletionChunk
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIStreamedResponse
+from pydantic_ai.models.openai._chat_completions import LenientChatCompletion
 from pydantic_ai.providers.openai import OpenAIProvider
-
-logger = structlog.get_logger(__name__)
 
 
 def _extract_co2_impact(raw_usage) -> float | None:
@@ -76,28 +70,6 @@ def _normalize_tool_call_types(choices: list) -> None:
                 tool_call["type"] = "function"
 
 
-def _join_list_content(choices: list) -> None:
-    """Join list-shaped message `content` into a string in place.
-
-    Keeps str items and takes `text` from dict items, like the streaming patch
-    in chat/agents/base.py.
-    """
-    for choice in choices:
-        message = choice.get("message") or {}
-        content = message.get("content")
-        if not isinstance(content, list):
-            continue
-        text_parts = []
-        for item in content:
-            if isinstance(item, str):
-                text_parts.append(item)
-            elif isinstance(item, dict):
-                text_parts.append(item.get("text") or "")
-            else:
-                logger.info("unexpected_completion_part_type", part_type=type(item).__name__)
-        message["content"] = "".join(text_parts) or None
-
-
 class AlbertOpenAIChatModel(OpenAIChatModel):  # pylint: disable=abstract-method
     """
     OpenAIChatModel subclass that preserves Albert's carbon impact data.
@@ -116,18 +88,16 @@ class AlbertOpenAIChatModel(OpenAIChatModel):  # pylint: disable=abstract-method
     def _streamed_response_cls(self) -> type[OpenAIStreamedResponse]:
         return AlbertOpenAIStreamedResponse
 
-    def _validate_completion(self, response: chat.ChatCompletion) -> _ChatCompletion:
+    def _validate_completion(self, response: chat.ChatCompletion) -> LenientChatCompletion:
         """Normalize Albert API quirks before validation.
 
-        Albert's OpenAI-compatible API has three known non-conformances:
+        Albert's OpenAI-compatible API has two known non-conformances:
         1. tool_calls[].type may not be 'function' — normalized to 'function',
            unless the tool call is a genuine custom tool call (type='custom'
            with a `custom` payload, which the openai SDK requires).
         2. On multi-turn tool-call conversations, the second response sometimes
            returns a non-standard `object` value. This is normalized before
-           passing to _ChatCompletion.model_validate().
-        3. Mistral models may return message.content as a list of parts (e.g.
-           when the answer carries references) — joined into a string.
+           passing to LenientChatCompletion.model_validate().
         """
         # warnings=False: serializer warnings on non-conforming fields would put
         # the answer content in the logs.
@@ -144,6 +114,5 @@ class AlbertOpenAIChatModel(OpenAIChatModel):  # pylint: disable=abstract-method
         choices = data.get("choices")
         if isinstance(choices, list):
             _normalize_tool_call_types(choices)
-            _join_list_content(choices)
 
-        return _ChatCompletion.model_validate(data)
+        return LenientChatCompletion.model_validate(data)

@@ -307,6 +307,7 @@ def test_post_conversation_with_local_pdf_document_url(
                     "content": "This is a document about a single pixel.",
                     "id": None,
                     "part_kind": "text",
+                    "citations": None,
                     "provider_details": None,
                     "provider_name": None,
                 }
@@ -320,6 +321,7 @@ def test_post_conversation_with_local_pdf_document_url(
             "usage": {
                 "audio_seconds": 0.0,
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -327,10 +329,15 @@ def test_post_conversation_with_local_pdf_document_url(
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 9,
             },
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "function:function::agent_model",
+            "canonical_system": None,
+            "history_digest": None,
+            "failed_attempts": None,
         },
     ]
 
@@ -553,6 +560,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                         "content": "This is a document about a single pixel.",
                         "id": None,
                         "part_kind": "text",
+                        "citations": None,
                     }
                 ],
                 "provider_details": None,
@@ -561,6 +569,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                 "timestamp": "2025-10-18T20:48:20.286204Z",
                 "usage": {
                     "cache_audio_read_tokens": 0,
+                    "cache_write_1h_tokens": 0,
                     "cache_read_tokens": 0,
                     "cache_write_tokens": 0,
                     "cost": None,
@@ -568,6 +577,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                     "input_audio_tokens": 0,
                     "input_tokens": 50,
                     "output_audio_tokens": 0,
+                    "output_reasoning_tokens": 0,
                     "output_tokens": 9,
                 },
             },
@@ -753,6 +763,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                     "content": "This is a document about a single pixel.",
                     "id": None,
                     "part_kind": "text",
+                    "citations": None,
                 }
             ],
             "provider_details": None,
@@ -761,6 +772,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
             "timestamp": "2025-10-18T20:48:20.286204Z",
             "usage": {
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -768,6 +780,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 9,
             },
             # no run_id here
@@ -799,6 +812,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                     "content": "This is a document of square, very small and nice.",
                     "id": None,
                     "part_kind": "text",
+                    "citations": None,
                     "provider_details": None,
                     "provider_name": None,
                 }
@@ -812,6 +826,7 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
             "usage": {
                 "audio_seconds": 0.0,
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -819,10 +834,15 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 11,
             },
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "function:function::agent_model",
+            "canonical_system": None,
+            "history_digest": None,
+            "failed_attempts": None,
         },
     ]
 
@@ -1004,6 +1024,7 @@ def test_post_conversation_with_local_not_pdf_document_url(
                     "content": "This is a document about you.",
                     "id": None,
                     "part_kind": "text",
+                    "citations": None,
                     "provider_details": None,
                     "provider_name": None,
                 }
@@ -1017,6 +1038,7 @@ def test_post_conversation_with_local_not_pdf_document_url(
             "usage": {
                 "audio_seconds": 0.0,
                 "cache_audio_read_tokens": 0,
+                "cache_write_1h_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
                 "cost": None,
@@ -1024,9 +1046,14 @@ def test_post_conversation_with_local_not_pdf_document_url(
                 "input_audio_tokens": 0,
                 "input_tokens": 50,
                 "output_audio_tokens": 0,
+                "output_reasoning_tokens": 0,
                 "output_tokens": 7,
             },
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "function:function::agent_model",
+            "canonical_system": None,
+            "history_digest": None,
+            "failed_attempts": None,
         },
     ]

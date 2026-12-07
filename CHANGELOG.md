@@ -17,6 +17,7 @@ and this project adheres to
 - ♻️(back) replace DataGouvConnector with a generic UserConnector
 - 🔧(back) make the chat request body size limit configurable
 - ♻️(back) hold a turn's connectors in TurnConnectors
+- ⬆️(back) upgrade pydantic-ai to 2.77
 
 ### Security
 

@@ -140,14 +140,25 @@ def test_clean_tool_history_redacts_old_tool_returns_but_keeps_latest_tool_resul
     """A previous turn's tool result is compacted, the current turn's stays intact."""
     messages = [
         ModelRequest(parts=[UserPromptPart(content=["user-1"])]),
-        ModelResponse(parts=[ToolCallPart(tool_call_id="old", tool_name="search", args="{}")]),
+        ModelResponse(
+            parts=[
+                ToolCallPart(tool_call_id="old", tool_name="search", args="{}"),
+                ToolCallPart(tool_call_id="old-retry", tool_name="search", args="{}"),
+            ]
+        ),
         ModelRequest(
             parts=[
                 ToolReturnPart(
                     tool_call_id="old",
                     tool_name="search",
                     content="large old result",
-                )
+                ),
+                ToolReturnPart(
+                    tool_call_id="old-retry",
+                    tool_name="search",
+                    content="bad arguments, retry",
+                    outcome="retried",
+                ),
             ]
         ),
         ModelResponse(parts=[TextPart(content="assistant-1")]),
@@ -172,6 +183,8 @@ def test_clean_tool_history_redacts_old_tool_returns_but_keeps_latest_tool_resul
     assert isinstance(latest_return, ToolReturnPart)
     assert old_return.content == "<search response compacted>"
     assert latest_return.content == "fresh result"
+    # A compacted retry must not read as a success to the model.
+    assert result[2].parts[1].outcome == "retried"
 
 
 def test_clean_tool_history_keeps_sequential_tool_cycles_of_the_current_turn():

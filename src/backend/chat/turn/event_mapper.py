@@ -11,7 +11,6 @@ from pydantic_ai.messages import (
     FunctionToolResultEvent,
     PartDeltaEvent,
     PartStartEvent,
-    RetryPromptPart,
     TextPart,
     TextPartDelta,
     ThinkingPart,
@@ -19,6 +18,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolCallPartDelta,
     ToolReturnPart,
+    is_retry,
 )
 
 from core import instrumentation
@@ -246,7 +246,11 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
         # An outage reaches the model as a failed ToolReturnPart.
         for connector in self._connectors.take_outages():
             yield connector_unavailable_notice(connector.connector_id)
-        if isinstance(event.part, ToolReturnPart):
+        if is_retry(event.part):
+            yield events_v4.ToolResultPart(
+                tool_call_id=event.tool_call_id, result=event.part.content
+            )
+        elif isinstance(event.part, ToolReturnPart):
             if event.part.metadata and (sources := event.part.metadata.get("sources")):
                 for source_url in sources:
                     if source_url in self._seen_source_urls:
@@ -265,11 +269,6 @@ class TurnEventMapper:  # pylint: disable=too-many-instance-attributes
             yield events_v4.ToolResultPart(
                 tool_call_id=event.tool_call_id,
                 result={"chart": chart} if chart else event.part.content,
-            )
-
-        elif isinstance(event.part, RetryPromptPart):
-            yield events_v4.ToolResultPart(
-                tool_call_id=event.tool_call_id, result=event.part.content
             )
         else:
             logger.warning("unexpected_tool_result_type", part_type=type(event.part).__name__)

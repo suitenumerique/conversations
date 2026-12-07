@@ -16,7 +16,8 @@ from pydantic_ai.messages import (
     DocumentUrl,
     ModelRequest,
     ModelResponse,
-    RetryPromptPart,
+    RetryFeedbackPart,
+    RetryInfo,
     SystemPromptPart,
     TextPart,
     ThinkingPart,
@@ -235,7 +236,10 @@ def test_model_message_to_ui_message_unsupported_part():
     """Test handling unsupported part types in ModelRequest."""
     model_message = ModelRequest(parts=[SystemPromptPart(content="sys")], kind="request")
     assert model_message_to_ui_message(model_message) is None
-    model_message = ModelRequest(parts=[RetryPromptPart(content="retry")], kind="request")
+    model_message = ModelRequest(
+        parts=[RetryFeedbackPart(content="retry", retry=RetryInfo(cause="no_output"))],
+        kind="request",
+    )
     assert model_message_to_ui_message(model_message) is None
 
 

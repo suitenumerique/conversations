@@ -103,6 +103,7 @@ def _make_pydantic_text_response(  # pylint: disable=too-many-arguments,too-many
                 "content": content,
                 "id": None,
                 "part_kind": "text",
+                "citations": None,
                 "provider_details": None,
                 "provider_name": None,
             }
@@ -116,6 +117,10 @@ def _make_pydantic_text_response(  # pylint: disable=too-many-arguments,too-many
         "usage": usage if usage is not None else ZERO_USAGE,
         "run_id": run_id,
         "workspace_ref": None,
+        "model_id": f"openai:{model_name}",
+        "canonical_system": "openai",
+        "history_digest": None,
+        "failed_attempts": None,
     }
 
 
@@ -516,6 +521,7 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
                     "provider_name": None,
                     "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                     "tool_kind": None,
+                    "ui_visibility": None,
                     "tool_name": "get_current_weather",
                 }
             ],
@@ -531,6 +537,10 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
             "usage": ZERO_USAGE,
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "openai:test-model",
+            "canonical_system": "openai",
+            "history_digest": None,
+            "failed_attempts": None,
         },
         {
             "conversation_id": ANY,
@@ -546,6 +556,9 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
                     "timestamp": FROZEN_TIMESTAMP,
                     "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                     "tool_kind": None,
+                    "ui_visibility": None,
+                    "retry": None,
+                    "content_file_digests": [],
                     "tool_name": "get_current_weather",
                 }
             ],
@@ -668,6 +681,7 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
                     "provider_name": None,
                     "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                     "tool_kind": None,
+                    "ui_visibility": None,
                     "tool_name": "get_current_weather",
                 }
             ],
@@ -683,6 +697,10 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
             "usage": ZERO_USAGE,
             "run_id": _run_id,
             "workspace_ref": None,
+            "model_id": "openai:test-model",
+            "canonical_system": "openai",
+            "history_digest": None,
+            "failed_attempts": None,
         },
         {
             "conversation_id": ANY,
@@ -694,10 +712,15 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
                     "content": "Unknown tool name: 'get_current_weather'. "
                     "Available tools: 'calculate', 'generate_presentation', "
                     "'self_documentation', 'update_presentation'",
-                    "part_kind": "retry-prompt",
+                    "metadata": None,
+                    "outcome": "retried",
+                    "part_kind": "tool-return",
+                    "retry": {"attempt": 1, "cause": "unknown_tool", "max_retries": 1},
                     "timestamp": FROZEN_TIMESTAMP,
                     "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
+                    "tool_kind": None,
                     "tool_name": "get_current_weather",
+                    "ui_visibility": None,
                 }
             ],
             "run_id": _run_id,
@@ -917,6 +940,8 @@ def test_post_conversation_data_protocol_no_stream(
             usage={**ZERO_USAGE, "output_tokens": 135},
         )
         | {
+            # The configured model; model_name is what the provider answered.
+            "model_id": "openai:amazing-llm",
             "provider_details": {
                 "finish_reason": "stop",
                 "timestamp": "2025-09-22T14:13:49Z",

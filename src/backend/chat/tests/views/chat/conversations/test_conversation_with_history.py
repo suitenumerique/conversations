@@ -136,6 +136,7 @@ def history_conversation_fixture(request):
                             "focuses on building systems that learn from data."
                         ),
                         "part_kind": "text",
+                        "citations": None,
                     }
                 ],
                 "timestamp": "2025-06-15T10:31:00.000000Z",
@@ -170,6 +171,7 @@ def history_conversation_fixture(request):
                             "biological neural networks in animal brains."
                         ),
                         "part_kind": "text",
+                        "citations": None,
                     }
                 ],
                 "timestamp": "2025-06-15T10:33:00.000000Z",
@@ -213,6 +215,7 @@ def history_conversation_fixture(request):
                             "focuses on building systems that learn from data."
                         ),
                         "part_kind": "text",
+                        "citations": None,
                         "provider_details": {
                             "finish_reason": "stop",
                             "timestamp": "2025-07-25T10:36:35.297675Z",
@@ -254,6 +257,7 @@ def history_conversation_fixture(request):
                             "biological neural networks in animal brains."
                         ),
                         "part_kind": "text",
+                        "citations": None,
                         "provider_details": {
                             "finish_reason": "stop",
                             "timestamp": "2025-07-25T10:36:35.297675Z",
@@ -764,6 +768,7 @@ def history_conversation_with_image_fixture():
                         "square in the center on a white background."
                     ),
                     "part_kind": "text",
+                    "citations": None,
                 }
             ],
             "timestamp": "2025-06-15T10:33:00.000000Z",
@@ -922,6 +927,7 @@ def history_conversation_with_tool_fixture():
                         "The current weather in London is cloudy with a temperature of 18°C."
                     ),
                     "part_kind": "text",
+                    "citations": None,
                 }
             ],
             "timestamp": "2025-06-15T10:31:30.000000Z",
@@ -1004,6 +1010,7 @@ def history_conversation_with_tool_fixture():
                         "conditions with a high of 20°C."
                     ),
                     "part_kind": "text",
+                    "citations": None,
                 }
             ],
             "timestamp": "2025-06-15T10:33:00.000000Z",
@@ -1252,6 +1259,7 @@ def test_post_conversation_with_existing_tool_history(
                 "provider_name": None,
                 "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                 "tool_kind": None,
+                "ui_visibility": None,
                 "tool_name": "get_current_weather",
             }
         ],
@@ -1267,6 +1275,7 @@ def test_post_conversation_with_existing_tool_history(
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -1274,10 +1283,15 @@ def test_post_conversation_with_existing_tool_history(
             "input_audio_tokens": 0,
             "input_tokens": 0,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 0,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "openai:test-model",
+        "canonical_system": "openai",
+        "history_digest": None,
+        "failed_attempts": None,
     }
 
     assert history_conversation_with_tool.pydantic_messages[10] == {
@@ -1300,6 +1314,9 @@ def test_post_conversation_with_existing_tool_history(
                 "timestamp": "2025-07-25T10:36:35.297675Z",
                 "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                 "tool_kind": None,
+                "ui_visibility": None,
+                "retry": None,
+                "content_file_digests": [],
                 "tool_name": "get_current_weather",
             }
         ],
@@ -1319,6 +1336,7 @@ def test_post_conversation_with_existing_tool_history(
                 "content": "The current weather in Paris is nice",
                 "id": None,
                 "part_kind": "text",
+                "citations": None,
                 "provider_details": None,
                 "provider_name": None,
             }
@@ -1335,6 +1353,7 @@ def test_post_conversation_with_existing_tool_history(
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -1342,10 +1361,15 @@ def test_post_conversation_with_existing_tool_history(
             "input_audio_tokens": 0,
             "input_tokens": 0,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 0,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "openai:test-model",
+        "canonical_system": "openai",
+        "history_digest": None,
+        "failed_attempts": None,
     }
 
 

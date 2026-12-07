@@ -12,6 +12,7 @@ UI_MESSAGE_STREAM_HEADER = "x-vercel-ai-ui-message-stream"
 ZERO_USAGE = {
     "audio_seconds": 0.0,
     "cache_audio_read_tokens": 0,
+    "cache_write_1h_tokens": 0,
     "cache_read_tokens": 0,
     "cache_write_tokens": 0,
     "cost": None,
@@ -19,6 +20,7 @@ ZERO_USAGE = {
     "input_audio_tokens": 0,
     "input_tokens": 0,
     "output_audio_tokens": 0,
+    "output_reasoning_tokens": 0,
     "output_tokens": 0,
 }
 

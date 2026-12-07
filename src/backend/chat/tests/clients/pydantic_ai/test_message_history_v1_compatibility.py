@@ -20,11 +20,11 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
-    RetryPromptPart,
     TextPart,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
+    is_retry,
 )
 from pydantic_ai.models.function import FunctionModel
 
@@ -113,12 +113,14 @@ def test_v1_media_content_survives():
 
 
 def test_v1_retry_prompt_survives():
-    """A persisted retry keeps the tool name and call id it retries."""
+    """A persisted retry loads as a retried tool return, keeping the tool name
+    and call id it retries."""
     messages = _load("retry_prompt")
 
     retry = messages[2].parts[0]
 
-    assert isinstance(retry, RetryPromptPart)
+    assert isinstance(retry, ToolReturnPart)
+    assert is_retry(retry)
     assert retry.tool_name == "get_weather"
     assert retry.tool_call_id == "call_r1"
 

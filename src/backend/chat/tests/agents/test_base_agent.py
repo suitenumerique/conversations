@@ -283,31 +283,6 @@ def test_custom_model_albert(settings):
     assert isinstance(agent._model._provider, AlbertOpenAIProvider)
 
 
-def test_custom_model_openai_patches_text_delta(settings):
-    """Test that the OpenAI monkey patch for list content is applied."""
-    settings.LLM_CONFIGURATIONS = {
-        "openai-model": LLModel(
-            hrid="openai-model",
-            model_name="gpt-4",
-            human_readable_name="OpenAI Model",
-            provider=LLMProvider(
-                hrid="openai",
-                kind="openai",
-                base_url="https://test.vllm/v1",
-                api_key="testkey",
-            ),
-            is_active=True,
-            system_prompt="direct",
-            tools=[],
-        ),
-    }
-    BaseAgent(model_hrid="openai-model")
-
-    import pydantic_ai.models.openai as openai_models  # noqa: PLC0415 # pylint: disable=import-outside-toplevel
-
-    assert openai_models.__safe_text_delta_patched__ is True
-
-
 @pytest.mark.parametrize(
     "content_input,expected",
     [
@@ -327,30 +302,17 @@ def test_custom_model_openai_patches_text_delta(settings):
         "plain-string-noop",
     ],
 )
-def test_openai_text_delta_normalizes_list_content(settings, content_input, expected):
-    """Test that _map_text_delta normalizes list content to string."""
-    settings.LLM_CONFIGURATIONS = {
-        "openai-model": LLModel(
-            hrid="openai-model",
-            model_name="gpt-4",
-            human_readable_name="OpenAI Model",
-            provider=LLMProvider(
-                hrid="openai",
-                kind="openai",
-                base_url="https://test.vllm/v1",
-                api_key="testkey",
-            ),
-            is_active=True,
-            system_prompt="direct",
-            tools=[],
-        ),
-    }
-    BaseAgent(model_hrid="openai-model")
+def test_openai_text_delta_normalizes_list_content(content_input, expected):
+    """Streamed list content (Albert serving Mistral) is joined into text.
 
+    pydantic-ai handles it since 2.64; this guards the behaviour we used to
+    monkey-patch in, so an upgrade that drops it fails here.
+    """
     choice = SimpleNamespace(delta=SimpleNamespace(content=content_input))
 
     mock_self = MagicMock()
     mock_self._parts_manager.handle_text_delta.return_value = iter([])
     list(OpenAIStreamedResponse._map_text_delta(mock_self, choice))
 
-    assert choice.delta.content == expected
+    calls = mock_self._parts_manager.handle_text_delta.call_args_list
+    assert [call.kwargs["content"] for call in calls] == ([expected] if expected else [])

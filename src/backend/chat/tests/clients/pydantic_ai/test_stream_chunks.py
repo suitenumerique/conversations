@@ -425,7 +425,13 @@ def test_an_interrupted_turn_keeps_its_chart():
                     "tool_name": "query_table",
                     "args": {"table": "t"},
                     "tool_call_id": "call-1",
-                }
+                },
+                {
+                    "part_kind": "tool-call",
+                    "tool_name": "query_table",
+                    "args": {"table": "missing"},
+                    "tool_call_id": "call-2",
+                },
             ],
         },
         {
@@ -437,7 +443,15 @@ def test_an_interrupted_turn_keeps_its_chart():
                     "content": "| n |",
                     "tool_call_id": "call-1",
                     "metadata": {"chart": CHART},
-                }
+                },
+                {
+                    "part_kind": "tool-return",
+                    "tool_name": "query_table",
+                    "content": "Unknown table, retry",
+                    "tool_call_id": "call-2",
+                    "metadata": {"chart": CHART},
+                    "outcome": "retried",
+                },
             ],
         },
         {"kind": "response", "parts": [{"part_kind": "text", "content": "Nord le"}]},
@@ -446,9 +460,11 @@ def test_an_interrupted_turn_keeps_its_chart():
 
     [_question, answer] = stream_chunks.interrupted_messages(trail)
 
-    [tool_part] = [part for part in answer.parts if part.type == "tool-query_table"]
-    assert tool_part.state == "output-available"
-    assert tool_part.output == {"chart": CHART}
+    # A retried call never shows a chart, even if its return carries one.
+    tool_parts = {part.toolCallId: part for part in answer.parts if part.type == "tool-query_table"}
+    assert tool_parts["call-1"].state == "output-available"
+    assert tool_parts["call-1"].output == {"chart": CHART}
+    assert tool_parts["call-2"].output is None
 
 
 @pytest.mark.asyncio

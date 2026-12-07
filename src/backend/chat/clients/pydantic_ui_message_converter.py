@@ -16,7 +16,7 @@ from pydantic_ai.messages import (
     ModelRequestPart,
     ModelResponse,
     ModelResponsePart,
-    RetryPromptPart,
+    RetryFeedbackPart,
     SystemPromptPart,
     TextPart,
     ThinkingPart,
@@ -24,6 +24,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserContent,
     UserPromptPart,
+    is_retry,
 )
 
 from core.file_upload.mime_types import resolve_csv_content_type, resolve_markdown_content_type
@@ -114,7 +115,7 @@ def attach_tool_charts(ui_message: UIMessage, request: ModelRequest) -> None:
     charts = {
         part.tool_call_id: chart
         for part in request.parts
-        if isinstance(part, ToolReturnPart) and (chart := tool_chart(part))
+        if isinstance(part, ToolReturnPart) and not is_retry(part) and (chart := tool_chart(part))
     }
     for ui_part in ui_message.parts:
         if isinstance(ui_part, ToolUIPart) and ui_part.toolCallId in charts:
@@ -167,7 +168,7 @@ def _model_request_to_ui_message(model_request: ModelRequest) -> Optional[UIMess
 
 def _request_part_to_ui_parts(part: ModelRequestPart) -> List[UIPart]:
     """The UI parts a single ModelRequest part contributes, if any."""
-    if isinstance(part, (SystemPromptPart, RetryPromptPart, ToolReturnPart)):
+    if isinstance(part, (SystemPromptPart, RetryFeedbackPart, ToolReturnPart)):
         # System prompts, retry prompts and tool returns are not included in
         # UIMessage parts. Tool returns used to be rendered as:
         # ToolInvocationUIPart(

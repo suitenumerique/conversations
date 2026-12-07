@@ -202,7 +202,7 @@ def test_an_unreachable_tool_call_nobody_forced_stays_silent(service):
 async def test_a_retry_that_is_not_an_outage_stays_silent(service):
     """Bad arguments and a tool answering with an error are not the server dying.
 
-    Both reach the stream as a RetryPromptPart, and neither reaches
+    Both reach the stream as a retried ToolReturnPart, and neither reaches
     record_call_outage — so the turn keeps the wording that demands the source
     rather than the one that apologises for it.
     """

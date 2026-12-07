@@ -5,6 +5,7 @@
 
 import asyncio
 import contextlib
+import dataclasses
 import socket
 import threading
 import time
@@ -368,10 +369,13 @@ class _FakeRun:
         self.usage = MagicMock(input_tokens=0, output_tokens=0)
 
 
+@dataclasses.dataclass
 class _FakeRunContext:
-    """The little bit of run context get_tools() reads."""
+    """The little bit of run context get_tools() reads (a dataclass, since
+    prefixed toolsets copy it with a tool name path)."""
 
-    max_retries = 1
+    max_retries: int = 1
+    _tool_name_path: tuple = ()
 
 
 async def _empty_async_gen(*_args, **_kwargs):

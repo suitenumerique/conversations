@@ -6,7 +6,6 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 import httpx2
-import structlog
 from pydantic_ai import Agent, InstructionPart, ModelRequestContext, RunContext
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.models import get_user_agent
@@ -15,52 +14,6 @@ from pydantic_ai.profiles import ModelProfile
 from core import instrumentation
 
 from chat.tools import get_pydantic_tools_by_name
-
-logger = structlog.get_logger(__name__)
-
-
-def _patch_openai_streaming_list_content():
-    """Monkey-patch OpenAIStreamedResponse._map_text_delta to normalize list content.
-
-    Some OpenAI-compatible APIs (e.g. Albert API serving Mistral models)
-    return choice.delta.content as a list of content parts instead of a
-    plain string during streaming, particularly when the response includes
-    citation/reference data from web search. pydantic-ai expects a str and
-    crashes with:
-        TypeError: can only concatenate str (not "list") to str
-    We normalize list content to str before delegating to the original method.
-
-    ⚠ WARNING: this is a monkey patch and may break if the original function
-    changes in future versions of pydantic_ai. Current version: v2.52.0
-    """
-    # pylint: disable=import-outside-toplevel,protected-access
-    import pydantic_ai.models.openai as openai_models  # noqa: PLC0415
-    from pydantic_ai.models.openai import OpenAIStreamedResponse  # noqa: PLC0415
-
-    if getattr(openai_models, "__safe_text_delta_patched__", False):
-        return
-
-    _original_map_text_delta = OpenAIStreamedResponse._map_text_delta  # noqa: SLF001
-
-    def _safe_map_text_delta(self, choice):
-        content = choice.delta.content
-        if isinstance(content, list):
-            text_parts = []
-            for item in content:
-                if isinstance(item, str):
-                    text_parts.append(item)
-                elif isinstance(item, dict):
-                    text_parts.append(item.get("text") or "")
-                else:
-                    logger.info(
-                        "unexpected_streaming_delta_part_type",
-                        part_type=type(item).__name__,
-                    )
-            choice.delta.content = "".join(text_parts) or None
-        yield from _original_map_text_delta(self, choice)
-
-    OpenAIStreamedResponse._map_text_delta = _safe_map_text_delta  # noqa: SLF001
-    openai_models.__safe_text_delta_patched__ = True
 
 
 def get_max_output_tokens(configuration: "chat.llm_configuration.LLModel") -> int | None:
@@ -136,8 +89,6 @@ def prepare_custom_model(configuration: "chat.llm_configuration.LLModel"):
                 AlbertOpenAIChatModel,
                 AlbertOpenAIProvider,
             )
-
-            _patch_openai_streaming_list_content()
 
             if configuration.profile and (
                 _config_profile := configuration.profile.model_dump(exclude_unset=True)

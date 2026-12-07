@@ -498,6 +498,7 @@ def test_post_conversation_with_document_upload(
                 "part_kind": "tool-call",
                 "tool_call_id": chat_conversation.pydantic_messages[1]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
+                "ui_visibility": None,
                 "tool_name": "document_search_rag",
                 "provider_details": None,
                 "provider_name": None,
@@ -512,6 +513,7 @@ def test_post_conversation_with_document_upload(
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -519,10 +521,15 @@ def test_post_conversation_with_document_upload(
             "input_audio_tokens": 0,
             "input_tokens": 50,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 8,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "function:function::agent_model",
+        "canonical_system": None,
+        "history_digest": None,
+        "failed_attempts": None,
     }
     instruction_2 = chat_conversation.pydantic_messages[2]["instructions"]
     _assert_document_instructions(instruction_2, today_prompt_date, "sample.pdf")
@@ -546,6 +553,9 @@ def test_post_conversation_with_document_upload(
                 "timestamp": timezone_now,
                 "tool_call_id": chat_conversation.pydantic_messages[2]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
+                "ui_visibility": None,
+                "retry": None,
+                "content_file_digests": [],
                 "tool_name": "document_search_rag",
             }
         ],
@@ -564,6 +574,7 @@ def test_post_conversation_with_document_upload(
                 "content": "From the document, I can see that it says 'Hello PDF'.",
                 "id": None,
                 "part_kind": "text",
+                "citations": None,
                 "provider_details": None,
                 "provider_name": None,
             }
@@ -577,6 +588,7 @@ def test_post_conversation_with_document_upload(
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -584,10 +596,15 @@ def test_post_conversation_with_document_upload(
             "input_audio_tokens": 0,
             "input_tokens": 50,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 12,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "function:function::agent_model",
+        "canonical_system": None,
+        "history_digest": None,
+        "failed_attempts": None,
     }
 
 
@@ -829,6 +846,7 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
                 "part_kind": "tool-call",
                 "tool_call_id": chat_conversation.pydantic_messages[1]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
+                "ui_visibility": None,
                 "tool_name": "summarize",
                 "provider_details": None,
                 "provider_name": None,
@@ -843,6 +861,7 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -850,10 +869,15 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
             "input_audio_tokens": 0,
             "input_tokens": 50,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 1,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "function:function::agent_model",
+        "canonical_system": None,
+        "history_digest": None,
+        "failed_attempts": None,
     }
     instruction_2 = chat_conversation.pydantic_messages[2]["instructions"]
     _assert_document_instructions(instruction_2, today_prompt_date, "sample.pdf")
@@ -871,6 +895,8 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
                 "timestamp": timezone_now,
                 "tool_call_id": chat_conversation.pydantic_messages[2]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
+                "ui_visibility": None,
+                "retry": None,
                 "tool_name": "summarize",
             }
         ],
@@ -889,6 +915,7 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
                 "content": "The document discusses various topics.",
                 "id": None,
                 "part_kind": "text",
+                "citations": None,
                 "provider_details": None,
                 "provider_name": None,
             }
@@ -902,6 +929,7 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -909,10 +937,15 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
             "input_audio_tokens": 0,
             "input_tokens": 50,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 6,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "function:function::agent_model",
+        "canonical_system": None,
+        "history_digest": None,
+        "failed_attempts": None,
     }
 
 
@@ -1087,6 +1120,7 @@ def test_post_conversation_with_odt_document_upload(
                 "part_kind": "tool-call",
                 "tool_call_id": chat_conversation.pydantic_messages[1]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
+                "ui_visibility": None,
                 "tool_name": "document_search_rag",
                 "provider_details": None,
                 "provider_name": None,
@@ -1101,6 +1135,7 @@ def test_post_conversation_with_odt_document_upload(
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -1108,10 +1143,15 @@ def test_post_conversation_with_odt_document_upload(
             "input_audio_tokens": 0,
             "input_tokens": 50,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 8,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "function:function::agent_model",
+        "canonical_system": None,
+        "history_digest": None,
+        "failed_attempts": None,
     }
     instruction_2 = chat_conversation.pydantic_messages[2]["instructions"]
     _assert_document_instructions(instruction_2, today_prompt_date, "sample.odt")
@@ -1135,6 +1175,9 @@ def test_post_conversation_with_odt_document_upload(
                 "timestamp": timezone_now,
                 "tool_call_id": chat_conversation.pydantic_messages[2]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
+                "ui_visibility": None,
+                "retry": None,
+                "content_file_digests": [],
                 "tool_name": "document_search_rag",
             }
         ],
@@ -1153,6 +1196,7 @@ def test_post_conversation_with_odt_document_upload(
                 "content": "From the document, I can see that it says 'Hello ODT'.",
                 "id": None,
                 "part_kind": "text",
+                "citations": None,
                 "provider_details": None,
                 "provider_name": None,
             }
@@ -1166,6 +1210,7 @@ def test_post_conversation_with_odt_document_upload(
         "usage": {
             "audio_seconds": 0.0,
             "cache_audio_read_tokens": 0,
+            "cache_write_1h_tokens": 0,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "cost": None,
@@ -1173,8 +1218,13 @@ def test_post_conversation_with_odt_document_upload(
             "input_audio_tokens": 0,
             "input_tokens": 50,
             "output_audio_tokens": 0,
+            "output_reasoning_tokens": 0,
             "output_tokens": 12,
         },
         "run_id": _run_id,
         "workspace_ref": None,
+        "model_id": "function:function::agent_model",
+        "canonical_system": None,
+        "history_digest": None,
+        "failed_attempts": None,
     }
