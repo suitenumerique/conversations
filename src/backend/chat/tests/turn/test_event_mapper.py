@@ -17,7 +17,7 @@ def test_a_source_returned_by_two_tool_calls_is_cited_once():
         model_configuration=MagicMock(),
         supports_streaming=True,
         fake_streaming_delay=0,
-        datagouv=MagicMock(take_outage=MagicMock(return_value=False)),
+        connectors=MagicMock(take_outages=MagicMock(return_value=[])),
         seen_source_urls={"https://docs.example.com/docs/1/"},
         source_titles={},
     )

@@ -1,5 +1,6 @@
-"""`UserConnector`: one connector's per-turn state, for any definition (#1009)."""
+"""`UserConnector` and `TurnConnectors`: a user's connectors for one turn (#1009)."""
 
+import logging
 from dataclasses import replace
 from unittest.mock import patch
 from uuid import uuid4
@@ -7,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from chat.connectors.definition import ConnectorDefinition, Tier
-from chat.connectors.turn import UserConnector
+from chat.connectors.turn import TurnConnectors, UserConnector
 from chat.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -79,3 +80,46 @@ def test_no_feature_flag_means_everyone():
 
     flag.assert_not_called()
     assert connector.available
+
+
+def _enabled(slug, *, opted_in=True):
+    """A connector the gates allow, named `slug` in code and in its tool prefix."""
+    return UserConnector(
+        connector_id=slug,
+        conversation_pk=uuid4(),
+        definition=replace(DEFINITION, slug=slug),
+        enabled=True,
+        opted_in=opted_in,
+    )
+
+
+def _turn(*connectors):
+    """The turn's connectors, in the order given."""
+    return TurnConnectors(connectors=list(connectors), conversation_pk=uuid4())
+
+
+def test_a_turn_forces_each_connector_by_its_slug():
+    """A force reaches the connector it names, and only that one."""
+    first, second = _enabled("first", opted_in=False), _enabled("second", opted_in=False)
+    turn = _turn(first, second)
+
+    turn.force(["second", "unknown"])
+
+    assert turn.forced() == [second]
+    assert not first.toolsets()
+    assert len(second.toolsets()) == 1
+
+
+def test_a_turn_logs_and_drops_a_force_on_a_connector_it_does_not_hold(caplog):
+    """A force never widens access, and a slug the client got wrong is not invisible."""
+    turn = _turn(_enabled("first", opted_in=False))
+
+    with caplog.at_level(logging.WARNING, logger="chat.mcp_servers"):
+        turn.force(["unknown"])
+
+    assert not turn.forced()
+    assert [
+        (record.msg["event"], record.msg["connector_id"], record.msg["conversation_id"])
+        for record in caplog.records
+        if record.name == "chat.mcp_servers"
+    ] == [("connector_forced_but_undeclared", "unknown", turn.conversation_pk)]

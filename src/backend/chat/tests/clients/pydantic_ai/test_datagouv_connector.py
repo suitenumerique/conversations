@@ -267,7 +267,7 @@ async def _build_service(settings, url, in_project=False, init_timeout=5.0, read
 async def _run_with_connector(service, prompt):
     """Run the agent the way _run_agent does: connector toolsets passed per turn."""
     async with AsyncExitStack() as stack:
-        toolsets = await service._enter_datagouv_toolsets(stack, force_datagouv=False)
+        toolsets, _ = await service._enter_connector_toolsets(stack, force_connectors=())
         with service.conversation_agent.override(model=TestModel(), deps=service._context_deps):
             return await service.conversation_agent.run(prompt, toolsets=toolsets)
 
@@ -299,7 +299,10 @@ async def test_connector_instruction_reaches_the_model(settings, mcp_server_url)
 
     result = await _run_with_connector(service, "Hello.")
 
-    assert service._datagouv.instruction() in result.all_messages()[0].instructions
+    assert (
+        service._connectors.get(DATAGOUV_SLUG).instruction()
+        in result.all_messages()[0].instructions
+    )
 
 
 @pytest.mark.asyncio
@@ -476,7 +479,7 @@ async def test_stalled_tool_call_is_cut_off_at_the_read_timeout(settings, stalli
     # The wrapper is only useful if it is actually on the call path: pydantic-ai
     # dispatches through PrefixedToolset, which rewrites the tool's toolset, so
     # this pins that a real failed call still reaches ConnectorToolset.
-    assert service._datagouv.call_failed is True
+    assert service._connectors.get(DATAGOUV_SLUG).call_failed is True
 
 
 @pytest.mark.asyncio
@@ -491,7 +494,7 @@ async def test_a_transport_error_mid_call_does_not_cost_the_turn(settings, mcp_s
         result = await _run_with_connector(service, "Find open data about communes.")
 
     assert result.output
-    assert service._datagouv.call_failed is True
+    assert service._connectors.get(DATAGOUV_SLUG).call_failed is True
 
 
 @pytest.mark.asyncio
@@ -506,4 +509,4 @@ async def test_a_tool_answering_with_an_error_is_not_an_outage(settings, failing
     with contextlib.suppress(UnexpectedModelBehavior):
         await _run_with_connector(service, "Find open data about communes.")
 
-    assert service._datagouv.call_failed is False
+    assert service._connectors.get(DATAGOUV_SLUG).call_failed is False
