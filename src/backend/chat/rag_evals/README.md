@@ -102,6 +102,15 @@ Run 10 documents first to see the token count before a larger size.
 
 Each run is written to `data/answers/<model>/<date>.json`, with the answers, the search queries, the judge's reasons, the judge model and the commit: check the verdicts by hand before trusting the figures. A question that fails is printed with its error and left out of the figures; when all fail, nothing is written.
 
+### Scoped and multi-document questions
+
+`--dataset communes` asks 60 generated questions on the 50 look-alike documents of the summary coverage eval, each about one invented commune with one unique budget. Index them once with `make rag-eval-index RAG_EVAL_ARGS="--dataset communes"`, then run `make rag-eval-answers RAG_EVAL_ARGS="--dataset communes --questions 5"`. The values are invented, so there is no answer from memory, and each answer is checked against the budgets instead of judged. A number counts when it is within 1% of the budget, so "2,44 M€" passes for 2 437 512 €. Each type has its own checks:
+
+- **scoped** (15): names one file (`contrat-007.md`) and not its commune, so only a search restricted to that file finds it. `right_document`: a search was restricted to it; `correct`: its budget is in the answer; `no_foreign`: no other document's budget is.
+- **precise_fact** (10): names one commune, as a control. `found`: a search returned a chunk of its document; `correct`.
+- **list** (25): asks the budgets of 2 or 3 communes. `all_found`: a search returned a chunk of each document; `all_attributed`: each budget follows the name of its commune.
+- **derived** (10): asks a difference or a total of budgets. `result`: the number is right; `ingredients`: each budget it needs is in the returned chunks or the answer, to tell right data with bad maths from a lucky guess.
+
 ## Reading the results
 
 Metrics are given for all questions and per question type, plus the p50 and p95 search latency:

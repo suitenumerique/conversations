@@ -6,10 +6,12 @@ from pathlib import Path
 from django.conf import settings
 
 from chat.agent_rag.document_rag_backends.albert_rag_backend import AlbertRagBackend
-from chat.rag_evals import anssi, indexing, service_public
+from chat.rag_evals import anssi, communes, indexing, service_public
 from chat.rag_evals.base import Question
 
 DATASETS = ("anssi", "service-public")
+# The communes questions are only asked end to end, so the retrieval eval does not run them.
+INDEXED_DATASETS = (*DATASETS, "communes")
 
 
 def _anssi_guides() -> list[anssi.Guide]:
@@ -29,6 +31,10 @@ def document_loader(
     name: str,
 ) -> tuple[Callable[[AlbertRagBackend, Path], dict[str, str]], str]:
     """How to get the dataset's documents as Markdown by ref, and the parser it uses."""
+    if name == "communes":
+        return (
+            lambda _backend, _parsed_dir: {d.name: d.text for d in communes.documents()}
+        ), "none (synthetic Markdown)"
     if name == "service-public":
         return (
             lambda _backend, _parsed_dir: service_public.load_pages()

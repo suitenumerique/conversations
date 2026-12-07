@@ -2,7 +2,7 @@
 
 from django.core.management.base import BaseCommand, CommandError
 
-from chat.rag_evals.datasets import DATASETS, document_loader
+from chat.rag_evals.datasets import INDEXED_DATASETS, document_loader
 from chat.rag_evals.indexing import index_corpus
 
 
@@ -12,7 +12,7 @@ class Command(BaseCommand):
     help = "Index the RAG eval corpus into a new Albert collection"
 
     def add_arguments(self, parser):
-        parser.add_argument("--dataset", choices=DATASETS, default="anssi")
+        parser.add_argument("--dataset", choices=INDEXED_DATASETS, default="anssi")
         parser.add_argument(
             "--index-name", default=None, help="Name of the new index (default: the dataset name)."
         )

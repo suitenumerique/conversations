@@ -43,8 +43,8 @@ l'accompagnement à la scolarité. Chaque axe est suivi par un comité qui se r�
 et publie un bilan accessible aux habitants.
 
 ## Mesure principale
-La mesure principale est la rénovation de la maison de quartier. Son budget est de {amount} euros, \
-répartis entre la commune et ses partenaires.
+La mesure principale est la rénovation de la maison de quartier. Le budget de la mesure pour \
+{commune} est de {amount} euros, répartis entre la commune et ses partenaires.
 
 ## Suivi
 Une évaluation à mi-parcours mesure la fréquentation des équipements et la satisfaction des \

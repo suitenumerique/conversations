@@ -4,7 +4,7 @@ import json
 from io import StringIO
 from pathlib import Path
 
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 
 import pytest
 import respx
@@ -16,7 +16,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from chat.agents import base
 from chat.llm_configuration import LLModel, LLMProvider
 from chat.management.commands import rag_eval_answers
-from chat.rag_evals import anssi, answers, rewrite
+from chat.rag_evals import anssi, answers, communes, rewrite
 from chat.rag_evals.indexing import IndexState
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -147,6 +147,7 @@ def test_answers_are_judged_with_the_documents_and_from_memory(judged, tmp_path)
     assert out.getvalue().splitlines()[-1].split()[:7] == ["all", "2", "2", "1", "2", "2", "0"]
     run = _saved_run(tmp_path)
     assert (run["model"], run["judge"], run["extra"]) == ("agent", "judge", False)
+    assert run["dataset"] == "anssi"
     assert [answer["answer"] for answer in run["results"]] == ["Selon le guide"] * 2
     assert run["results"][0]["memory_answer"] == "De mémoire"
     assert "judge is the agent" not in out.getvalue()
@@ -196,3 +197,90 @@ def test_extra_questions_judge_refusals_and_follow_ups(judged, tmp_path, monkeyp
     assert any(answers.NO_ANSWER_RUBRIC in prompt for prompt in judged)
     (faithful,) = [p for p in judged if answers.FAITHFUL_RUBRIC in p and "Et lui" in p]
     assert "Un facteur est un élément." in faithful
+
+
+def _millions(amount):
+    return f"{amount / 1_000_000:.2f} M€".replace(".", ",")
+
+
+@respx.mock
+def test_communes_answers_are_scored_without_a_judge(judged, tmp_path, monkeypatch):
+    """Every file is listed; a question naming a file is searched in that file only. Each
+    question is scored on its type's checks, with no judge and no answer from memory. A missing
+    index names the command that builds it."""
+    corpus = communes.documents()
+    ids = {document.name: str(100 + index) for index, document in enumerate(corpus)}
+    by_id = {rag_id: document for document, rag_id in zip(corpus, ids.values(), strict=True)}
+    monkeypatch.setattr(
+        rag_eval_answers,
+        "load_state",
+        lambda index_name: IndexState.model_construct(
+            index_name=index_name, collection_id="7", documents=ids
+        ),
+    )
+
+    def search(request):
+        """Albert returns the text of the document the search is restricted to, if any."""
+        document_ids = json.loads(request.content).get("document_ids") or []
+        data = [
+            {
+                "method": "semantic",
+                "chunk": {
+                    "id": 1,
+                    "content": by_id[str(rag_id)].text,
+                    "metadata": {"document_name": by_id[str(rag_id)].name},
+                },
+                "score": 0.8,
+            }
+            for rag_id in document_ids
+        ]
+        return Response(200, json={"data": data, "usage": {"prompt_tokens": 1}})
+
+    respx.post(SEARCH_URL).mock(side_effect=search)
+
+    async def agent_model(messages, _info):
+        question = messages[0].parts[-1].content
+        named = [d for d in corpus if d.name in question or d.commune in question]
+        if isinstance(messages[-1].parts[-1], UserPromptPart):
+            _, listing = messages[-1].instructions.split("attached to this conversation:\n")
+            listed = json.JSONDecoder().raw_decode(listing)[0]["documents"]
+            assert len(listed) == len(corpus)
+            arguments = {"query": question}
+            scoped = [doc["document_id"] for doc in listed if doc["title"] in question]
+            if scoped:
+                arguments["document_id"] = scoped[0]
+            yield {0: DeltaToolCall("document_search_rag", json.dumps(arguments))}
+        else:
+            yield " ; ".join(f"{d.commune} : {_millions(d.amount)}" for d in named)
+
+    monkeypatch.setattr(
+        base, "prepare_custom_model", lambda _config: FunctionModel(stream_function=agent_model)
+    )
+    out = StringIO()
+
+    call_command("rag_eval_answers", "--dataset", "communes", "--questions", "6", stdout=out)
+
+    assert judged == []
+    run = _saved_run(tmp_path)
+    assert (run["dataset"], run["extra"]) == ("communes", False)
+    results = {result["question_id"]: result for result in run["results"]}
+    assert {r["type"] for r in results.values()} == set(communes.SCORES)
+    for result in results.values():
+        assert tuple(result["scores"]) == communes.SCORES[result["type"]]
+    scoped = results["scoped-03"]
+    assert scoped["scores"] == {"right_document": True, "correct": True, "no_foreign": True}
+    assert len(scoped["document_ids"]) == 1 and scoped["document_ids"][0] is not None
+    # Unscoped searches return nothing here, and the agent answers each budget rounded.
+    assert results["list-24"]["scores"] == {"all_found": False, "all_attributed": True}
+    assert results["derived-05"]["scores"] == {"result": False, "ingredients": True}
+    assert "scoped" in out.getvalue() and "right_document" in out.getvalue()
+
+    with pytest.raises(CommandError, match="--extra"):
+        call_command("rag_eval_answers", "--dataset", "communes", "--extra", stdout=StringIO())
+
+    def missing(index_name):
+        raise FileNotFoundError(index_name)
+
+    monkeypatch.setattr(rag_eval_answers, "load_state", missing)
+    with pytest.raises(CommandError, match='RAG_EVAL_ARGS="--dataset communes"'):
+        call_command("rag_eval_answers", "--dataset", "communes", stdout=StringIO())

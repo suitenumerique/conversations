@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) add a summary coverage eval (make rag-eval-coverage)
 - ✨(back) score the passages returned by the search in make rag-eval
 - ✨(back) add an end-to-end answer eval (make rag-eval-answers)
+- ✨(back) add scoped and multi-document questions to the answer eval
 
 ### Changed
 
