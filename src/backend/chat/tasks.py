@@ -57,7 +57,7 @@ from chat.constants import (
     TABULAR_TASK_TIME_LIMIT,
     TEXT_MIME_PREFIX,
 )
-from chat.emails import send_project_access_email
+from chat.emails import send_project_access_email, send_project_invitation_email
 from chat.file_generation import (
     GENERIC_TEMPLATE,
     PresentationBuildError,
@@ -73,6 +73,7 @@ from chat.models import (
     ChatConversation,
     ChatConversationAttachment,
     ChatProjectAccess,
+    ChatProjectInvitation,
 )
 from chat.presentation_storage import (
     DeckContent,
@@ -571,3 +572,19 @@ def send_project_access_email_task(access_id, issuer_id):
     if access is None or issuer is None:
         return
     send_project_access_email(access, issuer)
+
+
+@app.task(ignore_result=True)
+def send_project_invitation_email_task(invitation_id, issuer_id):
+    """Email someone without an account who was just invited to a project.
+
+    Takes ids, not objects, so the broker only carries small payloads. Does
+    nothing when the invitation or the issuer is gone by the time it runs.
+    """
+    invitation = (
+        ChatProjectInvitation.objects.select_related("project").filter(pk=invitation_id).first()
+    )
+    issuer = User.objects.filter(pk=issuer_id).first()
+    if invitation is None or issuer is None:
+        return
+    send_project_invitation_email(invitation, issuer)

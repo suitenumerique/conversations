@@ -52,6 +52,18 @@ class ChatProjectAccessFactory(factory.django.DjangoModelFactory):
         model = models.ChatProjectAccess
 
 
+class ChatProjectInvitationFactory(factory.django.DjangoModelFactory):
+    """Factory for creating ChatProjectInvitation instances."""
+
+    email = factory.Faker("email")
+    project = factory.SubFactory(ChatProjectFactory)
+    role = models.ProjectRoleChoices.MEMBER
+    issuer = factory.SelfAttribute("project.owner")
+
+    class Meta:
+        model = models.ChatProjectInvitation
+
+
 class ChatConversationFactory(factory.django.DjangoModelFactory):
     """Factory for creating ChatConversation instances."""
 

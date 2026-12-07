@@ -16,10 +16,11 @@ from chat.models import (
     ChatConversationAttachment,
     ChatProject,
     ChatProjectAccess,
+    ChatProjectInvitation,
     ProjectRoleChoices,
 )
 from chat.services.storage import bulk_delete_s3_blobs
-from chat.tasks import send_project_access_email_task
+from chat.tasks import send_project_access_email_task, send_project_invitation_email_task
 
 logger = structlog.get_logger(__name__)
 
@@ -29,7 +30,7 @@ class LastOwnerError(Exception):
 
 
 class MemberCapError(Exception):
-    """The project already has `PROJECT_MAX_MEMBERS` accesses."""
+    """The project already has `PROJECT_MAX_MEMBERS` accesses and pending invitations."""
 
 
 def _ensure_another_owner(access):
@@ -47,21 +48,74 @@ def _ensure_another_owner(access):
         raise LastOwnerError
 
 
+def _ensure_room_for_one_more(project):
+    """Raise MemberCapError if `project` holds `PROJECT_MAX_MEMBERS` people already.
+
+    Accesses and pending invitations both count; expired invitations do not.
+    Locks the project row, so concurrent additions cannot go past the cap. Call
+    inside a transaction.
+    """
+    ChatProject.objects.select_for_update().filter(pk=project.pk).first()
+    people = project.accesses.count() + project.invitations.valid().count()
+    if people >= settings.PROJECT_MAX_MEMBERS:
+        raise MemberCapError
+
+
 def add_access(project, user, role, issuer):
     """Give `user` a role on `project`, then email them.
 
-    Raises MemberCapError when the project is full. The project row is locked
-    so concurrent additions cannot go past the cap.
+    Raises MemberCapError when the project is full.
     """
     with transaction.atomic():
-        ChatProject.objects.select_for_update().filter(pk=project.pk).first()
-        if project.accesses.count() >= settings.PROJECT_MAX_MEMBERS:
-            raise MemberCapError
+        _ensure_room_for_one_more(project)
         access = ChatProjectAccess.objects.create(project=project, user=user, role=role)
         transaction.on_commit(
             lambda: send_project_access_email_task.delay(str(access.pk), str(issuer.pk))
         )
     return access
+
+
+def invite(project, email, role, issuer):
+    """Invite `email`, who has no account yet, to `project` as `role`, then email them.
+
+    Raises MemberCapError when the project is full.
+    """
+    with transaction.atomic():
+        _ensure_room_for_one_more(project)
+        invitation = ChatProjectInvitation.objects.create(
+            project=project, email=email, role=role, issuer=issuer
+        )
+        transaction.on_commit(
+            lambda: send_project_invitation_email_task.delay(str(invitation.pk), str(issuer.pk))
+        )
+    return invitation
+
+
+def convert_invitations(user):
+    """Turn the valid invitations to `user`'s email into accesses, then delete them.
+
+    Called when the account is created. The invitations were already counted
+    in the member cap, so it is not checked again. Expired invitations stay,
+    for the admins to see and cancel.
+    """
+    if not user.email:
+        return
+    # Looked up outside the transaction: most new accounts have no invitation
+    invitations = list(ChatProjectInvitation.objects.valid().filter(email=user.email))
+    if not invitations:
+        return
+    with transaction.atomic():
+        ChatProjectAccess.objects.bulk_create(
+            [
+                ChatProjectAccess(project_id=invitation.project_id, user=user, role=invitation.role)
+                for invitation in invitations
+            ],
+            ignore_conflicts=True,
+        )
+        ChatProjectInvitation.objects.filter(
+            pk__in=[invitation.pk for invitation in invitations]
+        ).delete()
+    logger.info("project_invitations_converted", user_id=user.pk, count=len(invitations))
 
 
 def change_role(access, role):

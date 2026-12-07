@@ -4,6 +4,7 @@ import uuid
 from datetime import timedelta
 from typing import Sequence
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import models
 from django.utils import timezone
@@ -12,7 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from lasuite.drf.models.choices import PriorityTextChoices
 
 from core.file_upload.enums import AttachmentStatus
-from core.models import BaseModel
+from core.models import BaseModel, normalize_email
 
 from chat.ai_sdk_types import UIMessage
 from chat.constants import HISTORY_SUMMARY_CLAIM_TTL_SECONDS
@@ -216,6 +217,77 @@ class ChatProjectAccess(BaseModel):
             self.role == ProjectRoleChoices.OWNER and self.project.get_owners_count() <= 1
         )
         can_manage = self.role in manageable and not is_last_owner
+        return {
+            "destroy": can_manage,
+            "update": can_manage,
+            "partial_update": can_manage,
+            "set_role_to": [role for role in manageable if role != self.role] if can_manage else [],
+        }
+
+
+class ChatProjectInvitationQuerySet(models.QuerySet):
+    """Querysets of project invitations."""
+
+    def valid(self):
+        """Invitations that can still be accepted."""
+        return self.filter(
+            created_at__gte=timezone.now()
+            - timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
+        )
+
+
+class ChatProjectInvitation(BaseModel):
+    """A role on a project waiting for someone without an account yet.
+
+    Turned into a `ChatProjectAccess` when an account is created with this exact
+    email (see `chat.signals`). People who already have an account are given an
+    access directly instead.
+    """
+
+    email = models.EmailField(_("email address"))
+    project = models.ForeignKey(ChatProject, on_delete=models.CASCADE, related_name="invitations")
+    role = models.CharField(
+        max_length=20, choices=ProjectRoleChoices.choices, default=ProjectRoleChoices.MEMBER
+    )
+    issuer = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_invitations",
+    )
+
+    objects = ChatProjectInvitationQuerySet.as_manager()
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email", "project"], name="unique_project_invitation_per_email"
+            ),
+        ]
+
+    def __str__(self):
+        return f"invitation {self.pk} as {self.role} on {self.project_id}"
+
+    def save(self, *args, **kwargs):
+        """Normalize the email, so it matches the account created later."""
+        self.email = normalize_email(self.email)
+        super().save(*args, **kwargs)
+
+    @property
+    def is_expired(self):
+        """Whether the invitation can no longer be accepted."""
+        validity = timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
+        return timezone.now() > self.created_at + validity
+
+    def get_abilities(self, user):
+        """Return what `user` may do on this invitation.
+
+        As for accesses: admins manage member and admin invitations, owners
+        manage every invitation. `set_role_to` excludes the current role.
+        """
+        manageable = MANAGEABLE_PROJECT_ROLES.get(self.project.get_role(user), [])
+        can_manage = self.role in manageable
         return {
             "destroy": can_manage,
             "update": can_manage,

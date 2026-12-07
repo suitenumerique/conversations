@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) run several connectors in one turn
 - ✨(back) add member, admin and owner roles on projects
 - ✨(back) add, change and remove project accesses, leave a project
+- ✨(back) search users and invite people to a project by email
 
 ### Changed
 

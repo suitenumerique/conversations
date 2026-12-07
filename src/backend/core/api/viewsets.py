@@ -1,22 +1,34 @@
 """API endpoints"""
 
 import json
+import unicodedata
+import uuid
 
 from django.conf import settings
+from django.contrib.postgres.search import TrigramSimilarity
 from django.core.cache import cache
+from django.db import connection, transaction
+from django.db import models as db
+from django.db.models.expressions import RawSQL
+from django.db.models.functions import Greatest
 from django.utils.text import slugify
+from django.utils.translation import gettext_lazy as _
 
 import rest_framework as drf
 import structlog
+from lasuite.tools.email import get_domain_from_email
 from pydantic import BaseModel
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import UserRateThrottle
 
 from core import models, permissions
 from core.analytics import capture_event
 from core.middleware import is_maintenance_active
 
 from chat.connectors.datagouv import DATAGOUV_SLUG
+from chat.models import ChatProjectAccess
+from chat.permissions import ProjectSharingEnabled
 
 from . import serializers
 
@@ -108,6 +120,42 @@ class Pagination(drf.pagination.PageNumberPagination):
     page_size_query_param = "page_size"
 
 
+# Minimum trigram similarity between a user search and an email or a full name
+USERS_SEARCH_SIMILARITY_THRESHOLD = 0.2
+# Most typos an email search tolerates
+USERS_SEARCH_MAX_EMAIL_DISTANCE = 3
+
+
+def remove_accents(value):
+    """Remove accents from a string (vélo -> velo)."""
+    return "".join(
+        char for char in unicodedata.normalize("NFD", value) if unicodedata.category(char) != "Mn"
+    )
+
+
+def set_trigram_similarity_threshold(threshold):
+    """Set the threshold of the trigram `%` operator for the current transaction only.
+
+    `is_local=true` keeps it from leaking to the next users of a pooled connection.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT set_config('pg_trgm.similarity_threshold', %s, true)", [str(threshold)]
+        )
+
+
+class UserListThrottleBurst(UserRateThrottle):
+    """Short-term limit on user searches."""
+
+    scope = "user_list_burst"
+
+
+class UserListThrottleSustained(UserRateThrottle):
+    """Long-term limit on user searches."""
+
+    scope = "user_list_sustained"
+
+
 class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
     """User ViewSet"""
 
@@ -115,6 +163,102 @@ class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
     queryset = models.User.objects.filter(is_active=True)
     serializer_class = serializers.UserSerializer
     pagination_class = None
+
+    def get_permissions(self):
+        """Searching users only serves project sharing."""
+        if self.action == "list":
+            return [permissions.IsSelf(), ProjectSharingEnabled()]
+        return super().get_permissions()
+
+    def get_throttles(self):
+        """Throttle searches, which could otherwise enumerate accounts."""
+        if self.action == "list":
+            return [UserListThrottleBurst(), UserListThrottleSustained()]
+        return super().get_throttles()
+
+    def list(self, request, *args, **kwargs):
+        """Find users to share a project with: GET /users/?q=<query>[&project_id=<id>].
+
+        An email-like query (with "@") finds any user whose email is within a
+        few typos of it. Any other query matches emails and full names, but
+        only among the caller's project mates and users of their email domain,
+        so that names cannot be used to enumerate accounts. With `project_id`,
+        a project of the caller, its members are left out.
+        """
+        query = remove_accents(request.query_params.get("q", "").strip())
+        if not query:
+            return drf.response.Response([])
+        if len(query) < settings.API_USERS_SEARCH_QUERY_MIN_LENGTH:
+            raise drf.exceptions.ValidationError(
+                {
+                    "q": [
+                        _("Type at least %(count)d characters.")
+                        % {"count": settings.API_USERS_SEARCH_QUERY_MIN_LENGTH}
+                    ]
+                }
+            )
+
+        queryset = self.get_queryset().exclude(pk=request.user.pk)
+        if project_id := request.query_params.get("project_id"):
+            try:
+                is_member = ChatProjectAccess.objects.filter(
+                    project_id=uuid.UUID(project_id), user=request.user
+                ).exists()
+            except ValueError:
+                is_member = False
+            if not is_member:
+                raise drf.exceptions.ValidationError({"project_id": [_("Unknown project.")]})
+            queryset = queryset.exclude(project_accesses__project_id=project_id)
+
+        users = self._search(queryset, query, request.user)
+        return drf.response.Response(serializers.UserLightSerializer(users, many=True).data)
+
+    @staticmethod
+    def _search(queryset, query, user):
+        """Return the users of `queryset` matching `query`, closest first."""
+        limit = settings.API_USERS_LIST_LIMIT
+        # The trigram indexes of migration 0017 are built on these expressions:
+        # only a `%` filter on them uses the indexes.
+        queryset = queryset.alias(
+            unaccented_email=db.Func("email", function="f_unaccent", output_field=db.TextField()),
+            unaccented_full_name=db.Func(
+                "full_name", function="f_unaccent", output_field=db.TextField()
+            ),
+        )
+        with transaction.atomic():
+            set_trigram_similarity_threshold(USERS_SEARCH_SIMILARITY_THRESHOLD)
+
+            if "@" in query:
+                return list(
+                    queryset.filter(unaccented_email__trigram_similar=query)
+                    .annotate(
+                        distance=RawSQL("levenshtein(f_unaccent(email), %s)", (query.lower(),))
+                    )
+                    .filter(distance__lte=USERS_SEARCH_MAX_EMAIL_DISTANCE)
+                    .order_by("distance", "email")[:limit]
+                )
+
+            proximity = db.Q(
+                pk__in=ChatProjectAccess.objects.filter(
+                    project__in=ChatProjectAccess.objects.filter(user=user).values("project")
+                ).values("user")
+            )
+            if domain := get_domain_from_email(user.email):
+                proximity |= db.Q(email__endswith=f"@{domain}")
+            return list(
+                queryset.filter(
+                    db.Q(unaccented_email__trigram_similar=query)
+                    | db.Q(unaccented_full_name__trigram_similar=query)
+                )
+                .filter(proximity)
+                .annotate(
+                    similarity=Greatest(
+                        TrigramSimilarity("unaccented_email", query),
+                        TrigramSimilarity("unaccented_full_name", query),
+                    )
+                )
+                .order_by("-similarity", "email")[:limit]
+            )
 
     def perform_update(self, serializer):
         """Save, then report a connector opt-in that actually changed."""
