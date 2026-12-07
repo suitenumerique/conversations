@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(back) prepare the users migration to Mon compte subs
+
 ### Changed
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector

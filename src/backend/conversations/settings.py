@@ -426,6 +426,8 @@ class Base(
         "django.contrib.staticfiles",
         # OIDC third party
         "mozilla_django_oidc",
+        # Provides the migrate_users_to_accounts management command
+        "lasuite.oidc_login",
         "lasuite.malware_detection",
     ]
 

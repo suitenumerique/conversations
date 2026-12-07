@@ -472,6 +472,34 @@ def test_authentication_getter_new_user_with_email(monkeypatch):
     assert models.User.objects.count() == 1
 
 
+def test_authentication_getter_stores_token_issuer(monkeypatch):
+    """
+    The token issuer is stored with the sub, on creation and on later logins, so that
+    migrate_users_to_accounts can skip the users already migrated.
+    """
+    klass = OIDCAuthenticationBackend()
+    existing_user = UserFactory(issuer=None)
+
+    def get_userinfo_mocked(_self, _access_token, _id_token, payload):
+        return {"sub": payload["sub"]}
+
+    monkeypatch.setattr(OIDCAuthenticationBackend, "get_userinfo", get_userinfo_mocked)
+
+    issuer = "https://moncompte.example.com"
+    new_user = klass.get_or_create_user(
+        access_token="test-token", id_token=None, payload={"sub": "new", "iss": issuer}
+    )
+    klass.get_or_create_user(
+        access_token="test-token",
+        id_token=None,
+        payload={"sub": existing_user.sub, "iss": issuer},
+    )
+
+    existing_user.refresh_from_db()
+    assert new_user.issuer == issuer
+    assert existing_user.issuer == issuer
+
+
 @responses.activate
 def test_authentication_get_userinfo_json_response():
     """Test get_userinfo method with a JSON response."""
