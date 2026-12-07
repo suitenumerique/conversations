@@ -27,6 +27,7 @@ from chat.models import (
     ProjectRoleChoices,
 )
 from chat.presentation_storage import store_deck
+from chat.services.project_accesses import NotAllowedError, delete_project
 
 pytestmark = pytest.mark.django_db
 
@@ -244,3 +245,19 @@ def test_delete_project_deletes_its_files_not_its_conversations_files(
     assert not default_storage.exists(project_key)
     assert default_storage.exists(deck_key)
     default_storage.delete(deck_key)
+
+
+def test_delete_project_rechecks_ownership_under_the_lock(django_capture_on_commit_callbacks):
+    """An owner demoted by a co-owner since the view checked them cannot delete the project."""
+    project = ChatProjectFactory(collection_id="42")
+    ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    project.accesses.filter(user=project.owner).update(role=ProjectRoleChoices.ADMIN)
+
+    with (
+        django_capture_on_commit_callbacks() as callbacks,
+        pytest.raises(NotAllowedError),
+    ):
+        delete_project(project, caller=project.owner)
+
+    assert ChatProject.objects.filter(pk=project.pk).exists()
+    assert callbacks == []  # its files are kept

@@ -2,11 +2,11 @@
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models.signals import post_delete, pre_delete
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 
 from chat.models import ChatConversation, ChatProject
-from chat.services.project_accesses import delete_owned_projects_of
+from chat.services.project_accesses import convert_invitations, delete_owned_projects_of
 from chat.storage_cleanup import delete_holder_files_task
 
 
@@ -34,3 +34,10 @@ def delete_stored_files(sender, instance, using, **kwargs):  # pylint: disable=u
     transaction.on_commit(
         lambda: delete_holder_files_task.delay(holder_id), using=using, robust=True
     )
+
+
+@receiver(post_save, sender=get_user_model())
+def accept_project_invitations_on_user_creation(sender, instance, created, **kwargs):  # pylint: disable=unused-argument
+    """Give a new account the roles its email was invited to."""
+    if created:
+        convert_invitations(instance)

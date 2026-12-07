@@ -25,7 +25,10 @@ from chat.turn.event_mapper import TurnEventMapper
 from chat.turn.prompt import TurnInputs
 from chat.vercel_ai_sdk.core import events_v4
 
-pytestmark = pytest.mark.django_db()
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture(autouse=True)

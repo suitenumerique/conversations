@@ -21,6 +21,7 @@ from chat.models import ChatConversation, ChatProjectAccess, ProjectRoleChoices
 from chat.services.project_accesses import (
     LastOwnerError,
     NotAllowedError,
+    add_access,
     change_role,
     revoke_access,
 )
@@ -552,3 +553,41 @@ def test_revoke_rechecks_the_caller_role_under_the_lock():
         revoke_access(access, caller=admin.user)
 
     assert ChatProjectAccess.objects.filter(pk=access.pk).exists()
+
+
+@pytest.mark.usefixtures("sharing_enabled")
+def test_create_without_role_adds_a_member(api_client):
+    """The role defaults to member when omitted."""
+    project, admin = _project_with(ProjectRoleChoices.ADMIN)
+    new_user = UserFactory()
+    api_client.force_login(admin)
+
+    response = api_client.post(_url(project), {"user": str(new_user.pk)}, format="json")
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert project.accesses.get(user=new_user).role == ProjectRoleChoices.MEMBER
+
+
+def test_add_access_rechecks_the_issuer_role_under_the_lock():
+    """An owner demoted to admin since the view checked them cannot add an owner."""
+    project = ChatProjectFactory()
+    ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    project.accesses.filter(user=project.owner).update(role=ProjectRoleChoices.ADMIN)
+    new_user = UserFactory()
+
+    with pytest.raises(NotAllowedError):
+        add_access(project, new_user, ProjectRoleChoices.OWNER, issuer=project.owner)
+
+    assert not project.accesses.filter(user=new_user).exists()
+
+
+def test_add_access_by_a_removed_issuer_is_refused():
+    """An admin removed since the view checked them cannot add anyone."""
+    project, admin = _project_with(ProjectRoleChoices.ADMIN)
+    project.accesses.filter(user=admin).delete()
+    new_user = UserFactory()
+
+    with pytest.raises(NotAllowedError):
+        add_access(project, new_user, ProjectRoleChoices.MEMBER, issuer=admin)
+
+    assert not project.accesses.filter(user=new_user).exists()

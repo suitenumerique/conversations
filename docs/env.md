@@ -145,7 +145,8 @@ These are the environment variables you can set for the `conversations-backend` 
 | FEATURE_FLAG_DATAGOUV_CONNECTOR                 | Let the model query data.gouv.fr (`DISABLED`, `DYNAMIC` or `ENABLED`). See [Tools](tools.md)                                     | DISABLED                                                |
 | FEATURE_FLAG_DOCS_LINK_FETCHING                 | Read the Docs documents whose links users paste (`DISABLED`, `DYNAMIC` or `ENABLED`). Requires `DOCS_BASE_URL` and `FEATURE_FLAG_DOCUMENT_UPLOAD`, and the `formatted_content` action allowed in Docs' `EXTERNAL_API`. See [Interoperability](interoperabilities.md#read-a-docs-link). | DISABLED |
 | FEATURE_FLAG_PROJECT_SHARING                    | Let users share their projects (`DISABLED`, `DYNAMIC` or `ENABLED`). Checked on the person sharing: it gates the Share entry, adding and inviting people, and user search. Being invited, using a shared project and leaving it work without it. | DISABLED |
-| PROJECT_MAX_MEMBERS                             | Maximum number of people on a project (owners, admins and members). Staff adding users in the Django admin are not capped. | 100 |
+| PROJECT_MAX_MEMBERS                             | Maximum number of people on a project (owners, admins and members; pending invitations count too, expired ones do not). Staff adding users in the Django admin are not capped. | 100 |
+| PROJECT_INVITATION_VALIDITY_DURATION            | How long an invitation to a project can be accepted, in seconds. An expired invitation is not converted when its account is created; it stays listed for the project's admins to cancel. | 604800 (7 days) |
 | OIDC_ALLOWED_ROLES                              | Comma-separated roles; restrict login to users whose OIDC roles claim (see `OIDC_ROLES_CLAIM`) contains one of them. Empty disables. See "Access control modes" below. | [] (empty, disabled)                                    |
 | OIDC_ROLES_CLAIM                                | Name of the userinfo claim holding the roles checked against `OIDC_ALLOWED_ROLES` (e.g. `proconnect:roles` with Mon compte)      | roles                                                   |
 | OIDC_ALLOWED_EMAIL_DOMAINS                      | Comma-separated email domains; restrict login to users whose email domain matches one of them (`example.org` exact, `*.example.org` any subdomain). Empty disables; an invalid entry fails at boot. See "Access control modes" below. | [] (empty, disabled) |
@@ -222,7 +223,7 @@ conversations they already have and is only stopped from opening new ones (HTTP 
 with a `Retry-After` header).
 
 Adding people to projects is bounded the same way, by an hourly and a daily limit.
-Every person added gets an email, so these limits bound the emails a single
+Every person added or invited gets an email, so these limits bound the emails a single
 account can send to addresses of its choice.
 
 Rates are read when the process starts, so changing one of these variables takes effect

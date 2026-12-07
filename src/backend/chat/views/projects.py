@@ -15,7 +15,12 @@ from core.api.viewsets import Pagination
 from chat import models, serializers
 from chat.permissions import ProjectAccessPermission
 from chat.rate_limiting import ProjectCreateDailyThrottle, ProjectCreateHourlyThrottle
-from chat.services.project_accesses import LastOwnerError, delete_project, revoke_access
+from chat.services.project_accesses import (
+    LastOwnerError,
+    NotAllowedError,
+    delete_project,
+    revoke_access,
+)
 from chat.views.filters import TitleSearchFilter
 
 
@@ -92,7 +97,10 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         # Snapshotted first because the delete clears `instance.pk`, but only
         # reported once the delete succeeded, so a failed one stays silent.
         properties = self._event_properties(instance)
-        delete_project(instance)
+        try:
+            delete_project(instance, caller=self.request.user)
+        except NotAllowedError as error:
+            raise exceptions.PermissionDenied() from error
         capture_event("project_deleted", self.request.user.pk, properties=properties)
 
     @action(detail=True, methods=["post"])

@@ -22,28 +22,60 @@ logger = structlog.get_logger(__name__)
 def send_project_access_email(access, issuer):
     """Tell `access.user` that `issuer` gave them a role on a project.
 
-    Written in the recipient's language. The project has no page yet, so the
-    link opens the application.
+    Written in the recipient's language.
     """
     recipient = access.user
     if not recipient.email:
         return
+    _send_project_shared_email(
+        recipient.email,
+        language=recipient.language,
+        project=access.project,
+        role=access.role,
+        issuer=issuer,
+        log_fields={"access_id": access.pk},
+    )
+
+
+def send_project_invitation_email(invitation, issuer):
+    """Tell `invitation.email`, who has no account yet, that `issuer` invited them.
+
+    The invitee has no language yet: the email is in the default one. Logging in
+    with this email creates the account and accepts the invitation.
+    """
+    _send_project_shared_email(
+        invitation.email,
+        language=None,
+        project=invitation.project,
+        role=invitation.role,
+        issuer=issuer,
+        log_fields={"invitation_id": invitation.pk},
+    )
+
+
+def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: PLR0913
+    email, *, language, project, role, issuer, log_fields
+):
+    """Email `email` that `issuer` gave them `role` on `project`.
+
+    The project has no page yet, so the link opens the application.
+    """
     # The Site domain has no scheme: links need one to work in mail clients
     domain = settings.EMAIL_URL_APP or f"https://{Site.objects.get_current().domain}"
     sender_name = issuer.full_name or issuer.email
     sender_name_email = f"{issuer.full_name} ({issuer.email})" if issuer.full_name else issuer.email
 
-    with override(recipient.language or settings.LANGUAGE_CODE):
-        role = str(ProjectRoleChoices(access.role).label).lower()
+    with override(language or settings.LANGUAGE_CODE):
+        role_label = str(ProjectRoleChoices(role).label).lower()
         context = {
             "brandname": settings.EMAIL_BRAND_NAME,
             "logo_img": settings.EMAIL_LOGO_IMG,
             "title": _("{name} shared a project with you").format(name=sender_name),
             "message": _('{name} gave you the role "{role}" on the following project:').format(
-                name=sender_name_email, role=role
+                name=sender_name_email, role=role_label
             ),
             "link": f"{domain}/",
-            "link_label": access.project.title,
+            "link_label": project.title,
             "button_label": _("Open"),
         }
         msg_html = render_to_string("mail/html/invitation.html", context)
@@ -53,12 +85,10 @@ def send_project_access_email(access, issuer):
                 capfirst(context["title"]),
                 msg_plain,
                 settings.EMAIL_FROM,
-                [recipient.email],
+                [email],
                 html_message=msg_html,
                 fail_silently=False,
             )
         # The exception text can hold the recipient's address: log its type only
         except smtplib.SMTPException as exc:
-            logger.error(
-                "project_access_email_failed", access_id=access.pk, **safe_error_fields(exc)
-            )
+            logger.error("project_share_email_failed", **log_fields, **safe_error_fields(exc))
