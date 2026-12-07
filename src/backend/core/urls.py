@@ -16,6 +16,7 @@ from chat.views import (
     ChatCooldownView,
     ChatProjectAccessViewSet,
     ChatProjectAttachmentViewSet,
+    ChatProjectInvitationViewSet,
     ChatProjectViewSet,
     ChatViewSet,
     FileStreamView,
@@ -37,6 +38,7 @@ conversation_router.register(
 project_router = DefaultRouter()
 project_router.register("attachments", ChatProjectAttachmentViewSet, basename="project-attachments")
 project_router.register("accesses", ChatProjectAccessViewSet, basename="project-accesses")
+project_router.register("invitations", ChatProjectInvitationViewSet, basename="project-invitations")
 
 urlpatterns = [
     path(

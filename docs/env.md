@@ -220,7 +220,7 @@ conversations they already have and is only stopped from opening new ones (HTTP 
 with a `Retry-After` header).
 
 Adding people to projects is bounded the same way, by an hourly and a daily limit.
-Every person added gets an email, so these limits bound the emails a single
+Every person added or invited gets an email, so these limits bound the emails a single
 account can send to addresses of its choice.
 
 Rates are read when the process starts, so changing one of these variables takes effect

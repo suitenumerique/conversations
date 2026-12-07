@@ -6,23 +6,32 @@ the project's instructions or files. Nobody's conversations are deleted.
 """
 
 from django.conf import settings
-from django.db import transaction
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import connection, transaction
 from django.http import Http404
 from django.utils.module_loading import import_string
 
 import structlog
 
 from chat.models import (
+    MANAGEABLE_PROJECT_ROLES,
     ChatConversation,
     ChatConversationAttachment,
     ChatProject,
     ChatProjectAccess,
+    ChatProjectInvitation,
     ProjectRoleChoices,
 )
 from chat.services.storage import bulk_delete_s3_blobs
-from chat.sharing_tasks import send_project_access_email_task
+from chat.sharing_tasks import send_project_access_email_task, send_project_invitation_email_task
 
 logger = structlog.get_logger(__name__)
+
+User = get_user_model()
+
+# First key of the advisory locks taken on an email, see `_lock_email`
+EMAIL_LOCK_CLASS = 1
 
 
 class LastOwnerError(Exception):
@@ -30,15 +39,32 @@ class LastOwnerError(Exception):
 
 
 class MemberCapError(Exception):
-    """The project already has `PROJECT_MAX_MEMBERS` accesses."""
+    """The project already has `PROJECT_MAX_MEMBERS` accesses and pending invitations."""
 
 
 class NotAllowedError(Exception):
     """Under the project lock, the caller turns out not to be allowed the change."""
 
 
+class AccountExistsError(Exception):
+    """The email to invite belongs to an account, created since it was checked."""
+
+
+def _lock_email(email):
+    """Serialize inviting `email` with the creation of its account. Call inside a transaction.
+
+    `invite` and `convert_invitations` both take this lock first: an invitation
+    is either seen by the account creation that converts it, or refused because
+    the account exists.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", [EMAIL_LOCK_CLASS, email])
+
+
 def _lock_project_of(access):
     """Lock the project of `access`, then re-read its role. Call inside a transaction.
+
+    `access` may also be an invitation, read again the same way.
 
     Every role change, removal and conversation creation on the project waits
     on this lock, so the role read here cannot change before the transaction
@@ -52,7 +78,7 @@ def _lock_project_of(access):
     project = ChatProject.objects.select_for_update().filter(pk=access.project_id).first()
     try:
         access.refresh_from_db(fields=["role"])
-    except ChatProjectAccess.DoesNotExist as error:
+    except ObjectDoesNotExist as error:
         raise Http404 from error
     access.project = project
 
@@ -68,16 +94,39 @@ def _ensure_another_owner(access):
         raise LastOwnerError
 
 
+def _ensure_room_for_one_more(project):
+    """Raise MemberCapError if `project` holds `PROJECT_MAX_MEMBERS` people already.
+
+    Accesses and pending invitations both count; expired invitations do not.
+    Locks the project row, so concurrent additions cannot go past the cap. Call
+    inside a transaction.
+    """
+    ChatProject.objects.select_for_update().filter(pk=project.pk).first()
+    people = project.accesses.count() + project.invitations.valid().count()
+    if people >= settings.PROJECT_MAX_MEMBERS:
+        raise MemberCapError
+
+
+def _ensure_may_grant(project, issuer, role):
+    """Raise NotAllowedError if `issuer` may not grant `role` on `project` now.
+
+    Reads the issuer's role from the database: it may have changed since the
+    view checked it. Call after `_ensure_room_for_one_more`, which locks the project.
+    """
+    issuer_role = project.accesses.filter(user=issuer).values_list("role", flat=True).first()
+    if role not in MANAGEABLE_PROJECT_ROLES.get(issuer_role, []):
+        raise NotAllowedError
+
+
 def add_access(project, user, role, issuer):
     """Give `user` a role on `project`, then email them.
 
-    Raises MemberCapError when the project is full. The project row is locked
-    so concurrent additions cannot go past the cap.
+    Raises MemberCapError when the project is full, and NotAllowedError when
+    `issuer` may no longer grant `role`.
     """
     with transaction.atomic():
-        ChatProject.objects.select_for_update().filter(pk=project.pk).first()
-        if project.accesses.count() >= settings.PROJECT_MAX_MEMBERS:
-            raise MemberCapError
+        _ensure_room_for_one_more(project)
+        _ensure_may_grant(project, issuer, role)
         access = ChatProjectAccess.objects.create(project=project, user=user, role=role)
         # Robust: a broker failure must not turn the committed access into an error.
         transaction.on_commit(
@@ -85,6 +134,78 @@ def add_access(project, user, role, issuer):
             robust=True,
         )
     return access
+
+
+def invite(project, email, role, issuer):
+    """Invite `email`, who has no account yet, to `project` as `role`, then email them.
+
+    An expired invitation to `email` is replaced. Raises MemberCapError when the
+    project is full, NotAllowedError when `issuer` may no longer grant `role`,
+    and AccountExistsError when the account was created since the email was
+    checked: it would never convert the invitation.
+    """
+    with transaction.atomic():
+        _lock_email(email)
+        if User.objects.filter(email=email).exists():
+            raise AccountExistsError
+        _ensure_room_for_one_more(project)
+        _ensure_may_grant(project, issuer, role)
+        project.invitations.expired().filter(email=email).delete()
+        invitation = ChatProjectInvitation.objects.create(
+            project=project, email=email, role=role, issuer=issuer
+        )
+        # Robust: a broker failure must not turn the committed invitation into an error.
+        transaction.on_commit(
+            lambda: send_project_invitation_email_task.delay(str(invitation.pk), str(issuer.pk)),
+            robust=True,
+        )
+    return invitation
+
+
+def convert_invitations(user):
+    """Turn the valid invitations to `user`'s email into accesses, then delete them.
+
+    Called when the account is created. The invitations were already counted
+    in the member cap, so it is not checked again. Expired invitations stay,
+    for the admins to see and cancel.
+
+    Their projects are locked first, as `add_access` and `invite` do, then the
+    invitations are read again: one cancelled, changed or expired meanwhile is
+    taken as it is now. An expired one frees its seat, which may be taken.
+    """
+    if not user.email:
+        return
+    with transaction.atomic():
+        _lock_email(user.email)
+        project_ids = list(
+            ChatProjectInvitation.objects.filter(email=user.email).values_list(
+                "project_id", flat=True
+            )
+        )
+        if not project_ids:
+            return
+        list(
+            ChatProject.objects.select_for_update()
+            .filter(pk__in=project_ids)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        invitations = list(
+            ChatProjectInvitation.objects.valid().select_for_update().filter(email=user.email)
+        )
+        if not invitations:
+            return
+        ChatProjectAccess.objects.bulk_create(
+            [
+                ChatProjectAccess(project_id=invitation.project_id, user=user, role=invitation.role)
+                for invitation in invitations
+            ],
+            ignore_conflicts=True,
+        )
+        ChatProjectInvitation.objects.filter(
+            pk__in=[invitation.pk for invitation in invitations]
+        ).delete()
+    logger.info("project_invitations_converted", user_id=user.pk, count=len(invitations))
 
 
 def change_role(access, role, caller=None):
@@ -121,8 +242,51 @@ def revoke_access(access, caller=None):
         access.delete()
 
 
-def delete_project(project):
+def change_invitation_role(invitation, role, caller):
+    """Set the role of `invitation`, if `caller` may still give it under the project lock.
+
+    Raises NotAllowedError otherwise, and Http404 when it was cancelled meanwhile.
+    """
+    with transaction.atomic():
+        _lock_project_of(invitation)
+        if role not in invitation.get_abilities(caller)["set_role_to"]:
+            raise NotAllowedError
+        invitation.role = role
+        invitation.save(update_fields=["role", "updated_at"])
+
+
+def cancel_invitation(invitation, caller):
+    """Delete `invitation`, if `caller` may still do it under the project lock.
+
+    Raises NotAllowedError otherwise, and Http404 when it was cancelled meanwhile.
+    """
+    with transaction.atomic():
+        _lock_project_of(invitation)
+        if not invitation.get_abilities(caller)["destroy"]:
+            raise NotAllowedError
+        invitation.delete()
+
+
+def delete_project(project, caller):
+    """Delete a project, its files and RAG collection, if `caller` still owns it.
+
+    Ownership is checked again under the project lock: a co-owner may have
+    demoted or removed `caller` since the view checked it. Raises
+    NotAllowedError then. See `_delete_project` for what is deleted.
+    """
+    if not _delete_project(
+        project,
+        lambda: project.accesses.filter(user=caller, role=ProjectRoleChoices.OWNER).exists(),
+    ):
+        raise NotAllowedError
+
+
+def _delete_project(project, may_delete):
     """Delete a project, its files and RAG collection; keep every conversation.
+
+    `may_delete()` is checked under the project lock; return whether the
+    project was deleted. Every role change, access creation and invitation
+    conversion waits on that lock, so the check holds until the rows are gone.
 
     Conversations of every member are detached. Their own attachments and
     collections are untouched. Backend and S3 failures are logged but never
@@ -133,11 +297,17 @@ def delete_project(project):
     The rows go first: if deleting them fails, the project keeps its files and
     collection. Callers must not hold a transaction open around this call.
     """
-    project_id, collection_id = project.pk, project.collection_id
-    attachment_keys = set(
-        ChatConversationAttachment.objects.filter(project=project).values_list("key", flat=True)
-    )
+    project_id = project.pk
     with transaction.atomic():
+        locked = ChatProject.objects.select_for_update().filter(pk=project_id).first()
+        if locked is None:  # deleted meanwhile, with its files
+            return True
+        if not may_delete():
+            return False
+        collection_id = locked.collection_id
+        attachment_keys = set(
+            ChatConversationAttachment.objects.filter(project=project).values_list("key", flat=True)
+        )
         ChatConversation.objects.filter(project=project).update(project=None)
         project.delete()
     if collection_id:
@@ -151,6 +321,7 @@ def delete_project(project):
                 project_id=project_id,
             )
     bulk_delete_s3_blobs(attachment_keys)
+    return True
 
 
 def delete_owned_projects_of(user):
@@ -163,6 +334,8 @@ def delete_owned_projects_of(user):
     Call before `user` is deleted. The projects are only looked at once the
     deletion is committed: a bulk delete removes co-owners together, and a
     rolled-back deletion must leave the project's files and collection alone.
+    Robust: a bulk delete registers one callback per user, and a failing one must
+    not skip the cleanup of the others.
     """
     project_ids = list(
         ChatProjectAccess.objects.filter(user=user, role=ProjectRoleChoices.OWNER).values_list(
@@ -170,19 +343,26 @@ def delete_owned_projects_of(user):
         )
     )
     if project_ids:
-        transaction.on_commit(lambda: _delete_ownerless_projects(project_ids))
+        transaction.on_commit(lambda: _delete_ownerless_projects(project_ids), robust=True)
 
 
 def _delete_ownerless_projects(project_ids):
     """Delete the projects among `project_ids` that no longer have an owner.
 
     A failure on one project does not stop the others. A project left behind
-    keeps no owner access, so it can still be found and deleted later.
+    keeps no owner access, so it can still be found and deleted later. The
+    owners are counted again under the project lock: a project that gained one
+    meanwhile (an owner invitation converted) is kept.
     """
     for project in ChatProject.objects.filter(pk__in=project_ids).exclude(
         accesses__role=ProjectRoleChoices.OWNER
     ):
         try:
-            delete_project(project)
+            _delete_project(
+                project,
+                lambda project=project: (
+                    not project.accesses.filter(role=ProjectRoleChoices.OWNER).exists()
+                ),
+            )
         except Exception:  # pylint: disable=broad-except
             logger.exception("ownerless_project_delete_failed", project_id=project.pk)

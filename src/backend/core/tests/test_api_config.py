@@ -17,7 +17,10 @@ from rest_framework.test import APIClient
 
 from core import factories, models
 
-pytestmark = pytest.mark.django_db
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @override_settings(

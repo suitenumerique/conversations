@@ -15,7 +15,7 @@ from rest_framework import serializers
 from core.file_upload.enums import AttachmentStatus, FileUploadMode
 from core.file_upload.mime_types import resolve_markdown_content_type
 from core.file_upload.utils import generate_upload_policy
-from core.models import User
+from core.models import User, normalize_email
 
 from chat import models, stream_chunks
 from chat.ai_sdk_types import UIMessage
@@ -576,6 +576,52 @@ class ChatProjectAccessCreateSerializer(ChatProjectAccessSerializer):
     def to_representation(self, instance):
         """Show the created access like the list does."""
         return ChatProjectAccessSerializer(instance, context=self.context).data
+
+
+class ChatProjectInvitationSerializer(serializers.ModelSerializer):
+    """A pending invitation to a project, and what the caller may do with it.
+
+    Only the role is writable: the email is fixed once invited.
+    """
+
+    abilities = serializers.SerializerMethodField()
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        model = models.ChatProjectInvitation
+        fields = ["id", "email", "role", "created_at", "is_expired", "abilities"]
+        read_only_fields = ["id", "email", "created_at", "is_expired", "abilities"]
+
+    def get_abilities(self, invitation) -> dict:
+        """Return what the caller may do with this invitation."""
+        return invitation.get_abilities(self.context["request"].user)
+
+
+class ChatProjectInvitationCreateSerializer(ChatProjectInvitationSerializer):
+    """Invite an email without an account to the project of the view."""
+
+    class Meta(ChatProjectInvitationSerializer.Meta):
+        read_only_fields = ["id", "created_at", "is_expired", "abilities"]
+        # The unique (email, project) check is done in validate_email, project included
+        validators = []
+
+    def validate_email(self, email):
+        """Refuse emails of existing accounts, and emails already invited.
+
+        An invitation only becomes an access when its account is created, so one
+        to a deactivated account would never be accepted: it is refused too. An
+        expired invitation does not count: inviting again replaces it.
+        """
+        email = normalize_email(email)
+        accounts_active = set(User.objects.filter(email=email).values_list("is_active", flat=True))
+        if True in accounts_active:
+            raise serializers.ValidationError(
+                _("This email already belongs to a user: add them instead.")
+            )
+        if accounts_active:
+            raise serializers.ValidationError(_("This account is deactivated."))
+        if self.context["project"].invitations.valid().filter(email=email).exists():
+            raise serializers.ValidationError(_("This email is already invited to the project."))
+        return email
 
 
 class ModelHealthItemSerializer(serializers.Serializer):  # pylint: disable=abstract-method

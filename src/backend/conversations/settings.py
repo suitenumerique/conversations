@@ -510,6 +510,17 @@ class Base(
                 environ_name="API_PROJECT_SHARE_DAILY_THROTTLE_RATE",
                 environ_prefix=None,
             ),
+            # User search, to share projects: bounds account enumeration.
+            "user_list_burst": values.Value(
+                default="30/minute",
+                environ_name="API_USERS_LIST_THROTTLE_RATE_BURST",
+                environ_prefix=None,
+            ),
+            "user_list_sustained": values.Value(
+                default="180/hour",
+                environ_name="API_USERS_LIST_THROTTLE_RATE_SUSTAINED",
+                environ_prefix=None,
+            ),
         },
     }
 
@@ -785,12 +796,32 @@ class Base(
         environ_name="PROJECT_IMAGES_MAX_COUNT",
         environ_prefix=None,
     )
-    # Accesses a shared project can hold, its owners included.
+    # Accesses and pending invitations a shared project can hold, its owners included.
     PROJECT_MAX_MEMBERS = values.PositiveIntegerValue(
         default=100,
         environ_name="PROJECT_MAX_MEMBERS",
         environ_prefix=None,
     )
+    # How long an invitation to a project can be accepted, in seconds (7 days).
+    PROJECT_INVITATION_VALIDITY_DURATION = values.PositiveIntegerValue(
+        default=604800,
+        environ_name="PROJECT_INVITATION_VALIDITY_DURATION",
+        environ_prefix=None,
+    )
+    # User search, to share projects
+    API_USERS_LIST_LIMIT = values.PositiveIntegerValue(
+        default=5,
+        environ_name="API_USERS_LIST_LIMIT",
+        environ_prefix=None,
+    )
+    API_USERS_SEARCH_QUERY_MIN_LENGTH = values.PositiveIntegerValue(
+        default=3,
+        environ_name="API_USERS_SEARCH_QUERY_MIN_LENGTH",
+        environ_prefix=None,
+    )
+    # Not configurable: the longest valid email, and Postgres' levenshtein() refuses
+    # arguments over 255 characters
+    API_USERS_SEARCH_QUERY_MAX_LENGTH = 254
 
     # Documents
     ALBERT_API_PARSE_TIMEOUT = values.PositiveIntegerValue(
@@ -1186,6 +1217,15 @@ class Base(
             )
 
     @classmethod
+    def _validate_users_search_configuration(cls):
+        """Refuse a minimum query length no search could reach."""
+        if cls.API_USERS_SEARCH_QUERY_MIN_LENGTH > cls.API_USERS_SEARCH_QUERY_MAX_LENGTH:
+            raise ValueError(
+                "API_USERS_SEARCH_QUERY_MIN_LENGTH cannot be over "
+                f"{cls.API_USERS_SEARCH_QUERY_MAX_LENGTH}: every user search would be refused."
+            )
+
+    @classmethod
     def _validate_staan_configuration(cls):
         """Validate the Staan web search settings.
 
@@ -1325,6 +1365,8 @@ class Base(
                 "Both OIDC_FALLBACK_TO_EMAIL_FOR_IDENTIFICATION and "
                 "OIDC_ALLOW_DUPLICATE_EMAILS cannot be set to True simultaneously. "
             )
+
+        cls._validate_users_search_configuration()
 
         if cls.OIDC_STORE_REFRESH_TOKEN:
             try:
@@ -1576,6 +1618,8 @@ class Test(Base):
             "project_create_daily": "100/day",
             "project_share_hourly": "20/hour",
             "project_share_daily": "100/day",
+            "user_list_burst": "30/minute",
+            "user_list_sustained": "180/hour",
         },
     }
 

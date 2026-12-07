@@ -27,6 +27,7 @@ from chat.models import (
     ChatProjectAccess,
     ProjectRoleChoices,
 )
+from chat.services.project_accesses import NotAllowedError, delete_project
 
 pytestmark = pytest.mark.django_db
 
@@ -313,3 +314,19 @@ def test_delete_project_tolerates_s3_failure(api_client, caplog):
     assert "s3_object_delete_failed" in [
         r.msg["event"] for r in caplog.records if r.name == "chat.services.storage"
     ]
+
+
+def test_delete_project_rechecks_ownership_under_the_lock():
+    """An owner demoted by a co-owner since the view checked them cannot delete the project."""
+    project = ChatProjectFactory(collection_id="42")
+    ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    project.accesses.filter(user=project.owner).update(role=ProjectRoleChoices.ADMIN)
+
+    with (
+        mock.patch("chat.services.project_accesses.bulk_delete_s3_blobs") as s3_delete,
+        pytest.raises(NotAllowedError),
+    ):
+        delete_project(project, caller=project.owner)
+
+    assert ChatProject.objects.filter(pk=project.pk).exists()
+    assert s3_delete.call_count == 0

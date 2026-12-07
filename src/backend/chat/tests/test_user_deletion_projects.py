@@ -19,6 +19,7 @@ from chat.factories import (
     ChatProjectFactory,
 )
 from chat.models import ChatConversation, ChatProject, ProjectRoleChoices
+from chat.services import project_accesses
 
 pytestmark = pytest.mark.django_db
 
@@ -161,3 +162,45 @@ def test_a_failed_project_deletion_does_not_stop_the_others(django_capture_on_co
 
     assert ChatProject.objects.filter(pk=failing.pk).exists()
     assert not ChatProject.objects.filter(pk=other.pk).exists()
+
+
+def test_a_project_that_gained_an_owner_meanwhile_is_kept(django_capture_on_commit_callbacks):
+    """An owner who joined between the ownerless lookup and the deletion keeps the project."""
+    project = ChatProjectFactory()
+    successor = UserFactory()
+    select_for_update = ChatProject.objects.select_for_update
+
+    def owner_joins_first(*args, **kwargs):
+        ChatProjectAccessFactory(project=project, user=successor, role=ProjectRoleChoices.OWNER)
+        return select_for_update(*args, **kwargs)
+
+    with django_capture_on_commit_callbacks(execute=False) as callbacks:
+        project.owner.delete()
+    with mock.patch.object(ChatProject.objects, "select_for_update", side_effect=owner_joins_first):
+        for callback in callbacks:
+            callback()
+
+    assert ChatProject.objects.filter(pk=project.pk).exists()
+    assert project.accesses.filter(user=successor, role=ProjectRoleChoices.OWNER).exists()
+
+
+def test_a_failed_cleanup_does_not_skip_the_other_users(django_capture_on_commit_callbacks):
+    """In a bulk delete, one user's failed cleanup leaves the others' to run."""
+    first, second = ChatProjectFactory(), ChatProjectFactory()
+    real_cleanup = project_accesses._delete_ownerless_projects  # pylint: disable=protected-access
+    calls = []
+
+    def cleanup(project_ids):
+        calls.append(project_ids)
+        if len(calls) == 1:
+            raise RuntimeError("database unavailable")
+        real_cleanup(project_ids)
+
+    with (
+        mock.patch.object(project_accesses, "_delete_ownerless_projects", side_effect=cleanup),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        User.objects.filter(pk__in=[first.owner.pk, second.owner.pk]).delete()
+
+    assert len(calls) == 2
+    assert ChatProject.objects.filter(pk__in=[first.pk, second.pk]).count() == 1

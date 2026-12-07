@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 - ✨(back) add member, admin and owner roles on projects
 - ✨(back) add, change and remove project accesses, leave a project
+- ✨(back) search users and invite people to a project by email
 
 ### Changed
 
