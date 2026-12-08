@@ -30,6 +30,7 @@ and this project adheres to
   MCP_CONNECTORS with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
 - 🚸(back) keep conversations when their project is deleted
+- 💄(back) adopt the La Suite email layout
 
 ### Fixed
 
