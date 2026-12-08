@@ -289,9 +289,12 @@ export const InputChat = ({
     return () => clearInterval(interval);
   }, [cooldownUntil]);
 
-  // A message too long to send is the user's to shorten: the input stays open.
+  // Errors the user fixes by changing the message (shortening it, dropping
+  // its images) leave the input open.
+  const isUserFixableError =
+    errorType === 'request_too_large' || errorType === 'model_too_many_images';
   const isInputBlockingError =
-    !!errorType && errorType !== 'generic' && errorType !== 'request_too_large';
+    !!errorType && errorType !== 'generic' && !isUserFixableError;
   // During a cooldown the textarea stays enabled so the user can still draft a
   // message; only sending is blocked (see handleTextareaKeyDown + the send
   // button below). Indexing no longer blocks sending: the banner warns that
@@ -618,7 +621,7 @@ export const InputChat = ({
                 status={status}
                 inputHasContent={Boolean(input?.trim())}
                 sendDisabled={cooldownRemaining > 0}
-                canSendAfterError={errorType === 'request_too_large'}
+                canSendAfterError={isUserFixableError}
                 onStop={onStop}
               />
             </Box>

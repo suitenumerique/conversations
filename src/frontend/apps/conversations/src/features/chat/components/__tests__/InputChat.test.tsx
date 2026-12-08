@@ -197,6 +197,22 @@ describe('InputChat', () => {
     ).toBeEnabled();
   });
 
+  // The user sends the message again without images, so the input stays open.
+  it('should keep textarea enabled on a model_too_many_images error', () => {
+    render(
+      <InputChat
+        {...defaultProps}
+        status="error"
+        errorType="model_too_many_images"
+      />,
+      { wrapper: AppWrapper },
+    );
+
+    expect(
+      screen.getByRole('textbox', { name: 'Enter your message or a question' }),
+    ).toBeEnabled();
+  });
+
   it('should keep textarea enabled when status is streaming', () => {
     render(<InputChat {...defaultProps} status="streaming" />, {
       wrapper: AppWrapper,

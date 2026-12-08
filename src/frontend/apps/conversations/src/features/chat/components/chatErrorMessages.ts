@@ -28,6 +28,9 @@ export const getChatErrorMessage = (
     request_too_large: t(
       'Your message is too long to be sent. Please shorten it.',
     ),
+    model_too_many_images: t(
+      'The AI model cannot take more images in this conversation. Send your message without images, or start a new conversation.',
+    ),
   };
   return messages[errorType];
 };

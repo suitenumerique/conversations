@@ -79,6 +79,7 @@ const PROVIDER_ERROR_CODES = new Set<ChatErrorType>([
   'model_busy',
   'summarization_failed',
   'request_too_large',
+  'model_too_many_images',
 ]);
 
 const IMAGES_BANNER_STORAGE_PREFIX = 'conversations:images-banner-dismissed:';
