@@ -65,6 +65,66 @@
       ]
     },
     {
+      "username": "alice",
+      "email": "alice@conversations.world",
+      "firstName": "Alice",
+      "lastName": "Martin",
+      "enabled": true,
+      "attributes": {
+        "siret": "96545678901234"
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice"
+        }
+      ],
+      "realmRoles": [
+        "user",
+        "agent_public_etat"
+      ]
+    },
+    {
+      "username": "bruno",
+      "email": "bruno@conversations.world",
+      "firstName": "Bruno",
+      "lastName": "Petit",
+      "enabled": true,
+      "attributes": {
+        "siret": "96545678901234"
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bruno"
+        }
+      ],
+      "realmRoles": [
+        "user",
+        "agent_public_etat"
+      ]
+    },
+    {
+      "username": "chloe",
+      "email": "chloe@conversations.world",
+      "firstName": "Chloé",
+      "lastName": "Durand",
+      "enabled": true,
+      "attributes": {
+        "siret": "96545678901234"
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "chloe"
+        }
+      ],
+      "realmRoles": [
+        "user",
+        "agent_public_etat"
+      ]
+    },
+    {
       "username": "agent-public",
       "email": "agent.public@example.gouv.fr",
       "firstName": "Agent",
