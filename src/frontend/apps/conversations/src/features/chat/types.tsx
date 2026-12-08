@@ -40,6 +40,22 @@ export interface ChatProjectConversation {
   title?: string;
 }
 
+export type ProjectRole = 'member' | 'admin' | 'owner';
+
+/** What the current user may do on a project, computed by the backend from their role. */
+export interface ChatProjectAbilities {
+  retrieve: boolean;
+  chat: boolean;
+  update: boolean;
+  partial_update: boolean;
+  destroy: boolean;
+  attachments_list: boolean;
+  attachments_manage: boolean;
+  accesses_view: boolean;
+  accesses_manage: boolean;
+  leave: boolean;
+}
+
 export interface ChatProject {
   id: string;
   title: string;
@@ -49,4 +65,7 @@ export interface ChatProject {
   color: string;
   llm_instructions: string;
   conversations: ChatProjectConversation[];
+  user_role?: ProjectRole | null;
+  accesses_count?: number;
+  abilities?: ChatProjectAbilities;
 }

@@ -12,6 +12,8 @@ export interface ProjectAttachment {
   size: number | null;
   upload_state: string;
   index_state: string;
+  // SHA-256 of the file, empty for files uploaded before it was stored
+  content_hash: string;
   url: string | null;
 }
 

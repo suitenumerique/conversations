@@ -15,6 +15,7 @@ and this project adheres to
 - ✨(back) add member, admin and owner roles on projects
 - ✨(back) add, change and remove project accesses, leave a project
 - ✨(back) search users and invite people to a project by email
+- ✨(front) add project settings modal with tabs and per-role views
 
 ### Changed
 
