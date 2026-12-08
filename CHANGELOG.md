@@ -54,6 +54,7 @@ and this project adheres to
 - 🐛(front) keep the input in place while a conversation loads
 - 🐛(back) merge repeated separators when exporting to Docs
 - 🐛(back) delete decks and files with their conversation on every delete path
+- 👷(ci) rebuild the mail templates when their sources change
 
 ## [0.0.32] - 2026-12-14
 
