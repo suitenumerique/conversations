@@ -640,6 +640,12 @@ class ChatConversationAttachment(BaseModel):
         help_text="MIME type of the attachment file",
     )
     size = models.PositiveBigIntegerField(null=True, blank=True)
+    content_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="SHA-256 of the uploaded bytes, to detect duplicate project files",
+    )
 
     conversion_from = models.CharField(
         blank=True,
@@ -683,6 +689,14 @@ class ChatConversationAttachment(BaseModel):
         blank=True,
         null=True,
         help_text="Id of the Docs document this attachment is a snapshot of, if any",
+    )
+    replaces = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="replaced_by",
+        help_text="Project file this upload replaces: deleted once this one is usable",
     )
 
     class Meta:  # pylint: disable=missing-class-docstring

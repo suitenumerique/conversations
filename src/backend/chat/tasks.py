@@ -76,6 +76,7 @@ from chat.presentation_storage import (
     store_deck,
     write_exchange,
 )
+from chat.services.project_attachments import finish_replacement
 from chat.tabular import (
     TableQuery,
     TabularError,
@@ -106,8 +107,8 @@ def index_project_attachment_task(attachment_id):
     heavy work (parsing, backend store) is moved off the request/callback path
     onto a worker. `index_project_attachment` is idempotent and records its own
     outcome on the attachment (`index_state` / `processing_error`), so this
-    wrapper only resolves the id and delegates; missing rows (already deleted)
-    are ignored.
+    wrapper only resolves the id and delegates, then finishes a replacement;
+    missing rows (already deleted) are ignored.
 
     Fire-and-forget: callers never await the result and the outcome is recorded
     on the attachment row, so `ignore_result` keeps this task from writing a
@@ -123,6 +124,8 @@ def index_project_attachment_task(attachment_id):
         return
 
     index_project_attachment(attachment)
+    # A replacement deletes the file it replaces only once it is usable
+    finish_replacement(attachment)
 
 
 # Kept unchanged only so workers on this release can still serve web pods from the

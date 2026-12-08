@@ -1,0 +1,99 @@
+"""Delete and replace project files."""
+
+from django.conf import settings
+from django.utils.module_loading import import_string
+
+import structlog
+
+from core.file_upload.enums import AttachmentStatus
+
+from chat.agent_rag.indexing import is_indexable_for_rag
+from chat.enums import AttachmentIndexState
+from chat.models import ChatConversationAttachment
+from chat.services.storage import bulk_delete_s3_blobs
+
+logger = structlog.get_logger(__name__)
+
+
+def delete_project_attachment(attachment):
+    """Delete a project attachment, its companion markdown row, S3 blob, and RAG document.
+
+    Order: RAG document → S3 (original + companion blobs) → companion DB
+    row → original DB row. Each step is best-effort: failures are logged
+    but never block the user-facing delete, so a brief Albert / S3 hiccup
+    can never strand a DB row the user cannot remove. Trade-off accepted:
+    orphaned RAG / S3 storage on partial failure.
+
+    Companion handling: non-text uploads carry a hidden `text/markdown`
+    attachment row produced at index time (`conversion_from = original.key`,
+    distinct S3 key suffixed with `.md`). Both blobs are deleted via
+    `bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
+    that still share a key with the original); the companion DB row is
+    then dropped explicitly so it doesn't outlive the original. Text-only
+    uploads have no companion - the bulk filter below is a no-op for them.
+    """
+    if attachment.rag_document_id and attachment.project and attachment.project.collection_id:
+        try:
+            backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
+            backend = backend_class(collection_id=attachment.project.collection_id)
+            backend.delete_document(attachment.rag_document_id)
+        except Exception:  # pylint: disable=broad-except
+            logger.exception(
+                "rag_document_delete_failed",
+                rag_document_id=attachment.rag_document_id,
+                collection_id=attachment.project.collection_id,
+            )
+
+    # Companion blobs live at their own S3 keys (since the indexing-time
+    # distinct-key change), so collect them up-front and bulk-delete with
+    # the original. Set semantics dedup any historical rows that still
+    # reuse the original's key.
+    companion_qs = ChatConversationAttachment.objects.filter(
+        project_id=attachment.project_id,
+        conversion_from=attachment.key,
+    )
+    keys_to_delete = {attachment.key} | set(companion_qs.values_list("key", flat=True))
+    bulk_delete_s3_blobs(keys_to_delete)
+
+    try:
+        companion_qs.delete()
+    except Exception:  # pylint: disable=broad-except
+        logger.exception(
+            "markdown_companion_delete_failed",
+            attachment_id=attachment.pk,
+            key=attachment.key,
+        )
+    attachment.delete()
+
+
+def is_usable(attachment):
+    """Whether project members can use `attachment`: safe, and searchable if it can be."""
+    if attachment.upload_state != AttachmentStatus.READY:
+        return False
+    return not is_indexable_for_rag(attachment) or (
+        attachment.index_state == AttachmentIndexState.INDEXED
+    )
+
+
+def finish_replacement(attachment):
+    """Delete the file `attachment` replaces, once `attachment` is usable.
+
+    Called after each indexing attempt. Until then both files are listed, so
+    an upload, a malware scan or an indexing that fails leaves the old file in
+    place; a successful retry of the indexing finishes the replacement.
+    """
+    if attachment.replaces_id is None or not is_usable(attachment):
+        return
+    replaced = ChatConversationAttachment.objects.filter(
+        pk=attachment.replaces_id, project_id=attachment.project_id
+    ).first()
+    if replaced is None:  # deleted meanwhile
+        return
+    replaced_id = replaced.pk  # `delete()` clears it
+    delete_project_attachment(replaced)
+    logger.info(
+        "project_attachment_replaced",
+        attachment_id=attachment.pk,
+        replaced_id=replaced_id,
+        project_id=attachment.project_id,
+    )

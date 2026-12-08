@@ -285,6 +285,8 @@ class ChatConversationAttachmentSerializer(serializers.ModelSerializer):
             "size",
             "upload_state",
             "index_state",
+            "content_hash",
+            "replaces",
             "url",
         ]
         read_only_fields = [
@@ -295,6 +297,8 @@ class ChatConversationAttachmentSerializer(serializers.ModelSerializer):
             "size",
             "upload_state",
             "index_state",
+            "content_hash",
+            "replaces",
         ]
 
     def get_url(self, attachment) -> str | None:
