@@ -35,6 +35,11 @@ import { AttachmentList } from './AttachmentList';
 import { ScrollDown } from './ScrollDown';
 import { getChatErrorMessage } from './chatErrorMessages';
 
+const isImage = (file: File) => file.type.startsWith('image/');
+
+const isSameFile = (a: File, b: File) =>
+  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
 const INPUT_ENABLED_STATUSES = [
   'ready',
   'streaming',
@@ -214,14 +219,50 @@ export const InputChat = ({
     }
   }, [status, input]);
 
+  // Images past the model's per-request limit are left out here, so the
+  // user knows at once instead of the model never seeing them. The notice
+  // stays above the input until the message has room for images again.
+  const maxImages = selectedModel?.max_images_per_request;
+  const [imageLimitReached, setImageLimitReached] = useState(false);
+  const attachedImages = Array.from(files || []).filter(isImage).length;
+
+  useEffect(() => {
+    if (!maxImages || attachedImages < maxImages) {
+      setImageLimitReached(false);
+    }
+  }, [maxImages, attachedImages]);
+
+  const keepImagesWithinLimit = useCallback(
+    (filesToAdd: File[]): File[] => {
+      if (!maxImages) {
+        return filesToAdd;
+      }
+      const attached = Array.from(files || []);
+      let room = maxImages - attachedImages;
+      const kept = filesToAdd.filter((file) => {
+        // An already attached file is dropped as a duplicate, not counted.
+        if (!isImage(file) || attached.some((a) => isSameFile(a, file))) {
+          return true;
+        }
+        room -= 1;
+        return room >= 0;
+      });
+      if (kept.length < filesToAdd.length) {
+        setImageLimitReached(true);
+      }
+      return kept;
+    },
+    [maxImages, attachedImages, files],
+  );
+
   const validateAndAddFiles = useCallback(
     (filesToAdd: File[]) => {
-      const acceptedFiles: File[] = [];
+      const supportedFiles: File[] = [];
       const rejectedFiles: File[] = [];
 
       filesToAdd.forEach((file) => {
         if (isFileAccepted(file)) {
-          acceptedFiles.push(file);
+          supportedFiles.push(file);
         } else {
           rejectedFiles.push(file);
         }
@@ -230,6 +271,8 @@ export const InputChat = ({
       if (rejectedFiles.length > 0) {
         showToastError();
       }
+
+      const acceptedFiles = keepImagesWithinLimit(supportedFiles);
 
       if (acceptedFiles.length > 0) {
         setFiles((prev) => {
@@ -242,11 +285,8 @@ export const InputChat = ({
 
           // Add new files (avoiding duplicates)
           acceptedFiles.forEach((f) => {
-            const isDuplicate = Array.from(prev || []).some(
-              (pf) =>
-                pf.name === f.name &&
-                pf.size === f.size &&
-                pf.lastModified === f.lastModified,
+            const isDuplicate = Array.from(prev || []).some((pf) =>
+              isSameFile(pf, f),
             );
             if (!isDuplicate) {
               dt.items.add(f);
@@ -257,7 +297,7 @@ export const InputChat = ({
         });
       }
     },
-    [isFileAccepted, showToastError, setFiles],
+    [isFileAccepted, showToastError, keepImagesWithinLimit, setFiles],
   );
 
   const { isDragActive } = useFileDragDrop({
@@ -289,9 +329,12 @@ export const InputChat = ({
     return () => clearInterval(interval);
   }, [cooldownUntil]);
 
-  // A message too long to send is the user's to shorten: the input stays open.
+  // Errors the user fixes by changing the message (shortening it, dropping
+  // its images) leave the input open.
+  const isUserFixableError =
+    errorType === 'request_too_large' || errorType === 'model_too_many_images';
   const isInputBlockingError =
-    !!errorType && errorType !== 'generic' && errorType !== 'request_too_large';
+    !!errorType && errorType !== 'generic' && !isUserFixableError;
   // During a cooldown the textarea stays enabled so the user can still draft a
   // message; only sending is blocked (see handleTextareaKeyDown + the send
   // button below). Indexing no longer blocks sending: the banner warns that
@@ -508,6 +551,15 @@ export const InputChat = ({
                 }
               />
             )}
+            {imageLimitReached && !!maxImages && (
+              <InputChatBanner
+                icon={<WarningFilledIcon width={20} height={20} />}
+                text={t(
+                  'This model accepts up to {{count}} images per message. The extra images were not added.',
+                  { count: maxImages },
+                )}
+              />
+            )}
             {cooldownRemaining > 0 && (
               <InputChatBanner
                 icon={<WarningFilledIcon width={20} height={20} />}
@@ -618,7 +670,7 @@ export const InputChat = ({
                 status={status}
                 inputHasContent={Boolean(input?.trim())}
                 sendDisabled={cooldownRemaining > 0}
-                canSendAfterError={errorType === 'request_too_large'}
+                canSendAfterError={isUserFixableError}
                 onStop={onStop}
               />
             </Box>

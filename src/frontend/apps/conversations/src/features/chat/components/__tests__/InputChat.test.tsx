@@ -197,6 +197,22 @@ describe('InputChat', () => {
     ).toBeEnabled();
   });
 
+  // The user sends the message again without images, so the input stays open.
+  it('should keep textarea enabled on a model_too_many_images error', () => {
+    render(
+      <InputChat
+        {...defaultProps}
+        status="error"
+        errorType="model_too_many_images"
+      />,
+      { wrapper: AppWrapper },
+    );
+
+    expect(
+      screen.getByRole('textbox', { name: 'Enter your message or a question' }),
+    ).toBeEnabled();
+  });
+
   it('should keep textarea enabled when status is streaming', () => {
     render(<InputChat {...defaultProps} status="streaming" />, {
       wrapper: AppWrapper,
@@ -413,5 +429,64 @@ describe('InputChat', () => {
     render(<InputChat {...defaultProps} />, { wrapper: AppWrapper });
     const fileInput: HTMLInputElement = screen.getByTestId('chat-file-input');
     expect(fileInput.accept).toBe('.pdf,.txt,image/*');
+  });
+
+  it('leaves out images past the model limit when attaching files', async () => {
+    // jsdom has no DataTransfer, which the composer builds its FileList with.
+    vi.stubGlobal(
+      'DataTransfer',
+      class {
+        private list: File[] = [];
+        items = { add: (file: File) => this.list.push(file) };
+        get files() {
+          return this.list;
+        }
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const user = userEvent.setup();
+    const setFiles = vi.fn();
+    const image = (name: string) =>
+      new File(['x'], name, { type: 'image/png' });
+    const attached = image('attached.png');
+    render(
+      <InputChat
+        {...defaultProps}
+        files={[attached] as unknown as FileList}
+        setFiles={setFiles}
+        selectedModel={{
+          hrid: 'model',
+          human_readable_name: 'Model',
+          icon: '',
+          is_default: true,
+          model_name: 'model',
+          max_images_per_request: 2,
+        }}
+      />,
+      { wrapper: AppWrapper },
+    );
+
+    await user.upload(screen.getByTestId('chat-file-input'), [
+      attached,
+      image('a.png'),
+      image('b.png'),
+      new File(['x'], 'notes.pdf', { type: 'application/pdf' }),
+    ]);
+
+    // One image was already attached, so only one more fits: the attached
+    // image picked again is a duplicate, not a new one. The PDF is kept.
+    const update = setFiles.mock.calls[0][0] as (prev: File[]) => File[];
+    expect(update([attached]).map((file) => file.name)).toEqual([
+      'attached.png',
+      'a.png',
+      'notes.pdf',
+    ]);
+    expect(
+      screen.getByText(
+        'This model accepts up to 2 images per message. The extra images were not added.',
+      ),
+    ).toBeInTheDocument();
   });
 });

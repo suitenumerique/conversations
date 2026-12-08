@@ -9,6 +9,7 @@ export interface LLMModel {
   is_default: boolean;
   model_name: string;
   is_active?: boolean;
+  max_images_per_request?: number | null;
 }
 
 export interface LLMConfigurationResponse {
