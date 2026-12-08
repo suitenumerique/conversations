@@ -234,22 +234,27 @@ class UserConnector:  # pylint: disable=too-many-instance-attributes
         return definition.instructions
 
 
-def refuse_overlapping_prefixes(slugs: Collection[str]) -> None:
-    """Raise ValueError when two connectors could name the same tool.
+def prefixes_overlap(slug: str, other: str) -> bool:
+    """Whether two connectors could name the same tool.
 
     A connector's tools reach the agent as `{slug}_{tool}`, and a slug may hold
     underscores, so `data` with a tool `gouv_search` and `data_gouv` with a tool
     `search` would both publish `data_gouv_search`: one connector's call would
     silently reach the other. The tools are not known until the servers are
     connected, so the slugs themselves must never overlap — neither equal, nor
-    one followed by `_` at the start of another.
+    one followed by `_` at the start of the other.
     """
-    # Sorted, a slug comes before every slug it prefixes, so each pair is
-    # checked one way only. Not only neighbours: `a`, `a0`, `a_b` sort that way.
+    return slug == other or other.startswith(f"{slug}_") or slug.startswith(f"{other}_")
+
+
+def refuse_overlapping_prefixes(slugs: Collection[str]) -> None:
+    """Raise ValueError when two connectors could name the same tool (see `prefixes_overlap`)."""
+    # Sorted, a slug comes before every slug it prefixes, so the message names
+    # the shorter one first. Not only neighbours: `a`, `a0`, `a_b` sort that way.
     ordered = sorted(slugs)
     for index, slug in enumerate(ordered):
         for other in ordered[index + 1 :]:
-            if other == slug or other.startswith(f"{slug}_"):
+            if prefixes_overlap(slug, other):
                 raise ValueError(
                     f"Connectors {slug!r} and {other!r} overlap: their tool names "
                     f"could collide under the {slug + '_'!r} prefix."

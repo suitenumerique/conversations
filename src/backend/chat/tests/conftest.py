@@ -18,6 +18,7 @@ import chat.views.conversations
 import conversations.urls
 from chat.agents.summarize import SummarizationAgent
 from chat.clients.pydantic_ai import AIAgentService
+from chat.connectors.datagouv import DATAGOUV_SLUG
 
 logger = logging.getLogger(__name__)
 
@@ -145,3 +146,46 @@ def fixture_oidc_refresh_token_enabled(settings):
     reload(conversations.urls)
     clear_url_caches()
     set_urlconf(None)
+
+
+# The instruction data.gouv had when it was hard-coded; deployments copy it
+# into their declaration (docs/tools.md).
+_DATAGOUV_INSTRUCTIONS = (
+    "The data.gouv.fr tools search France's open-data catalogue: datasets, "
+    "the organisations that publish them, and public APIs. Use them when the "
+    "answer depends on official French public data (statistics, registries, "
+    "local facilities, prices, figures for a commune or département), or "
+    "when the user asks for a dataset, a file or an API. Prefer them over "
+    "answering such figures from memory. Do not use them for questions about "
+    "other countries, general knowledge, administrative procedures, "
+    "writing or coding tasks, or "
+    "questions about the user's attached documents."
+)
+
+
+@pytest.fixture(name="datagouv_declaration")
+def datagouv_declaration_fixture():
+    """Build data.gouv's `MCP_CONNECTORS` declaration, with any field overridden."""
+
+    def _declaration(**overrides) -> dict:
+        return {
+            "slug": DATAGOUV_SLUG,
+            "name": "data.gouv.fr",
+            "url": "https://mcp.data.gouv.fr/mcp",
+            "tier": "partner",
+            "instructions": _DATAGOUV_INSTRUCTIONS,
+            "feature_flag": "datagouv_connector",
+            **overrides,
+        }
+
+    return _declaration
+
+
+@pytest.fixture(name="declare_datagouv")
+def declare_datagouv_fixture(settings, datagouv_declaration):
+    """Declare data.gouv, alone, in `settings.MCP_CONNECTORS`, with any field overridden."""
+
+    def _declare(**overrides) -> None:
+        settings.MCP_CONNECTORS = [datagouv_declaration(**overrides)]
+
+    return _declare

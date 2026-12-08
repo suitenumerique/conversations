@@ -8,9 +8,19 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- ✨(back) declare MCP connectors in MCP_CONNECTORS
+
 ### Changed
 
 - 🚸(front) enhance Markdown response display
+
+### Removed
+
+- 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in
+  MCP_CONNECTORS with the `datagouv` slug (see
+  docs/tools.md#upgrading-from-datagouv_connector_)
 
 ### Fixed
 

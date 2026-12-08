@@ -2,8 +2,8 @@
 
 The generic pieces moved to `chat.connectors`; they are re-exported here so
 the old import paths keep working. `DataGouvConnector` became
-`chat.connectors.turn.UserConnector`, built for data.gouv by
-`chat.connectors.datagouv.datagouv_connector`.
+`chat.connectors.turn.UserConnector`, built for every connector declared in
+`MCP_CONNECTORS` by `chat.connectors.registry`.
 """
 
 from chat.connectors.errors import CONNECTOR_UNAVAILABLE_ERRORS, is_connector_unreachable
