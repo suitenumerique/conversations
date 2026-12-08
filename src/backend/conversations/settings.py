@@ -739,22 +739,11 @@ class Base(
         environ_prefix=None,
     )
 
-    # data.gouv connector (MCP). An empty URL keeps the connector inert: it is
-    # not offered, not built, and never contacted. For both timeouts below, `0`
-    # means no limit, as it does elsewhere in Django and in httpx underneath.
-    DATAGOUV_CONNECTOR_URL = values.Value(
-        "", environ_name="DATAGOUV_CONNECTOR_URL", environ_prefix=None
-    )
-    DATAGOUV_CONNECTOR_INIT_TIMEOUT = values.FloatValue(
-        default=5.0,
-        environ_name="DATAGOUV_CONNECTOR_INIT_TIMEOUT",
-        environ_prefix=None,
-    )
-    DATAGOUV_CONNECTOR_READ_TIMEOUT = values.FloatValue(
-        default=30.0,
-        environ_name="DATAGOUV_CONNECTOR_READ_TIMEOUT",
-        environ_prefix=None,
-    )
+    # MCP connectors, as a JSON array with one object per connector (see
+    # docs/tools.md). Kept as the raw string: chat.connectors.registry parses it,
+    # so a bad value is reported by the registry instead of failing the
+    # settings import. Empty: no connector is offered or contacted.
+    MCP_CONNECTORS = values.Value("", environ_name="MCP_CONNECTORS", environ_prefix=None)
 
     # Uploaded files
     RAG_FILES_ACCEPTED_FORMATS = values.ListValue(

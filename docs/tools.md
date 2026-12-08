@@ -235,18 +235,19 @@ Everything above describes tools built in this repository. A **connector** is
 different: it is one remote MCP server a user has switched on for themselves,
 and it *contributes* tools to the assistant rather than being one.
 
-Today there is exactly one, data.gouv.fr. It reaches the agent only when all
-three of these hold:
+Connectors are declared by the deployment in `MCP_CONNECTORS` (see
+[Declaring a connector](#declaring-a-connector)). A connector reaches the agent
+only when all three of these hold:
 
 | Gate | Where |
 |------|-------|
-| The deployment configures an endpoint | `DATAGOUV_CONNECTOR_URL` (empty by default — the connector is then never built and never contacted) |
-| The user is in the beta cohort | `FEATURE_FLAG_DATAGOUV_CONNECTOR` |
-| The user allowed it | `User.allow_datagouv_connector` (off by default), **or** the user forced the connector for that turn from the chat box |
+| The deployment declares it | `MCP_CONNECTORS` (empty by default — no connector is then built or contacted) |
+| The user is in its cohort | the declaration's `feature_flag`, `FEATURE_FLAG_DATAGOUV_CONNECTOR` for data.gouv |
+| The user allowed it | data.gouv: `User.allow_datagouv_connector` (off by default); other connectors have no opt-in yet (#985). **Or** the user forced the connector for that turn |
 
 `UserConnector` in `chat/connectors/turn.py` holds all three, for any connector;
-`datagouv_connector()` in `chat/connectors/datagouv.py` builds it for data.gouv,
-with `allow_datagouv_connector` as the opt-in. The first two are
+`chat/connectors/registry.py` builds one per declaration, with
+`allow_datagouv_connector` as data.gouv's opt-in. The first two are
 turn-independent and answered once per request as `enabled`; adding the third
 gives `available`: a connector the user has actually consented to. The third
 depends on the turn, because forcing stands in for the opt-in — which is why
@@ -254,27 +255,32 @@ depends on the turn, because forcing stands in for the opt-in — which is why
 not configuration, and one the gates deny is logged and dropped.
 
 A turn holds every connector at once, in a `TurnConnectors` (same module),
-built by `turn_connectors()` in `chat/connectors/registry.py` — the only place
-that names them, so the agent, the stream and the analytics never do. Forces
-and outages are per slug.
+built by `turn_connectors()` in `chat/connectors/registry.py` from the
+declarations, so the agent, the stream and the analytics never name a
+connector. Forces and outages are per slug: a force on a slug the turn does not
+hold is logged (`connector_forced_but_undeclared`) and dropped, and each
+connector that goes down owes its own notice. Two slugs whose tool prefixes
+overlap (`data` and `data_gouv` both claim `data_gouv_search`) are refused: the
+first declared is kept and the later one is refused like any bad declaration,
+so a tool call can never reach the wrong server. `TurnConnectors` checks it
+again and raises.
 
 What the connector *is* lives apart from that per-turn state, in a
 `ConnectorDefinition` (`chat/connectors/definition.py`): an immutable,
 keyword-only value holding its slug, name, URL, `tier`, instructions for the
-model, timeouts and feature flag. `chat/connectors/datagouv.py` builds the
-data.gouv one from `DATAGOUV_CONNECTOR_*`, or returns none when the URL is
-empty, and `UserConnector` reads its endpoint, timeouts, cohort and
-wordings from it. A definition is validated when built: the `tier`
+model, timeouts and feature flag. `ConnectorDefinition.from_dict` builds it
+from one declaration, and `UserConnector` reads its endpoint, timeouts, cohort
+and wordings from it. A definition is validated when built: the `tier`
 (`internal`, `partner` or `untrusted`, for how far the connector's operator is
 trusted) is required, and bad slugs, malformed URLs and negative or
 non-finite timeouts are refused — `0` means no limit. The forced and
 unreachable wordings the model sees are derived from the connector's `name`.
 
-Two settings bound how long a connector may hold a turn.
-`DATAGOUV_CONNECTOR_INIT_TIMEOUT` (default `5.0` seconds) bounds the whole
+Two fields of a declaration bound how long a connector may hold a turn.
+`init_timeout` (default `5.0` seconds) bounds the whole
 connection: `enter_mcp_toolsets` is handed that budget and holds it itself rather
 than leaving it to the MCP client, whose own `init_timeout` covers the protocol handshake but
-not the transport connect underneath it. `DATAGOUV_CONNECTOR_READ_TIMEOUT`
+not the transport connect underneath it. `read_timeout`
 (default `30.0` seconds) then bounds each individual tool call, because a server
 can complete the handshake and still stall on the call itself — the library's
 own default there is five minutes. A call that times out reaches the model as a
@@ -329,6 +335,44 @@ retries would cost the user their turn. The turn continues, the notice is
 streamed alongside that result, and the connector is not called again for the
 rest of the turn.
 
+### Declaring a connector
+
+`MCP_CONNECTORS` is a JSON array, one object per connector. For data.gouv:
+
+```json
+[
+  {
+    "slug": "datagouv",
+    "name": "data.gouv.fr",
+    "url": "https://mcp.data.gouv.fr/mcp",
+    "tier": "partner",
+    "feature_flag": "datagouv_connector",
+    "instructions": "The data.gouv.fr tools search France's open-data catalogue: datasets, the organisations that publish them, and public APIs. Use them when the answer depends on official French public data (statistics, registries, local facilities, prices, figures for a commune or département), or when the user asks for a dataset, a file or an API. Prefer them over answering such figures from memory. Do not use them for questions about other countries, general knowledge, administrative procedures, writing or coding tasks, or questions about the user's attached documents."
+  }
+]
+```
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `slug` | yes | `^[a-z][a-z0-9_]{0,19}$`. Prefixes tool names and keys opt-ins and analytics: never change it |
+| `name` | yes | Shown to the user and the model |
+| `url` | yes | Streamable-HTTP endpoint, `http` or `https` |
+| `tier` | yes | `internal`, `partner` or `untrusted`. Recorded, not enforced yet |
+| `instructions` | yes | When the model should use the tools. Never taken from the server |
+| `init_timeout` | no | Seconds to connect, default `5.0`, `0` for no limit |
+| `read_timeout` | no | Seconds per tool call, default `30.0`, `0` for no limit |
+| `feature_flag` | no | A `FEATURE_FLAGS` field gating the connector; absent for everyone |
+
+An invalid declaration is refused whole, logged as
+`connector_declaration_refused`, and left out; the others keep working. When
+two slugs are equal or their tool prefixes overlap, the first one wins.
+
+#### Upgrading from `DATAGOUV_CONNECTOR_*`
+
+These settings are no longer read. Declare data.gouv in `MCP_CONNECTORS` as
+above, **keeping the `datagouv` slug** so opt-ins, forcing and analytics still
+apply. Until then the connector is off.
+
 ### Forcing a connector
 
 `POST /chats/{id}/conversation/` takes a `force_datagouv` query parameter (boolean,
@@ -341,13 +385,13 @@ The request is per turn; the UI control is not reset by sending. A force the
 user switches on stays on until they switch it off, surviving a reload, as
 `force_web_search` already does. Every message sent meanwhile carries it.
 
-A force the gates deny — the deployment does not configure the connector, or
+A force the gates deny — the deployment does not declare the connector, or
 the user is outside its cohort — contacts nothing, so the user is told nothing
 and no `connector_forced` event is recorded. It is logged instead: the chat
 button is shown on the cohort flag alone, so a deployment that sets the flag
-without `DATAGOUV_CONNECTOR_URL` has no other symptom. A force on a slug the
-turn does not hold is dropped too, and logged as
-`connector_forced_but_undeclared`, so a slug the client got wrong is not invisible.
+without declaring data.gouv has no other symptom. A force on a slug the turn
+does not hold is dropped too, and logged as `connector_forced_but_undeclared`,
+so a slug the client got wrong is not invisible.
 
 Two PostHog events measure the connector: `connector_toggled` (`connector_id`,
 `enabled`) when a user changes the Settings opt-in, and `connector_forced`

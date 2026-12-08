@@ -29,8 +29,9 @@ from core.feature_flags.flags import FeatureToggle
 from chat.ai_sdk_types import UIMessage
 from chat.clients.pydantic_ai import AIAgentService, DocumentParsingResult
 from chat.clients.schema import ImagePostRunActions
-from chat.connectors.datagouv import DATAGOUV_SLUG, datagouv_connector
+from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.errors import is_connector_unreachable
+from chat.connectors.registry import declared_connector
 from chat.connectors.runtime import ConnectorToolset
 from chat.factories import ChatConversationFactory, ChatProjectFactory, UserFactory
 from chat.llm_configuration import LLModel, LLMProvider
@@ -65,20 +66,19 @@ def llm_config_fixture(settings):
 
 
 @pytest.fixture(name="_connector_configured")
-def connector_configured_fixture(settings):
+def connector_configured_fixture(declare_datagouv):
     """Configure a connector endpoint for the deployment."""
-    settings.DATAGOUV_CONNECTOR_URL = CONNECTOR_URL
-    settings.DATAGOUV_CONNECTOR_INIT_TIMEOUT = 1.0
+    declare_datagouv(url=CONNECTOR_URL, init_timeout=1.0)
 
 
 def _connector_for(user):
     """The connector as it stands for this user. The pk only tags log lines."""
-    return datagouv_connector(user, uuid4())
+    return declared_connector(user, uuid4(), DATAGOUV_SLUG)
 
 
 def test_connector_disabled_when_not_configured(settings):
     """With no endpoint configured the connector does not exist."""
-    settings.DATAGOUV_CONNECTOR_URL = ""
+    settings.MCP_CONNECTORS = []
     user = UserFactory(allow_datagouv_connector=True)
 
     assert _connector_for(user).enabled is False
@@ -254,11 +254,11 @@ def stalling_mcp_server_url_fixture():
     yield from _serve(server)
 
 
-async def _build_service(settings, url, in_project=False, init_timeout=5.0, read_timeout=30.0):
+async def _build_service(
+    declare_datagouv, url, in_project=False, init_timeout=5.0, read_timeout=30.0
+):
     """Build an AIAgentService for an opted-in cohort user against `url`."""
-    settings.DATAGOUV_CONNECTOR_URL = url
-    settings.DATAGOUV_CONNECTOR_INIT_TIMEOUT = init_timeout
-    settings.DATAGOUV_CONNECTOR_READ_TIMEOUT = read_timeout
+    declare_datagouv(url=url, init_timeout=init_timeout, read_timeout=read_timeout)
     user = await sync_to_async(UserFactory)(allow_datagouv_connector=True)
     project = await sync_to_async(ChatProjectFactory)(owner=user) if in_project else None
     conversation = await sync_to_async(ChatConversationFactory)(owner=user, project=project)
@@ -274,9 +274,9 @@ async def _run_with_connector(service, prompt):
 
 
 @pytest.mark.asyncio
-async def test_connector_tools_are_available_to_the_agent(settings, mcp_server_url):
+async def test_connector_tools_are_available_to_the_agent(declare_datagouv, mcp_server_url):
     """An opted-in cohort user can call the connector's tools, under its prefix."""
-    service = await _build_service(settings, mcp_server_url)
+    service = await _build_service(declare_datagouv, mcp_server_url)
 
     result = await _run_with_connector(service, "Find open data about communes.")
 
@@ -284,9 +284,9 @@ async def test_connector_tools_are_available_to_the_agent(settings, mcp_server_u
 
 
 @pytest.mark.asyncio
-async def test_connector_tools_are_available_inside_a_project(settings, mcp_server_url):
+async def test_connector_tools_are_available_inside_a_project(declare_datagouv, mcp_server_url):
     """Connectors are per-user and app-wide: a project conversation is no different."""
-    service = await _build_service(settings, mcp_server_url, in_project=True)
+    service = await _build_service(declare_datagouv, mcp_server_url, in_project=True)
 
     result = await _run_with_connector(service, "Find open data about communes.")
 
@@ -294,9 +294,9 @@ async def test_connector_tools_are_available_inside_a_project(settings, mcp_serv
 
 
 @pytest.mark.asyncio
-async def test_connector_instruction_reaches_the_model(settings, mcp_server_url):
+async def test_connector_instruction_reaches_the_model(declare_datagouv, mcp_server_url):
     """The connected tools bring our guidance on when to use them."""
-    service = await _build_service(settings, mcp_server_url)
+    service = await _build_service(declare_datagouv, mcp_server_url)
 
     result = await _run_with_connector(service, "Hello.")
 
@@ -307,9 +307,9 @@ async def test_connector_instruction_reaches_the_model(settings, mcp_server_url)
 
 
 @pytest.mark.asyncio
-async def test_connector_server_instructions_are_not_absorbed(settings, mcp_server_url):
+async def test_connector_server_instructions_are_not_absorbed(declare_datagouv, mcp_server_url):
     """The server may publish tools; it may not write the agent's instructions."""
-    service = await _build_service(settings, mcp_server_url)
+    service = await _build_service(declare_datagouv, mcp_server_url)
 
     result = await _run_with_connector(service, "Hello.")
 
@@ -317,9 +317,9 @@ async def test_connector_server_instructions_are_not_absorbed(settings, mcp_serv
 
 
 @pytest.mark.asyncio
-async def test_unreachable_connector_does_not_cost_the_turn(settings, caplog):
+async def test_unreachable_connector_does_not_cost_the_turn(declare_datagouv, caplog):
     """A dead connector is logged and dropped; the answer still arrives."""
-    service = await _build_service(settings, CONNECTOR_URL, init_timeout=1.0)
+    service = await _build_service(declare_datagouv, CONNECTOR_URL, init_timeout=1.0)
 
     result = await _run_with_connector(service, "Hello.")
 
@@ -334,14 +334,14 @@ async def test_unreachable_connector_does_not_cost_the_turn(settings, caplog):
 
 
 @pytest.mark.asyncio
-async def test_zero_init_timeout_means_no_limit(settings, mcp_server_url):
+async def test_zero_init_timeout_means_no_limit(declare_datagouv, mcp_server_url):
     """`0` reads as "no limit" here, as it does elsewhere in Django and httpx.
 
     Passed through as a deadline it would mean the opposite: asyncio.timeout(0)
     expires before the connection can start, dropping the connector from every
     single turn with only a warning per request to show for it.
     """
-    service = await _build_service(settings, mcp_server_url, init_timeout=0)
+    service = await _build_service(declare_datagouv, mcp_server_url, init_timeout=0)
 
     result = await _run_with_connector(service, "Find open data about communes.")
 
@@ -349,9 +349,9 @@ async def test_zero_init_timeout_means_no_limit(settings, mcp_server_url):
 
 
 @pytest.mark.asyncio
-async def test_zero_read_timeout_means_no_limit(settings, mcp_server_url):
+async def test_zero_read_timeout_means_no_limit(declare_datagouv, mcp_server_url):
     """The same convention on the per-call bound: `0` does not cut the call off."""
-    service = await _build_service(settings, mcp_server_url, read_timeout=0)
+    service = await _build_service(declare_datagouv, mcp_server_url, read_timeout=0)
 
     result = await _run_with_connector(service, "Find open data about communes.")
 
@@ -385,13 +385,13 @@ async def _empty_async_gen(*_args, **_kwargs):
 
 
 @pytest.mark.asyncio
-async def test_run_agent_hands_connector_tools_to_the_agent_run(settings, mcp_server_url):
+async def test_run_agent_hands_connector_tools_to_the_agent_run(declare_datagouv, mcp_server_url):
     """The turn itself wires connectors in, not just the helper they are built with.
 
     Everything around the agent run is stubbed; the connector path is real, so
     dropping either the connect or the toolsets= argument in _run_agent fails here.
     """
-    service = await _build_service(settings, mcp_server_url)
+    service = await _build_service(declare_datagouv, mcp_server_url)
     captured = {}
 
     @asynccontextmanager
@@ -446,7 +446,7 @@ async def test_run_agent_hands_connector_tools_to_the_agent_run(settings, mcp_se
 
 
 @pytest.mark.asyncio
-async def test_connector_that_accepts_and_stalls_does_not_cost_the_turn(settings, caplog):
+async def test_connector_that_accepts_and_stalls_does_not_cost_the_turn(declare_datagouv, caplog):
     """A server that takes the connection and never answers is dropped on our deadline."""
     port = _free_port()
     listener = socket.socket()
@@ -454,7 +454,9 @@ async def test_connector_that_accepts_and_stalls_does_not_cost_the_turn(settings
     listener.listen()
 
     try:
-        service = await _build_service(settings, f"http://127.0.0.1:{port}/mcp", init_timeout=0.5)
+        service = await _build_service(
+            declare_datagouv, f"http://127.0.0.1:{port}/mcp", init_timeout=0.5
+        )
 
         result = await _run_with_connector(service, "Hello.")
 
@@ -465,7 +467,9 @@ async def test_connector_that_accepts_and_stalls_does_not_cost_the_turn(settings
 
 
 @pytest.mark.asyncio
-async def test_stalled_tool_call_is_cut_off_at_the_read_timeout(settings, stalling_mcp_server_url):
+async def test_stalled_tool_call_is_cut_off_at_the_read_timeout(
+    declare_datagouv, stalling_mcp_server_url
+):
     """A connector that answers the handshake and then hangs on a call is cut off.
 
     enter_mcp_toolsets' deadline is spent by the time a tool is called, so the
@@ -473,7 +477,7 @@ async def test_stalled_tool_call_is_cut_off_at_the_read_timeout(settings, stalli
     this test hangs. The timeout reaches the model as a failed tool result, not
     a retry, so the turn still gets its answer.
     """
-    service = await _build_service(settings, stalling_mcp_server_url, read_timeout=0.5)
+    service = await _build_service(declare_datagouv, stalling_mcp_server_url, read_timeout=0.5)
 
     started = time.monotonic()
     result = await _run_with_connector(service, "Find open data about communes.")
@@ -487,9 +491,9 @@ async def test_stalled_tool_call_is_cut_off_at_the_read_timeout(settings, stalli
 
 
 @pytest.mark.asyncio
-async def test_a_transport_error_mid_call_does_not_cost_the_turn(settings, mcp_server_url):
+async def test_a_transport_error_mid_call_does_not_cost_the_turn(declare_datagouv, mcp_server_url):
     """The MCP client passes transport errors through; the turn survives them."""
-    service = await _build_service(settings, mcp_server_url)
+    service = await _build_service(declare_datagouv, mcp_server_url)
 
     with patch(
         "pydantic_ai.mcp.MCPToolset.direct_call_tool",
@@ -502,13 +506,15 @@ async def test_a_transport_error_mid_call_does_not_cost_the_turn(settings, mcp_s
 
 
 @pytest.mark.asyncio
-async def test_a_tool_answering_with_an_error_is_not_an_outage(settings, failing_mcp_server_url):
+async def test_a_tool_answering_with_an_error_is_not_an_outage(
+    declare_datagouv, failing_mcp_server_url
+):
     """The server was reached; its tool just said no.
 
     The counterpart to the stalling server: only this one is a retryable tool
     error, since the server answered; the other is the connector being down.
     """
-    service = await _build_service(settings, failing_mcp_server_url)
+    service = await _build_service(declare_datagouv, failing_mcp_server_url)
 
     with contextlib.suppress(UnexpectedModelBehavior):
         await _run_with_connector(service, "Find open data about communes.")

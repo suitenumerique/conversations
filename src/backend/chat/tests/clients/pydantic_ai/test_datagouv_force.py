@@ -20,6 +20,12 @@ from chat.vercel_ai_sdk.core import events_v4
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def _datagouv_declared(declare_datagouv):
+    """data.gouv declared by the deployment; each test's gates decide the rest."""
+    declare_datagouv()
+
+
 @pytest.fixture(name="conversation")
 def conversation_fixture():
     """A conversation with an owner."""
@@ -33,9 +39,8 @@ def ui_messages_fixture():
 
 
 @pytest.fixture(name="service")
-def service_fixture(conversation, settings):
+def service_fixture(conversation):
     """An agent service for a user the connector is available to."""
-    settings.DATAGOUV_CONNECTOR_URL = "https://mcp.data.gouv.fr/mcp"
     with patch("chat.connectors.turn.is_feature_enabled", return_value=True):
         yield AIAgentService(
             conversation=conversation,
@@ -421,7 +426,7 @@ def test_a_force_the_gates_deny_is_logged(conversation, caplog):
     """The user is told nothing, by design — so operators are.
 
     The button is shown on the cohort flag alone, so a deployment that sets
-    the flag without DATAGOUV_CONNECTOR_URL has no other symptom.
+    the flag without declaring the connector has no other symptom.
     """
     service = _denied_service(conversation)
 
