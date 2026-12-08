@@ -10,6 +10,7 @@ const regexpUrlsAuth = [
   /\/chat$/g,
   /\/chat\/.+$/g, // Conversation requires authentication: remove to allow anonymous access
   /^\/$/g, // Root requires authentication
+  /^\/projects\/.+$/g, // A project's link requires authentication
 ];
 
 export const useAuth = () => {
