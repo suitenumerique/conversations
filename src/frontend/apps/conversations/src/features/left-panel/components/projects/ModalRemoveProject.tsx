@@ -4,23 +4,34 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { Box, Text, useToast } from '@/components';
 import { useRemoveProject } from '@/features/chat/api/useRemoveProject';
+import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
 
 interface ModalRemoveProjectProps {
   onClose: () => void;
   project: { id: string; title: string };
+  // Called once the project is deleted, e.g. to close the settings it was opened from
+  onRemoved?: () => void;
 }
 
 export const ModalRemoveProject = ({
   onClose,
   project,
+  onRemoved,
 }: ModalRemoveProjectProps) => {
   const { showToast } = useToast();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const pendingProjectId = usePendingChatStore((s) => s.projectId);
+  const setPendingProjectId = usePendingChatStore((s) => s.setProjectId);
 
   const { mutate: removeProject, isPending: isRemoving } = useRemoveProject({
     onSuccess: () => {
       showToast('success', t('The project has been deleted.'), undefined, 4000);
+      // A new chat started in the project would be refused once it is deleted
+      if (pendingProjectId === project.id) {
+        setPendingProjectId(null);
+      }
+      onRemoved?.();
       if (pathname.replace(/\/+$/, '') === '') {
         onClose();
       } else {
@@ -88,9 +99,7 @@ export const ModalRemoveProject = ({
       >
         <Text $size="sm" $variation="600">
           {t(
-            'Are you sure you want to delete the "{{title}}" project? All associated conversations and embedded' +
-              ' documents will be permanently lost.',
-            { title: project.title },
+            'This will permanently delete the project, its instructions, and its files. Everyone will find their own chats under Your chats.',
           )}
         </Text>
       </Box>

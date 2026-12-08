@@ -6,6 +6,7 @@ import fetchMock from 'fetch-mock';
 import type { Mock } from 'vitest';
 
 import { useToast } from '@/components';
+import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
 
 import { ModalRemoveProject } from '../ModalRemoveProject';
 
@@ -144,5 +145,35 @@ describe('ModalRemoveProject', () => {
     });
     expect(mockOnClose).toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('drops the deleted project from the chat about to start', async () => {
+    const user = userEvent.setup();
+    usePendingChatStore.getState().setProjectId('proj-123');
+    fetchMock.delete(`${API_BASE}projects/proj-123/`, 204);
+
+    renderWithProviders(
+      <ModalRemoveProject onClose={mockOnClose} project={project} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Confirm deletion' }));
+
+    await waitFor(() => expect(mockOnClose).toHaveBeenCalled());
+    expect(usePendingChatStore.getState().projectId).toBeNull();
+  });
+
+  it('keeps another project in the chat about to start', async () => {
+    const user = userEvent.setup();
+    usePendingChatStore.getState().setProjectId('other-project');
+    fetchMock.delete(`${API_BASE}projects/proj-123/`, 204);
+
+    renderWithProviders(
+      <ModalRemoveProject onClose={mockOnClose} project={project} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Confirm deletion' }));
+
+    await waitFor(() => expect(mockOnClose).toHaveBeenCalled());
+    expect(usePendingChatStore.getState().projectId).toBe('other-project');
   });
 });
