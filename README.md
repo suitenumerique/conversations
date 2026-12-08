@@ -89,6 +89,15 @@ username: conversations
 password: conversations
 ```
 
+To test sharing between users, log in as `alice`, `bruno` or `chloe` (the password is the username) in a private window. They belong to the same organization as `conversations`, so once they have logged in, they can be found by their name. Before their first login, share with their full email (`alice@conversations.world`) to send them an invitation.
+
+Keycloak only imports `docker/auth/realm.json` when its database is empty. If your Keycloak was created before these users were added, recreate it:
+
+```shellscript
+$ docker compose rm -sfv keycloak kc_postgresql
+$ docker compose up -d keycloak
+```
+
 📝 Note that if you need to run them afterwards, you can use the eponymous Make rule:
 
 ```shellscript
