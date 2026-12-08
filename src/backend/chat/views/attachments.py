@@ -1,12 +1,12 @@
 """Attachment viewsets scoped to chat conversations and projects."""
 
-from uuid import uuid4
+import hashlib
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db.models import Q
 from django.http import Http404
-from django.utils.module_loading import import_string
 from django.utils.translation import gettext_lazy as _
 
 import magic
@@ -28,10 +28,32 @@ from chat import models, serializers
 from chat.constants import IMAGE_MIME_PREFIX
 from chat.enums import AttachmentIndexState
 from chat.permissions import NestedProjectPermission
-from chat.services.storage import bulk_delete_s3_blobs
+from chat.services.project_attachments import delete_project_attachment
 from chat.tasks import index_project_attachment_task
 
 logger = structlog.get_logger(__name__)
+
+# Bytes read to detect the MIME type, then per read while hashing
+MIME_SNIFF_SIZE = 2048
+HASH_CHUNK_SIZE = 1024 * 1024
+
+
+def inspect_stored_file(key, with_hash):
+    """Return the MIME type, size and, when asked, the SHA-256 of a stored file.
+
+    The head read for the MIME type also starts the hash, so the file is
+    read once.
+    """
+    digest = hashlib.sha256() if with_hash else None
+    with default_storage.open(key, "rb") as file:
+        head = file.read(MIME_SNIFF_SIZE)
+        size = file.size
+        if digest is not None:
+            digest.update(head)
+            for chunk in iter(lambda: file.read(HASH_CHUNK_SIZE), b""):
+                digest.update(chunk)
+    mimetype = magic.Magic(mime=True).from_buffer(head)
+    return mimetype, size, digest.hexdigest() if digest is not None else ""
 
 
 class BaseAttachmentViewSet(
@@ -64,6 +86,7 @@ class BaseAttachmentViewSet(
     holder_model: type
     holder_user_lookup = "owner"
     malware_callbacks: dict  # {"safe": "...", "unknown": "...", "unsafe": "..."}
+    hash_uploads = False  # store `content_hash`, to detect duplicates
 
     @property
     def _holder_pk(self):
@@ -80,6 +103,10 @@ class BaseAttachmentViewSet(
     def _malware_kwargs(self):
         """Extra kwargs forwarded to malware_detection.analyse_file callbacks."""
         return {self.holder_id_field: self._holder_pk}
+
+    def _create_fields(self):
+        """Extra fields of the attachments this viewset creates."""
+        return {}
 
     def get_queryset(self):
         """Return attachments scoped to a holder the current user is allowed on."""
@@ -113,6 +140,7 @@ class BaseAttachmentViewSet(
 
         serializer.save(
             **{self.holder_id_field: self._holder_pk},
+            **self._create_fields(),
             uploaded_by=self.request.user,
             upload_state=enums.AttachmentStatus.PENDING,
             key=key,
@@ -129,17 +157,15 @@ class BaseAttachmentViewSet(
                 code="upload-state-not-pending",
             )
 
-        mime_detector = magic.Magic(mime=True)
-        with default_storage.open(attachment.key, "rb") as file:
-            mimetype = mime_detector.from_buffer(file.read(2048))
-            size = file.size
+        mimetype, size, content_hash = inspect_stored_file(attachment.key, self.hash_uploads)
         # libmagic cannot tell most CSV files from plain text: trust the .csv name.
         mimetype = resolve_csv_content_type(attachment.file_name, mimetype)
 
         attachment.upload_state = AttachmentStatus.ANALYZING
         attachment.content_type = mimetype
         attachment.size = size
-        attachment.save(update_fields=["upload_state", "content_type", "size"])
+        attachment.content_hash = content_hash
+        attachment.save(update_fields=["upload_state", "content_type", "size", "content_hash"])
 
         malware_detection.analyse_file(
             attachment.key,
@@ -201,19 +227,18 @@ class BaseAttachmentViewSet(
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        mime_detector = magic.Magic(mime=True)
-        with default_storage.open(key, "rb") as file:
-            mimetype = mime_detector.from_buffer(file.read(2048))
-            file_size = file.size
+        mimetype, file_size, content_hash = inspect_stored_file(key, self.hash_uploads)
 
         attachment = models.ChatConversationAttachment.objects.create(
             **{self.holder_id_field: self._holder_pk},
+            **self._create_fields(),
             uploaded_by=request.user,
             upload_state=AttachmentStatus.ANALYZING,
             key=key,
             file_name=file_name,
             content_type=mimetype,
             size=file_size,
+            content_hash=content_hash,
         )
 
         logger.info(
@@ -283,6 +308,8 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
     holder_pk_kwarg = "project_pk"
     holder_model = models.ChatProject
     holder_user_lookup = "accesses__user"
+    hash_uploads = True
+    replaced = None  # the file an upload replaces, set by the upload actions
     malware_callbacks = {
         "safe": "chat.malware_detection.project_safe_attachment_callback",
         "unknown": "chat.malware_detection.project_unknown_attachment_callback",
@@ -295,6 +322,26 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
             super().get_queryset().filter(Q(conversion_from__isnull=True) | Q(conversion_from=""))
         )
 
+    def _replaced_attachment(self):
+        """Return the project file named by the upload's `replaces` field, or None.
+
+        Raise a 400 when it names no listed file of the project.
+        """
+        replaces = self.request.data.get("replaces")
+        if not replaces:
+            return None
+        try:
+            replaced = self.get_queryset().filter(pk=UUID(str(replaces))).first()
+        except ValueError:
+            replaced = None
+        if replaced is None:
+            raise ValidationError({"replaces": [_("Unknown file.")]})
+        return replaced
+
+    def _create_fields(self):
+        """Link the new attachment to the file it replaces, if any."""
+        return {"replaces": self.replaced}
+
     def _enforce_caps(self, content_type: str | None) -> None:
         """Reject the upload if the project is at the per-type cap.
 
@@ -304,11 +351,16 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         the image cap would land a non-image stored as `image/*`, which then
         fails the malware scan or LLM-side handling. The cap is anti-overgrowth,
         not security.
+
+        The file a replacement replaces does not count when it is of the same
+        kind: it goes away once the replacement is usable.
         """
         is_image = bool(content_type and content_type.startswith(IMAGE_MIME_PREFIX))
         base_qs = models.ChatConversationAttachment.objects.filter(
             project_id=self._holder_pk
         ).filter(Q(conversion_from__isnull=True) | Q(conversion_from=""))
+        if self.replaced is not None:
+            base_qs = base_qs.exclude(pk=self.replaced.pk)
 
         if is_image:
             cap = settings.PROJECT_IMAGES_MAX_COUNT
@@ -344,6 +396,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
 
     def perform_create(self, serializer):
         """Override to enforce per-project file/image caps before record creation."""
+        self.replaced = self._replaced_attachment()
         self._enforce_caps(serializer.validated_data.get("content_type"))
         super().perform_create(serializer)
 
@@ -359,6 +412,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         # Peek at the multipart file's claimed type before the base view runs S3.
         file_obj = request.data.get("file")
         claimed_type = getattr(file_obj, "content_type", None) if file_obj else None
+        self.replaced = self._replaced_attachment()
         self._enforce_caps(claimed_type)
         return super().backend_upload_attachment(request, *args, **kwargs)
 
@@ -391,51 +445,5 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def perform_destroy(self, instance):
-        """Delete the attachment, its companion markdown row, S3 blob, and RAG document.
-
-        Order: RAG document → S3 (original + companion blobs) → companion DB
-        row → original DB row. Each step is best-effort: failures are logged
-        but never block the user-facing delete, so a brief Albert / S3 hiccup
-        can never strand a DB row the user cannot remove. Trade-off accepted:
-        orphaned RAG / S3 storage on partial failure.
-
-        Companion handling: non-text uploads carry a hidden `text/markdown`
-        attachment row produced at index time (`conversion_from = original.key`,
-        distinct S3 key suffixed with `.md`). Both blobs are deleted via
-        `bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
-        that still share a key with the original); the companion DB row is
-        then dropped explicitly so it doesn't outlive the original. Text-only
-        uploads have no companion - the bulk filter below is a no-op for them.
-        """
-        if instance.rag_document_id and instance.project and instance.project.collection_id:
-            try:
-                backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
-                backend = backend_class(collection_id=instance.project.collection_id)
-                backend.delete_document(instance.rag_document_id)
-            except Exception:  # pylint: disable=broad-except
-                logger.exception(
-                    "rag_document_delete_failed",
-                    rag_document_id=instance.rag_document_id,
-                    collection_id=instance.project.collection_id,
-                )
-
-        # Companion blobs live at their own S3 keys (since the indexing-time
-        # distinct-key change), so collect them up-front and bulk-delete with
-        # the original. Set semantics dedup any historical rows that still
-        # reuse the original's key.
-        companion_qs = models.ChatConversationAttachment.objects.filter(
-            project_id=instance.project_id,
-            conversion_from=instance.key,
-        )
-        keys_to_delete = {instance.key} | set(companion_qs.values_list("key", flat=True))
-        bulk_delete_s3_blobs(keys_to_delete)
-
-        try:
-            companion_qs.delete()
-        except Exception:  # pylint: disable=broad-except
-            logger.exception(
-                "markdown_companion_delete_failed",
-                attachment_id=instance.pk,
-                key=instance.key,
-            )
-        instance.delete()
+        """Delete the attachment, its companion markdown row, S3 blob, and RAG document."""
+        delete_project_attachment(instance)
