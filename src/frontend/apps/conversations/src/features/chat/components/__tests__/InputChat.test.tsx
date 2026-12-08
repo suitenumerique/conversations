@@ -119,6 +119,32 @@ describe('InputChat', () => {
     ).toBeInTheDocument();
   });
 
+  it('focuses the textarea when the chat is ready and empty', () => {
+    render(<InputChat {...defaultProps} />, { wrapper: AppWrapper });
+
+    expect(
+      screen.getByRole('textbox', { name: 'Enter your message or a question' }),
+    ).toHaveFocus();
+  });
+
+  it('leaves the focus in an open dialog', () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.appendChild(dialog);
+    try {
+      render(<InputChat {...defaultProps} />, { wrapper: AppWrapper });
+
+      expect(
+        screen.getByRole('textbox', {
+          name: 'Enter your message or a question',
+        }),
+      ).not.toHaveFocus();
+    } finally {
+      dialog.remove();
+    }
+  });
+
   it('should render welcome message when messagesLength is 0', () => {
     render(<InputChat {...defaultProps} messagesLength={0} />, {
       wrapper: AppWrapper,

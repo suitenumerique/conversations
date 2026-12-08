@@ -145,6 +145,11 @@ const SCROLL_DOWN_WRAPPER_CSS = `
   margin: auto;
   max-width: var(--chat-content-max-width, 750px);
 `;
+// Focusing the input behind an open dialog takes the keyboard out of it: the
+// dialog no longer closes on Escape. It happens when creating a project opens
+// the chat under the project settings.
+const isDialogOpen = () => !!document.querySelector('[aria-modal="true"]');
+
 const InputChatComponent = ({
   messagesLength,
   input,
@@ -206,13 +211,23 @@ const InputChatComponent = ({
   }, [showToast, t]);
 
   useEffect(() => {
-    if (textareaRef.current && messagesLength === 0 && status === 'ready') {
+    if (
+      textareaRef.current &&
+      messagesLength === 0 &&
+      status === 'ready' &&
+      !isDialogOpen()
+    ) {
       textareaRef.current.focus();
     }
   }, [messagesLength, status]);
 
   useEffect(() => {
-    if (textareaRef.current && status === 'ready' && !input) {
+    if (
+      textareaRef.current &&
+      status === 'ready' &&
+      !input &&
+      !isDialogOpen()
+    ) {
       textareaRef.current.focus();
     }
   }, [status, input]);
