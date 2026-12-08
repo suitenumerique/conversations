@@ -10,6 +10,7 @@ interface BackendUploadResponse {
 const createProjectAttachment = async (
   projectId: string,
   file: File,
+  replaces?: string,
 ): Promise<ConversationAttachment> => {
   const response = await fetchAPI(`projects/${projectId}/attachments/`, {
     method: 'POST',
@@ -17,6 +18,7 @@ const createProjectAttachment = async (
       content_type: getUploadContentType(file),
       file_name: file.name,
       size: file.size,
+      ...(replaces ? { replaces } : {}),
     }),
   });
 
@@ -51,11 +53,15 @@ const uploadToPresignedUrl = (url: string, file: File): Promise<void> =>
 const uploadToBackend = (
   projectId: string,
   file: File,
+  replaces?: string,
 ): Promise<BackendUploadResponse> =>
   new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('file_name', file.name);
+    if (replaces) {
+      formData.append('replaces', replaces);
+    }
 
     const xhr = new XMLHttpRequest();
     const csrfToken = getCSRFToken();
@@ -88,17 +94,25 @@ const uploadToBackend = (
 
 /**
  * Upload files to a project. Supports both presigned URL and backend_to_s3 modes.
+ *
+ * With `replaces`, the id of a project file, the backend deletes that file
+ * once the uploaded one is usable (scanned, and indexed if it can be).
  */
 export const uploadProjectFiles = async (
   projectId: string,
   files: File[],
   uploadMode?: string,
+  replaces?: string,
 ): Promise<void> => {
   for (const file of files) {
     if (uploadMode === 'backend_to_s3') {
-      await uploadToBackend(projectId, file);
+      await uploadToBackend(projectId, file, replaces);
     } else {
-      const attachment = await createProjectAttachment(projectId, file);
+      const attachment = await createProjectAttachment(
+        projectId,
+        file,
+        replaces,
+      );
       if (!attachment.policy) {
         throw new Error('No policy found');
       }
