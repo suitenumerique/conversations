@@ -1085,22 +1085,36 @@ class Base(
             "$release": self.RELEASE,
         }
 
+    @staticmethod
+    def _feature_flag_from_env(field_name):
+        """Read a feature flag from its environment variable, before FEATURE_FLAGS exists."""
+        return FeatureToggle[
+            values.Value(
+                FeatureToggle.DISABLED.name,
+                environ_name=f"FEATURE_FLAG_{field_name.upper()}",
+                environ_prefix=None,
+            )
+        ]
+
     @classmethod
     def _validate_docs_configuration(cls):
         """Validate the "Edit in Docs" settings.
 
         DocsClient forwards the user's OIDC bearer token and document content to
         DOCS_BASE_URL, so it requires stored access tokens and an encrypted endpoint.
-        Reading pasted Docs links needs a Docs instance to read from.
+        Reading pasted Docs links needs a Docs instance to read from, and importing
+        their sub-pages builds on reading the pasted link.
         """
+        docs_link_fetching = cls._feature_flag_from_env("docs_link_fetching")
+        if (
+            not cls._feature_flag_from_env("docs_subpages").is_always_disabled
+            and docs_link_fetching.is_always_disabled
+        ):
+            raise ValueError(
+                "The docs_subpages feature flag is enabled but docs_link_fetching is disabled."
+            )
+
         if not cls.DOCS_BASE_URL:
-            docs_link_fetching = FeatureToggle[
-                values.Value(
-                    FeatureToggle.DISABLED.name,
-                    environ_name="FEATURE_FLAG_DOCS_LINK_FETCHING",
-                    environ_prefix=None,
-                )
-            ]
             if not docs_link_fetching.is_always_disabled:
                 raise ValueError(
                     "The docs_link_fetching feature flag is enabled but DOCS_BASE_URL is not set."
