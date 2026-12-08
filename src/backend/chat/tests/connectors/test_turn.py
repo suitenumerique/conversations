@@ -123,3 +123,47 @@ def test_a_turn_logs_and_drops_a_force_on_a_connector_it_does_not_hold(caplog):
         for record in caplog.records
         if record.name == "chat.mcp_servers"
     ] == [("connector_forced_but_undeclared", "unknown", turn.conversation_pk)]
+
+
+@pytest.mark.parametrize(
+    "slugs",
+    [("data", "data"), ("data", "data_gouv"), ("data_gouv", "data"), ("a", "a0", "a_b")],
+    ids=["same slug", "prefix first", "prefix last", "not neighbours once sorted"],
+)
+def test_a_turn_refuses_connectors_whose_tool_prefixes_overlap(slugs):
+    """`data` + `gouv_search` and `data_gouv` + `search` would publish one tool name."""
+    with pytest.raises(ValueError, match="overlap"):
+        _turn(*(_enabled(slug) for slug in slugs))
+
+
+def test_a_turn_accepts_slugs_that_only_share_letters():
+    """`data` and `datagouv` publish `data_…` and `datagouv_…`: no tool can collide."""
+    turn = _turn(_enabled("data"), _enabled("datagouv"), _enabled("albert"))
+
+    assert [connector.connector_id for connector in turn] == ["data", "datagouv", "albert"]
+
+
+def test_a_turn_checks_connectors_it_does_not_configure():
+    """An undeclared connector still names its events, so its slug stays its own."""
+    unconfigured = replace(_enabled("data"), definition=None, enabled=False)
+
+    with pytest.raises(ValueError, match="overlap"):
+        _turn(unconfigured, _enabled("data_gouv"))
+
+
+def test_each_connector_of_a_turn_owes_its_own_notice():
+    """One connector's outage neither hides another's nor is reported for it."""
+    first, second, third = _enabled("first"), _enabled("second"), _enabled("third")
+    turn = _turn(first, second, third)
+    turn.force(["first", "second", "third"])
+    for connector in turn:
+        connector.mark_connected(True)
+
+    first.record_call_outage("first_search")
+    third.record_call_outage("third_search")
+
+    assert turn.take_outages() == [first, third]
+    assert turn.take_outages() == []
+    assert not second.unreachable
+    assert second.instruction() == second.definition.forced_instruction
+    assert first.instruction() == first.definition.unreachable_instruction
