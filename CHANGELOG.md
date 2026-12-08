@@ -26,6 +26,7 @@ and this project adheres to
 - ⬆️(docker) upgrade Python base image to 3.14.10 (CVE-2026-115557,
   CVE-2026-19445, CVE-2026-11940, CVE-2026-11972, CVE-2026-15308,
   CVE-2026-19553)
+- 🔒️(docker) remove unused pip from the backend production image
 
 ### Changed
 
