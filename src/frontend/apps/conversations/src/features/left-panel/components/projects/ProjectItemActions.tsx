@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
 
 import { DropdownMenu, DropdownMenuOption, Icon } from '@/components';
+import { useFeatureEnabled } from '@/core';
 import { ChatProject } from '@/features/chat/types';
 import { useOwnModal } from '@/features/left-panel/hooks/useModalHook';
 
 import { ModalRemoveProject } from './ModalRemoveProject';
+import { ProjectShareModal } from './ProjectShareModal';
 import { getProjectAbilities } from './projectAbilities';
 import { ProjectSettingsModal } from './settings/ProjectSettingsModal';
 
@@ -19,11 +21,27 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
 
   const deleteModal = useOwnModal();
   const settingsModal = useOwnModal();
+  const shareModal = useOwnModal();
 
-  const canDelete = getProjectAbilities(project).destroy;
+  const abilities = getProjectAbilities(project);
+  const canDelete = abilities.destroy;
+  // Members only see the access count: the share modal is for admins and owners
+  const canShare =
+    useFeatureEnabled('project-sharing') && abilities.accesses_view;
 
   const options: DropdownMenuOption[] = useMemo(
     () => [
+      ...(canShare
+        ? [
+            {
+              label: t('Share'),
+              icon: 'person_add',
+              callback: shareModal.open,
+              disabled: false,
+              testId: `project-item-actions-share-${project.id}`,
+            },
+          ]
+        : []),
       {
         label: t('Project settings'),
         icon: 'settings',
@@ -43,7 +61,15 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
           ]
         : []),
     ],
-    [t, project.id, settingsModal.open, deleteModal.open, canDelete],
+    [
+      t,
+      project.id,
+      settingsModal.open,
+      deleteModal.open,
+      shareModal.open,
+      canDelete,
+      canShare,
+    ],
   );
   const dropdownLabel = useMemo(
     () =>
@@ -88,6 +114,9 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
 
       {deleteModal.isOpen && (
         <ModalRemoveProject onClose={deleteModal.close} project={project} />
+      )}
+      {shareModal.isOpen && (
+        <ProjectShareModal onClose={shareModal.close} project={project} />
       )}
       {settingsModal.isOpen && (
         <ProjectSettingsModal onClose={settingsModal.close} project={project} />

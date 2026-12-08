@@ -1,0 +1,53 @@
+import { Button } from '@gouvfr-lasuite/cunningham-react';
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate, useParams } from 'react-router';
+
+import { Box, Icon, Loader, StyledLink, Text } from '@/components';
+import { useProject } from '@/features/chat/api/useProject';
+import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
+
+/**
+ * Target of a project's copied link: opens a new conversation in the project,
+ * or says the user has no access to it.
+ */
+const Page = () => {
+  const { t } = useTranslation();
+  const { id = '' } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const setProjectId = usePendingChatStore((s) => s.setProjectId);
+  const { data: project, error } = useProject(id);
+
+  useEffect(() => {
+    if (project) {
+      setProjectId(project.id);
+      void navigate('/chat', { replace: true });
+    }
+  }, [project, setProjectId, navigate]);
+
+  if (!error) {
+    return <Loader />;
+  }
+
+  // A project the user has no access to answers 404, like one that does not exist
+  const noAccess = error.status === 404 || error.status === 403;
+
+  return (
+    <Box $align="center" $margin="auto" $gap="0.8rem" $padding="2rem">
+      <Text as="p" $textAlign="center" $maxWidth="380px" $theme="primary">
+        {noAccess
+          ? t(
+              'You do not have access to this project. Ask one of its administrators to share it with you.',
+            )
+          : t('An error occurred, please try again.')}
+      </Text>
+      <StyledLink href="/">
+        <Button icon={<Icon iconName="house" $color="white" />}>
+          {t('Home')}
+        </Button>
+      </StyledLink>
+    </Box>
+  );
+};
+
+export default Page;
