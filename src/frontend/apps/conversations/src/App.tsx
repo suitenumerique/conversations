@@ -12,6 +12,7 @@ import ChatPage from './pages/chat';
 import ConversationPage from './pages/chat/conversation';
 import HomePage from './pages/home';
 import LoginPage from './pages/login';
+import ProjectPage from './pages/projects/project';
 import UnauthorizedPage from './pages/unauthorized';
 
 const MainLayoutRoute = () => (
@@ -78,6 +79,7 @@ export function App() {
             <Route path="/" element={<ChatPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/chat/:id" element={<ConversationPage />} />
+            <Route path="/projects/:id" element={<ProjectPage />} />
           </Route>
 
           <Route path="/home" element={<HomePage />} />

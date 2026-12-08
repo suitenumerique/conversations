@@ -1,12 +1,19 @@
-import { GearRounded, More } from '@gouvfr-lasuite/ui-components/icons';
+import {
+  GearRounded,
+  More,
+  UserAdd,
+} from '@gouvfr-lasuite/ui-components/icons';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
 
 import { DropdownMenu, DropdownMenuOption, Icon } from '@/components';
+import { useFeatureEnabled } from '@/core';
 import { ChatProject } from '@/features/chat/types';
 import { useOwnModal } from '@/features/left-panel/hooks/useModalHook';
 
+import { ProjectShareModal } from './ProjectShareModal';
+import { getProjectAbilities } from './projectAbilities';
 import { ProjectSettingsModal } from './settings/ProjectSettingsModal';
 
 interface ProjectItemActionsProps {
@@ -17,6 +24,12 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
   const { t } = useTranslation();
 
   const settingsModal = useOwnModal();
+  const shareModal = useOwnModal();
+
+  // Members only see the access count: the share modal is for admins and owners
+  const canShare =
+    useFeatureEnabled('project-sharing') &&
+    getProjectAbilities(project).accesses_view;
 
   const options: DropdownMenuOption[] = useMemo(
     () => [
@@ -27,8 +40,19 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
         disabled: false,
         testId: `project-item-actions-settings-${project.id}`,
       },
+      ...(canShare
+        ? [
+            {
+              label: t('Share'),
+              icon: UserAdd,
+              callback: shareModal.open,
+              disabled: false,
+              testId: `project-item-actions-share-${project.id}`,
+            },
+          ]
+        : []),
     ],
-    [t, project.id, settingsModal.open],
+    [t, project.id, settingsModal.open, shareModal.open, canShare],
   );
   const dropdownLabel = useMemo(
     () =>
@@ -71,6 +95,9 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
         />
       </DropdownMenu>
 
+      {shareModal.isOpen && (
+        <ProjectShareModal onClose={shareModal.close} project={project} />
+      )}
       {settingsModal.isOpen && (
         <ProjectSettingsModal onClose={settingsModal.close} project={project} />
       )}
