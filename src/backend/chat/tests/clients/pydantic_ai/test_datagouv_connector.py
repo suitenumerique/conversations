@@ -29,11 +29,13 @@ from core.feature_flags.flags import FeatureToggle
 from chat.ai_sdk_types import UIMessage
 from chat.clients.pydantic_ai import AIAgentService, DocumentParsingResult
 from chat.clients.schema import ImagePostRunActions
-from chat.connectors.datagouv import DATAGOUV_SLUG, datagouv_connector
+from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.errors import is_connector_unreachable
+from chat.connectors.registry import declared_connector
 from chat.connectors.runtime import ConnectorToolset
 from chat.factories import ChatConversationFactory, ChatProjectFactory, UserFactory
 from chat.llm_configuration import LLModel, LLMProvider
+from chat.tests.connectors.declarations import declare_datagouv
 from chat.turn.event_mapper import TurnEventMapper
 from chat.turn.prompt import TurnInputs
 
@@ -67,18 +69,17 @@ def llm_config_fixture(settings):
 @pytest.fixture(name="_connector_configured")
 def connector_configured_fixture(settings):
     """Configure a connector endpoint for the deployment."""
-    settings.DATAGOUV_CONNECTOR_URL = CONNECTOR_URL
-    settings.DATAGOUV_CONNECTOR_INIT_TIMEOUT = 1.0
+    declare_datagouv(settings, CONNECTOR_URL, init_timeout=1.0)
 
 
 def _connector_for(user):
     """The connector as it stands for this user. The pk only tags log lines."""
-    return datagouv_connector(user, uuid4())
+    return declared_connector(user, uuid4(), DATAGOUV_SLUG)
 
 
 def test_connector_disabled_when_not_configured(settings):
     """With no endpoint configured the connector does not exist."""
-    settings.DATAGOUV_CONNECTOR_URL = ""
+    declare_datagouv(settings, url="")
     user = UserFactory(allow_datagouv_connector=True)
 
     assert _connector_for(user).enabled is False
@@ -256,9 +257,7 @@ def stalling_mcp_server_url_fixture():
 
 async def _build_service(settings, url, in_project=False, init_timeout=5.0, read_timeout=30.0):
     """Build an AIAgentService for an opted-in cohort user against `url`."""
-    settings.DATAGOUV_CONNECTOR_URL = url
-    settings.DATAGOUV_CONNECTOR_INIT_TIMEOUT = init_timeout
-    settings.DATAGOUV_CONNECTOR_READ_TIMEOUT = read_timeout
+    declare_datagouv(settings, url, init_timeout=init_timeout, read_timeout=read_timeout)
     user = await sync_to_async(UserFactory)(allow_datagouv_connector=True)
     project = await sync_to_async(ChatProjectFactory)(owner=user) if in_project else None
     conversation = await sync_to_async(ChatConversationFactory)(owner=user, project=project)

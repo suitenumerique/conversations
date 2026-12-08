@@ -1,15 +1,153 @@
-"""The connectors a deployment offers, as they stand for one user's turn.
+"""The connectors a deployment declares in `MCP_CONNECTORS`, and one user's turn of them.
 
-data.gouv is the only one for now, from its own settings. The caller never
-names a connector: a new one is added here, not in the agent or the stream.
+The registry is the only reader of the declarations. It is read again on every
+turn, so a test or a settings override takes effect at once.
+
+A declaration it cannot use as written is refused whole, never offered with
+weaker settings (fail closed): it is logged and left out, so one typo never
+costs every user their turn.
 """
 
+import json
+from dataclasses import dataclass, field
 from uuid import UUID
 
+from django.conf import settings
+
+import structlog
+
+from core.feature_flags.flags import FeatureFlags
 from core.models import User
 
-from chat.connectors.datagouv import datagouv_connector
-from chat.connectors.turn import TurnConnectors
+from chat.connectors.datagouv import DATAGOUV_SLUG
+from chat.connectors.definition import ConnectorDefinition
+from chat.connectors.turn import TurnConnectors, UserConnector, prefixes_overlap
+
+# Named after the module the connector code came from, so log filters and
+# alerts keyed on it keep matching.
+logger = structlog.get_logger("chat.mcp_servers")
+
+
+@dataclass(frozen=True)
+class Declarations:
+    """What `MCP_CONNECTORS` holds: the usable definitions, and why the rest were refused."""
+
+    definitions: list[ConnectorDefinition] = field(default_factory=list)
+    # One message per refused declaration, or one for the whole setting.
+    errors: list[str] = field(default_factory=list)
+
+
+def _raw_declarations() -> list:
+    """The declarations as written: a JSON array in the environment, or a list in tests.
+
+    Raises ValueError when the setting is not a JSON array.
+    """
+    raw = settings.MCP_CONNECTORS
+    if isinstance(raw, str):
+        if not raw.strip():
+            return []
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"MCP_CONNECTORS is not valid JSON: {error}.") from error
+    if not isinstance(raw, list):
+        raise ValueError("MCP_CONNECTORS must be a JSON array of connector declarations.")
+    return raw
+
+
+def _check_feature_flag(definition: ConnectorDefinition) -> None:
+    """Refuse a cohort flag that does not exist: it would fail on every turn."""
+    flag = definition.feature_flag
+    known = tuple(FeatureFlags.model_fields)
+    if flag is not None and flag not in known:
+        raise ValueError(
+            f"Connector {definition.slug!r} names an unknown feature flag {flag!r}: "
+            f"expected one of {', '.join(known)}."
+        )
+
+
+def read_declarations() -> Declarations:
+    """Every declaration in `MCP_CONNECTORS`, sorted into usable and refused.
+
+    Order is the declaration order. When two slugs are equal, or their tool
+    prefixes overlap, the first is kept and the later one refused.
+    """
+    try:
+        raw = _raw_declarations()
+    except ValueError as error:
+        return Declarations(errors=[str(error)])
+
+    definitions: list[ConnectorDefinition] = []
+    errors: list[str] = []
+    for index, data in enumerate(raw):
+        try:
+            definition = ConnectorDefinition.from_dict(data)
+            _check_feature_flag(definition)
+        except ValueError as error:
+            errors.append(f"MCP_CONNECTORS[{index}]: {error}")
+            continue
+        clash = next(
+            (kept for kept in definitions if prefixes_overlap(definition.slug, kept.slug)),
+            None,
+        )
+        if clash is not None:
+            reason = "duplicates" if clash.slug == definition.slug else "overlaps the prefix of"
+            errors.append(
+                f"MCP_CONNECTORS[{index}]: connector {definition.slug!r} {reason} "
+                f"{clash.slug!r}, declared first: tool calls could reach the wrong server."
+            )
+            continue
+        definitions.append(definition)
+    return Declarations(definitions=definitions, errors=errors)
+
+
+def connector_definitions() -> list[ConnectorDefinition]:
+    """The connectors this deployment offers, each refused declaration logged."""
+    declarations = read_declarations()
+    for error in declarations.errors:
+        logger.error("connector_declaration_refused", reason=error)
+    return declarations.definitions
+
+
+def _opted_in(user: User, slug: str) -> bool:
+    """The user's standing consent to a connector.
+
+    data.gouv keeps its own field. Any other connector has no opt-in until a
+    generic one exists (#985), so it is reached only when the turn forces it.
+    """
+    return slug == DATAGOUV_SLUG and user.allow_datagouv_connector
+
+
+def user_connector(
+    user: User, conversation_pk: UUID, definition: ConnectorDefinition
+) -> UserConnector:
+    """One declared connector as it stands for this user, before the turn says anything."""
+    return UserConnector.for_user(
+        user,
+        conversation_pk,
+        connector_id=definition.slug,
+        definition=definition,
+        opted_in=_opted_in(user, definition.slug),
+    )
+
+
+def declared_connector(user: User, conversation_pk: UUID, slug: str) -> UserConnector:
+    """The connector with this slug for this user, disabled when not offered.
+
+    A slug the deployment does not declare, or whose declaration was refused,
+    still yields a connector to log and report on, with no definition: never
+    enabled, never built, never contacted.
+    """
+    definition = next((d for d in connector_definitions() if d.slug == slug), None)
+    if definition is not None:
+        return user_connector(user, conversation_pk, definition)
+    return UserConnector.for_user(
+        user,
+        conversation_pk,
+        connector_id=slug,
+        definition=None,
+        opted_in=_opted_in(user, slug),
+    )
 
 
 def turn_connectors(user: User, conversation_pk: UUID) -> TurnConnectors:
@@ -19,6 +157,9 @@ def turn_connectors(user: User, conversation_pk: UUID) -> TurnConnectors:
     the event loop.
     """
     return TurnConnectors(
-        connectors=[datagouv_connector(user, conversation_pk)],
+        connectors=[
+            user_connector(user, conversation_pk, definition)
+            for definition in connector_definitions()
+        ],
         conversation_pk=conversation_pk,
     )

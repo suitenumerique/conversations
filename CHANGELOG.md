@@ -12,6 +12,7 @@ and this project adheres to
 
 - ✨(back) build a ConnectorDefinition from a declaration
 - ✨(back) run several connectors in one turn
+- ✨(back) declare MCP connectors in MCP_CONNECTORS
 
 ### Changed
 
@@ -19,6 +20,11 @@ and this project adheres to
 - 🔧(back) make the chat request body size limit configurable
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
+
+### Removed
+
+- 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in MCP_CONNECTORS,
+  with the `datagouv` slug (see docs/tools.md#upgrading-from-datagouv_connector_)
 
 ### Security
 
