@@ -47,6 +47,7 @@ class FeatureFlags(BaseModel):
     presentation_generation: FeatureToggle = FeatureToggle.DISABLED
     datagouv_connector: FeatureToggle = FeatureToggle.DISABLED
     docs_link_fetching: FeatureToggle = FeatureToggle.DISABLED
+    project_sharing: FeatureToggle = FeatureToggle.DISABLED
 
     def __getattr__(self, name: str):
         """Dynamically get specific RAG document search tool feature flags from settings."""

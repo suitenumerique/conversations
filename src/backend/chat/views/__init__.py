@@ -15,6 +15,7 @@ from chat.views.files import FileStreamView
 from chat.views.filters import ProjectFilter, TitleSearchFilter
 from chat.views.health import AssistantHealthView, ModelHealthView
 from chat.views.llm_config import LLMConfigurationView
+from chat.views.project_accesses import ChatProjectAccessViewSet, ChatProjectInvitationViewSet
 from chat.views.projects import ChatProjectViewSet
 
 __all__ = [
@@ -23,6 +24,8 @@ __all__ = [
     "ChatAttachmentMixin",
     "ChatConversationAttachmentViewSet",
     "ChatCooldownView",
+    "ChatProjectAccessViewSet",
+    "ChatProjectInvitationViewSet",
     "ChatProjectAttachmentViewSet",
     "ChatProjectViewSet",
     "ChatViewSet",

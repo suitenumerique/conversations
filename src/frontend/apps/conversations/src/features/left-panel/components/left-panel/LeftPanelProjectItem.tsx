@@ -1,3 +1,4 @@
+import { Tooltip } from '@gouvfr-lasuite/cunningham-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -116,6 +117,13 @@ export const LeftPanelProjectItem = memo(function LeftPanelProjectItem({
     colorsTokens[PROJECT_COLORS[project.color] as keyof typeof colorsTokens] ??
     undefined;
 
+  // Shared once someone else has an access; pending invitations do not count
+  const isShared = (project.accesses_count ?? 1) > 1;
+  const sharedLabel = t(
+    'Shared with {{count}} people. Each person’s conversations stay private.',
+    { count: project.accesses_count ?? 1 },
+  );
+
   const toggleOpen = useCallback(() => {
     setIsOpen((prev) => !prev);
   }, []);
@@ -214,6 +222,23 @@ export const LeftPanelProjectItem = memo(function LeftPanelProjectItem({
             >
               {project.title}
             </Text>
+            {isShared && (
+              <Tooltip content={sharedLabel} placement="right">
+                <span
+                  role="img"
+                  aria-label={sharedLabel}
+                  style={{ display: 'inline-flex', flexShrink: 0 }}
+                >
+                  <Icon
+                    iconName="group"
+                    $theme="neutral"
+                    $variation="tertiary"
+                    $size="16px"
+                    aria-hidden
+                  />
+                </span>
+              </Tooltip>
+            )}
           </Box>
         </Box>
 

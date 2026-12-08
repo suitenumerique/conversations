@@ -1,5 +1,6 @@
 """Attachment viewsets scoped to chat conversations and projects."""
 
+import hashlib
 from uuid import uuid4
 
 from django.conf import settings
@@ -27,10 +28,33 @@ from core.file_upload.serializers import FileUploadSerializer
 from chat import models, serializers
 from chat.constants import IMAGE_MIME_PREFIX
 from chat.enums import AttachmentIndexState
+from chat.permissions import NestedProjectPermission
+from chat.services.storage import bulk_delete_s3_blobs
 from chat.tasks import index_project_attachment_task
-from chat.views.helpers import _bulk_delete_s3_blobs
 
 logger = structlog.get_logger(__name__)
+
+# Bytes read to detect the MIME type, then per read while hashing
+MIME_SNIFF_SIZE = 2048
+HASH_CHUNK_SIZE = 1024 * 1024
+
+
+def inspect_stored_file(key, with_hash):
+    """Return the MIME type, size and, when asked, the SHA-256 of a stored file.
+
+    The head read for the MIME type also starts the hash, so the file is
+    read once.
+    """
+    digest = hashlib.sha256() if with_hash else None
+    with default_storage.open(key, "rb") as file:
+        head = file.read(MIME_SNIFF_SIZE)
+        size = file.size
+        if digest is not None:
+            digest.update(head)
+            for chunk in iter(lambda: file.read(HASH_CHUNK_SIZE), b""):
+                digest.update(chunk)
+    mimetype = magic.Magic(mime=True).from_buffer(head)
+    return mimetype, size, digest.hexdigest() if digest is not None else ""
 
 
 class BaseAttachmentViewSet(
@@ -46,6 +70,7 @@ class BaseAttachmentViewSet(
     - holder_id_field: FK pk filter name ("conversation_id" or "project_id")
     - holder_pk_kwarg: URL kwarg name ("conversation_pk" or "project_pk")
     - holder_model: the Django model owning the attachments
+    - holder_user_lookup: lookup from the holder to the users allowed on it
     - malware_callbacks: dict with safe/unknown/unsafe dotted callback paths
     """
 
@@ -60,17 +85,19 @@ class BaseAttachmentViewSet(
     holder_id_field: str  # "conversation_id" or "project_id"
     holder_pk_kwarg: str
     holder_model: type
+    holder_user_lookup = "owner"
     malware_callbacks: dict  # {"safe": "...", "unknown": "...", "unsafe": "..."}
+    hash_uploads = False  # store `content_hash`, to detect duplicates
 
     @property
     def _holder_pk(self):
         return self.kwargs[self.holder_pk_kwarg]
 
     def _check_holder_ownership(self):
-        """Assert the current user owns the holder, or raise 404."""
+        """Assert the current user is allowed on the holder, or raise 404."""
         if not self.holder_model.objects.filter(
             pk=self._holder_pk,
-            owner=self.request.user,
+            **{self.holder_user_lookup: self.request.user},
         ).exists():
             raise Http404
 
@@ -79,12 +106,12 @@ class BaseAttachmentViewSet(
         return {self.holder_id_field: self._holder_pk}
 
     def get_queryset(self):
-        """Return attachments scoped to the holder and owned by the current user."""
+        """Return attachments scoped to a holder the current user is allowed on."""
         return (
             self.queryset.filter(
                 **{
                     self.holder_id_field: self._holder_pk,
-                    f"{self.holder_field}__owner": self.request.user,
+                    f"{self.holder_field}__{self.holder_user_lookup}": self.request.user,
                 }
             )
             if self.request.user.is_authenticated
@@ -126,17 +153,15 @@ class BaseAttachmentViewSet(
                 code="upload-state-not-pending",
             )
 
-        mime_detector = magic.Magic(mime=True)
-        with default_storage.open(attachment.key, "rb") as file:
-            mimetype = mime_detector.from_buffer(file.read(2048))
-            size = file.size
+        mimetype, size, content_hash = inspect_stored_file(attachment.key, self.hash_uploads)
         # libmagic cannot tell most CSV files from plain text: trust the .csv name.
         mimetype = resolve_csv_content_type(attachment.file_name, mimetype)
 
         attachment.upload_state = AttachmentStatus.ANALYZING
         attachment.content_type = mimetype
         attachment.size = size
-        attachment.save(update_fields=["upload_state", "content_type", "size"])
+        attachment.content_hash = content_hash
+        attachment.save(update_fields=["upload_state", "content_type", "size", "content_hash"])
 
         malware_detection.analyse_file(
             attachment.key,
@@ -198,10 +223,7 @@ class BaseAttachmentViewSet(
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        mime_detector = magic.Magic(mime=True)
-        with default_storage.open(key, "rb") as file:
-            mimetype = mime_detector.from_buffer(file.read(2048))
-            file_size = file.size
+        mimetype, file_size, content_hash = inspect_stored_file(key, self.hash_uploads)
 
         attachment = models.ChatConversationAttachment.objects.create(
             **{self.holder_id_field: self._holder_pk},
@@ -211,6 +233,7 @@ class BaseAttachmentViewSet(
             file_name=file_name,
             content_type=mimetype,
             size=file_size,
+            content_hash=content_hash,
         )
 
         logger.info(
@@ -264,12 +287,23 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
     mixins.DestroyModelMixin,
     BaseAttachmentViewSet,
 ):
-    """Attachment viewset scoped to a project."""
+    """Attachment viewset scoped to a project.
 
+    Every role lists the files; only admins and owners change them.
+    """
+
+    permission_classes = [NestedProjectPermission]
+    project_abilities = {
+        "list": "attachments_list",
+        "retrieve": "attachments_list",
+        "default": "attachments_manage",
+    }
     holder_field = "project"
     holder_id_field = "project_id"
     holder_pk_kwarg = "project_pk"
     holder_model = models.ChatProject
+    holder_user_lookup = "accesses__user"
+    hash_uploads = True
     malware_callbacks = {
         "safe": "chat.malware_detection.project_safe_attachment_callback",
         "unknown": "chat.malware_detection.project_unknown_attachment_callback",
@@ -389,7 +423,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         Companion handling: non-text uploads carry a hidden `text/markdown`
         attachment row produced at index time (`conversion_from = original.key`,
         distinct S3 key suffixed with `.md`). Both blobs are deleted via
-        `_bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
+        `bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
         that still share a key with the original); the companion DB row is
         then dropped explicitly so it doesn't outlive the original. Text-only
         uploads have no companion - the bulk filter below is a no-op for them.
@@ -415,7 +449,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
             conversion_from=instance.key,
         )
         keys_to_delete = {instance.key} | set(companion_qs.values_list("key", flat=True))
-        _bulk_delete_s3_blobs(keys_to_delete)
+        bulk_delete_s3_blobs(keys_to_delete)
 
         try:
             companion_qs.delete()

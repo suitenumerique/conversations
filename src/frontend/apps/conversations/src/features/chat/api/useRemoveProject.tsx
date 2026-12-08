@@ -6,6 +6,7 @@ import {
 
 import { APIError, errorCauses, fetchAPI } from '@/api';
 
+import { KEY_LIST_CONVERSATION } from './useConversations';
 import { KEY_LIST_PROJECT } from './useProjects';
 
 interface RemoveProjectProps {
@@ -41,6 +42,10 @@ export const useRemoveProject = (options?: UseRemoveProjectOptions) => {
     onSuccess: (data, variables, onMutateResult, context) => {
       void queryClient.invalidateQueries({
         queryKey: [KEY_LIST_PROJECT],
+      });
+      // The project's conversations are kept and move to "Your chats"
+      void queryClient.invalidateQueries({
+        queryKey: [KEY_LIST_CONVERSATION],
       });
       if (options?.onSuccess) {
         void options.onSuccess(data, variables, onMutateResult, context);

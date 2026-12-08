@@ -494,6 +494,17 @@ class Base(
                 environ_name="API_PROJECT_CREATE_DAILY_THROTTLE_RATE",
                 environ_prefix=None,
             ),
+            # User search, to share projects: bounds account enumeration.
+            "user_list_burst": values.Value(
+                default="30/minute",
+                environ_name="API_USERS_LIST_THROTTLE_RATE_BURST",
+                environ_prefix=None,
+            ),
+            "user_list_sustained": values.Value(
+                default="180/hour",
+                environ_name="API_USERS_LIST_THROTTLE_RATE_SUSTAINED",
+                environ_prefix=None,
+            ),
         },
     }
 
@@ -524,6 +535,8 @@ class Base(
     EMAIL_USE_TLS = values.BooleanValue(False)
     EMAIL_USE_SSL = values.BooleanValue(False)
     EMAIL_FROM = values.Value("from@example.com")
+    # Base URL of the application in emails; the current Site's domain when unset.
+    EMAIL_URL_APP = values.Value(None)
 
     AUTH_USER_MODEL = "core.User"
 
@@ -776,6 +789,29 @@ class Base(
     PROJECT_IMAGES_MAX_COUNT = values.PositiveIntegerValue(
         default=3,
         environ_name="PROJECT_IMAGES_MAX_COUNT",
+        environ_prefix=None,
+    )
+    # Accesses and pending invitations a shared project can hold, its owners included.
+    PROJECT_MAX_MEMBERS = values.PositiveIntegerValue(
+        default=100,
+        environ_name="PROJECT_MAX_MEMBERS",
+        environ_prefix=None,
+    )
+    # How long an invitation to a project can be accepted, in seconds (7 days).
+    PROJECT_INVITATION_VALIDITY_DURATION = values.PositiveIntegerValue(
+        default=604800,
+        environ_name="PROJECT_INVITATION_VALIDITY_DURATION",
+        environ_prefix=None,
+    )
+    # User search, to share projects
+    API_USERS_LIST_LIMIT = values.PositiveIntegerValue(
+        default=5,
+        environ_name="API_USERS_LIST_LIMIT",
+        environ_prefix=None,
+    )
+    API_USERS_SEARCH_QUERY_MIN_LENGTH = values.PositiveIntegerValue(
+        default=3,
+        environ_name="API_USERS_SEARCH_QUERY_MIN_LENGTH",
         environ_prefix=None,
     )
 
@@ -1504,6 +1540,8 @@ class Test(Base):
             "conversation_create_daily": "100/day",
             "project_create_hourly": "10/hour",
             "project_create_daily": "100/day",
+            "user_list_burst": "30/minute",
+            "user_list_sustained": "180/hour",
         },
     }
 
