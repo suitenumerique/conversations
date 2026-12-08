@@ -1,14 +1,34 @@
 """System checks for the chat application, run by `manage.py check` and `migrate`.
 
-A deployment that declares a connector the registry would refuse must not
+E001: the links of sharing emails are built on EMAIL_URL_APP.
+
+E101: a deployment that declares a connector the registry would refuse must not
 ship: at runtime the declaration is only logged and left out, so nobody would
 notice the connector is missing. The migrate job runs these checks and fails
 on an error.
 """
 
+from urllib.parse import urlparse
+
+from django.conf import settings
 from django.core import checks
 
 from chat.connectors.registry import read_declarations
+
+
+@checks.register()
+def check_email_url_app(app_configs=None, **kwargs):  # pylint: disable=unused-argument
+    """EMAIL_URL_APP must be a full URL: the links of sharing emails are built on it."""
+    url = urlparse(settings.EMAIL_URL_APP or "")
+    if url.scheme in ("http", "https") and url.netloc:
+        return []
+    return [
+        checks.Error(
+            "EMAIL_URL_APP must be the public URL of the frontend, with its scheme.",
+            hint="Set DJANGO_EMAIL_URL_APP, e.g. https://assistant.example.com",
+            id="chat.E001",
+        )
+    ]
 
 
 @checks.register()

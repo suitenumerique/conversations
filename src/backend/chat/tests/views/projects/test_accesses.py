@@ -198,8 +198,11 @@ def test_create_without_role_gives_the_member_role(api_client):
 
 
 @pytest.mark.usefixtures("sharing_enabled")
-def test_create_response_and_email(api_client, mailoutbox, django_capture_on_commit_callbacks):
+def test_create_response_and_email(
+    api_client, settings, mailoutbox, django_capture_on_commit_callbacks
+):
     """Access is granted at once and the new member gets an email naming the project."""
+    settings.EMAIL_URL_APP = "https://chat.example.com/"  # the trailing slash is dropped
     owner = UserFactory(full_name="Ada Owner")
     project = ChatProjectFactory(owner=owner, title="Budget 2027")
     new_user = UserFactory(full_name="Bob", email="bob@example.com", language="en-us")
@@ -227,24 +230,8 @@ def test_create_response_and_email(api_client, mailoutbox, django_capture_on_com
     assert email.to == ["bob@example.com"]
     assert "Ada Owner" in email.subject
     assert "Budget 2027" in email.body
+    assert f"https://chat.example.com/projects/{project.pk}" in email.body
     assert "Budget 2027" in email.alternatives[0][0]
-
-
-@pytest.mark.usefixtures("sharing_enabled")
-def test_create_email_link_without_url_app(
-    api_client, settings, mailoutbox, django_capture_on_commit_callbacks
-):
-    """Without DJANGO_EMAIL_URL_APP, the link is the Site domain over https."""
-    settings.EMAIL_URL_APP = None
-    project = ChatProjectFactory()
-    new_user = UserFactory()
-    api_client.force_login(project.owner)
-
-    with django_capture_on_commit_callbacks(execute=True):
-        api_client.post(_url(project), {"user": str(new_user.pk), "role": "member"}, format="json")
-
-    [email] = mailoutbox
-    assert 'href="https://example.com/"' in email.alternatives[0][0]
 
 
 @pytest.mark.usefixtures("sharing_enabled")
