@@ -499,16 +499,21 @@ const InputChatComponent = ({
                   { number: failedIndexingCount },
                 )}
                 action={
-                  <Button
-                    size="nano"
-                    color="error"
-                    variant="tertiary"
-                    icon={<ArrowSquarepath size={18} style={ROTATE_90_STYLE} />}
-                    onClick={onRetryFailedIndexing}
-                    disabled={isRetryingIndexing || !onRetryFailedIndexing}
-                  >
-                    {t('Retry')}
-                  </Button>
+                  // Without a handler the user cannot re-index (a member)
+                  onRetryFailedIndexing && (
+                    <Button
+                      size="nano"
+                      color="error"
+                      variant="tertiary"
+                      icon={
+                        <ArrowSquarepath size={18} style={ROTATE_90_STYLE} />
+                      }
+                      onClick={onRetryFailedIndexing}
+                      disabled={isRetryingIndexing}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  )
                 }
               />
             )}
