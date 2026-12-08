@@ -37,6 +37,7 @@ and this project adheres to
 - 🔧(helm) fix the storage hostname of uploads in the local Tilt stack
 - 🐛(front) return to the requested page after login
 - 🐛(front) start a new conversation when the current one was deleted
+- 📝(back) document the variables local uploads and feature flags need #1024
 
 ## [0.0.31] - 2026-12-01
 

@@ -29,6 +29,10 @@ AWS_S3_ENDPOINT_URL=http://objectstorage:9000
 AWS_S3_ACCESS_KEY_ID=conversations
 AWS_S3_SECRET_ACCESS_KEY=password
 MEDIA_BASE_URL=http://localhost:8083
+# Browser-facing S3 domain: objectstorage only resolves inside Docker
+AWS_S3_DOMAIN_REPLACE=http://localhost:9000
+# A remote model (e.g. Albert) cannot reach the local object storage
+FILE_TO_LLM_MODE=backend_base64
 
 # OIDC
 OIDC_OP_JWKS_ENDPOINT=http://nginx:8083/realms/conversations/protocol/openid-connect/certs
@@ -62,6 +66,15 @@ OIDC_AUTH_REQUEST_EXTRA_PARAMS={"acr_values": "eidas1"}
 # AI_BASE_URL=https://openaiendpoint.com
 AI_API_KEY=password
 # AI_MODEL=llama
+
+# Albert — required by FEATURE_FLAG_DOCUMENT_UPLOAD (parsing and RAG)
+# ALBERT_API_KEY=changeme
+
+# Feature flags: DISABLED, DYNAMIC or ENABLED. Only settable here, not in the admin.
+# FEATURE_FLAG_DOCUMENT_UPLOAD=ENABLED
+# FEATURE_FLAG_WEB_SEARCH=ENABLED
+# FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED
+# FEATURE_FLAG_DATAGOUV_CONNECTOR=ENABLED
 
 # Staan web search — required by the web_search_staan tool
 # STAAN_API_KEY=changeme

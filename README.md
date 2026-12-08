@@ -121,7 +121,7 @@ To be able to use Conversations, you need to configure at least one Large Langua
 You can do so by setting the appropriate environment variables in the `env.d/development/common` file:
 
 ```ini
-AI_BASE_URL=http://host.docker.internal:12434/v1/
+AI_BASE_URL=http://host.docker.internal:11434/v1/
 AI_MODEL=gemma3:4b
 AI_API_KEY=XXX
 ```
@@ -139,6 +139,12 @@ You will need to call `make run` after changing the `env.d/development/common`
 or `compose.override.yml` file.
 
 You can find more information about configuring LLM providers in the [LLM Configuration](docs/llm-configuration.md) documentation.
+
+**Enable optional features**
+
+Features such as document upload or web search are off by default. Turn them on with the `FEATURE_FLAG_*` variables in `env.d/development/common` (`ENABLED`, `DISABLED`, or `DYNAMIC` to let PostHog decide per user). Document upload also needs an `ALBERT_API_KEY`; web search needs the `web_search_staan` tool in `AI_AGENT_TOOLS` and a `STAAN_API_KEY`. See the commented examples in `env.d/development/common.dist` and the full list in [Environment variables](docs/env.md).
+
+`make bootstrap` copies `common.dist` to `common` only when `common` does not exist yet: after pulling, compare both files to pick up new variables.
 
 **Adding content**
 
@@ -160,7 +166,7 @@ You can access the Django admin site at:
 
 <http://localhost:8071/admin>.
 
-You first need to create a superuser account:
+Log in with `admin@example.com` / `admin`: `make bootstrap` creates this superuser. To recreate it, run:
 
 ```shellscript
 $ make superuser
