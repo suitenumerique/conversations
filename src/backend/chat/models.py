@@ -629,6 +629,12 @@ class ChatConversationAttachment(BaseModel):
         help_text="MIME type of the attachment file",
     )
     size = models.PositiveBigIntegerField(null=True, blank=True)
+    content_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="SHA-256 of the uploaded bytes, to detect duplicate project files",
+    )
 
     conversion_from = models.CharField(
         blank=True,

@@ -1,5 +1,6 @@
 """Attachment viewsets scoped to chat conversations and projects."""
 
+import hashlib
 from uuid import uuid4
 
 from django.conf import settings
@@ -33,6 +34,28 @@ from chat.tasks import index_project_attachment_task
 
 logger = structlog.get_logger(__name__)
 
+# Bytes read to detect the MIME type, then per read while hashing
+MIME_SNIFF_SIZE = 2048
+HASH_CHUNK_SIZE = 1024 * 1024
+
+
+def inspect_stored_file(key, with_hash):
+    """Return the MIME type, size and, when asked, the SHA-256 of a stored file.
+
+    The head read for the MIME type also starts the hash, so the file is
+    read once.
+    """
+    digest = hashlib.sha256() if with_hash else None
+    with default_storage.open(key, "rb") as file:
+        head = file.read(MIME_SNIFF_SIZE)
+        size = file.size
+        if digest is not None:
+            digest.update(head)
+            for chunk in iter(lambda: file.read(HASH_CHUNK_SIZE), b""):
+                digest.update(chunk)
+    mimetype = magic.Magic(mime=True).from_buffer(head)
+    return mimetype, size, digest.hexdigest() if digest is not None else ""
+
 
 class BaseAttachmentViewSet(
     SerializerPerActionMixin,
@@ -64,6 +87,7 @@ class BaseAttachmentViewSet(
     holder_model: type
     holder_user_lookup = "owner"
     malware_callbacks: dict  # {"safe": "...", "unknown": "...", "unsafe": "..."}
+    hash_uploads = False  # store `content_hash`, to detect duplicates
 
     @property
     def _holder_pk(self):
@@ -129,17 +153,15 @@ class BaseAttachmentViewSet(
                 code="upload-state-not-pending",
             )
 
-        mime_detector = magic.Magic(mime=True)
-        with default_storage.open(attachment.key, "rb") as file:
-            mimetype = mime_detector.from_buffer(file.read(2048))
-            size = file.size
+        mimetype, size, content_hash = inspect_stored_file(attachment.key, self.hash_uploads)
         # libmagic cannot tell most CSV files from plain text: trust the .csv name.
         mimetype = resolve_csv_content_type(attachment.file_name, mimetype)
 
         attachment.upload_state = AttachmentStatus.ANALYZING
         attachment.content_type = mimetype
         attachment.size = size
-        attachment.save(update_fields=["upload_state", "content_type", "size"])
+        attachment.content_hash = content_hash
+        attachment.save(update_fields=["upload_state", "content_type", "size", "content_hash"])
 
         malware_detection.analyse_file(
             attachment.key,
@@ -201,10 +223,7 @@ class BaseAttachmentViewSet(
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        mime_detector = magic.Magic(mime=True)
-        with default_storage.open(key, "rb") as file:
-            mimetype = mime_detector.from_buffer(file.read(2048))
-            file_size = file.size
+        mimetype, file_size, content_hash = inspect_stored_file(key, self.hash_uploads)
 
         attachment = models.ChatConversationAttachment.objects.create(
             **{self.holder_id_field: self._holder_pk},
@@ -214,6 +233,7 @@ class BaseAttachmentViewSet(
             file_name=file_name,
             content_type=mimetype,
             size=file_size,
+            content_hash=content_hash,
         )
 
         logger.info(
@@ -283,6 +303,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
     holder_pk_kwarg = "project_pk"
     holder_model = models.ChatProject
     holder_user_lookup = "accesses__user"
+    hash_uploads = True
     malware_callbacks = {
         "safe": "chat.malware_detection.project_safe_attachment_callback",
         "unknown": "chat.malware_detection.project_unknown_attachment_callback",
