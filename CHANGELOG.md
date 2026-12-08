@@ -12,6 +12,7 @@ and this project adheres to
 
 - ✨(back) build a ConnectorDefinition from a declaration
 - ✨(back) run several connectors in one turn
+- ✨(back) add member, admin and owner roles on projects
 
 ### Changed
 
