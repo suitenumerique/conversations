@@ -11,7 +11,7 @@ import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore'
 import { useOwnModal } from '@/features/left-panel/hooks/useModalHook';
 import { useResponsiveStore } from '@/stores';
 
-import { ModalProjectForm } from '../projects/ModalProjectForm';
+import { ModalCreateProject } from '../projects/ModalCreateProject';
 
 import { LeftPanelHeaderActions } from './LeftPanelHeaderActions';
 import { LeftPanelSearchModal } from './LeftPanelSearchModal';
@@ -90,7 +90,7 @@ export const LeftPanelHeader = ({ children }: PropsWithChildren) => {
         <LeftPanelSearchModal onClose={() => setIsSearchModalOpen(false)} />
       )}
       {authenticated && createProjectModal.isOpen && (
-        <ModalProjectForm onClose={createProjectModal.close} />
+        <ModalCreateProject onClose={createProjectModal.close} />
       )}
     </>
   );

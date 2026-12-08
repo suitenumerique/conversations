@@ -1,28 +1,28 @@
 """ViewSet for managing chat projects."""
 
-from django.conf import settings
-from django.db.models import Prefetch, Q
-from django.utils.module_loading import import_string
+from django.db import transaction
+from django.db.models import Prefetch
+from django.utils.translation import gettext_lazy as _
 
-import structlog
-from rest_framework import filters, permissions, viewsets
+from rest_framework import exceptions, filters, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
 from core.analytics import capture_event
 from core.api.viewsets import Pagination
 
 from chat import models, serializers
+from chat.permissions import ProjectAccessPermission
 from chat.rate_limiting import ProjectCreateDailyThrottle, ProjectCreateHourlyThrottle
+from chat.services.project_accesses import LastOwnerError, delete_project, revoke_access
 from chat.views.filters import TitleSearchFilter
-from chat.views.helpers import _bulk_delete_s3_blobs
-
-logger = structlog.get_logger(__name__)
 
 
 class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-ancestors
     """ViewSet for managing projects."""
 
     pagination_class = Pagination
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [ProjectAccessPermission]
     ordering = ["title"]
     ordering_fields = ["title", "created_at", "updated_at"]
     queryset = models.ChatProject.objects
@@ -30,17 +30,20 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
     filter_backends = [filters.OrderingFilter, TitleSearchFilter]
 
     def get_queryset(self):
-        """Return the queryset for the projects."""
+        """Return the projects the user has an access to, with their own conversations only.
+
+        Conversations stay private to their author, even in a shared project.
+        """
+        if not self.request.user.is_authenticated:
+            return self.queryset.none()
 
         conversations_prefetch = Prefetch(  # Prefetch conversations ordered by most recent first
             "conversations",
-            queryset=models.ChatConversation.objects.order_by("-created_at"),
+            queryset=models.ChatConversation.objects.filter(owner=self.request.user).order_by(
+                "-created_at"
+            ),
         )
-        return (
-            self.queryset.filter(owner=self.request.user).prefetch_related(conversations_prefetch)
-            if self.request.user.is_authenticated
-            else self.queryset.none()
-        )
+        return self.queryset.for_user(self.request.user).prefetch_related(conversations_prefetch)
 
     def get_throttles(self):
         """Bound project creation with an hourly and a daily rate, per user."""
@@ -63,8 +66,12 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         capture_event(event, self.request.user.pk, properties=self._event_properties(project))
 
     def perform_create(self, serializer):
-        """Create the project, then report it."""
-        project = serializer.save()
+        """Create the project with its creator as owner, then report it."""
+        with transaction.atomic():
+            project = serializer.save(owner=self.request.user)
+            models.ChatProjectAccess.objects.create(
+                project=project, user=self.request.user, role=models.ProjectRoleChoices.OWNER
+            )
         self._capture("project_created", project)
 
     def perform_update(self, serializer):
@@ -73,64 +80,28 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         self._capture("project_updated", project)
 
     def perform_destroy(self, instance):
-        """Delete a project, its conversations, RAG collections, and S3 blobs.
+        """Delete the project, its files and RAG collection; keep every conversation.
 
-        ChatConversation.project uses on_delete=SET_NULL (to avoid accidental
-        cascade), so we explicitly delete conversations here.
-
-        The bulk QuerySet delete below bypasses ChatViewSet.perform_destroy,
-        so we drop each child conversation's RAG collection here too -
-        otherwise they would outlive the project. Backend failures are logged
-        but do not block the user-facing delete - a dangling collection is
-        preferable to a project the user cannot remove.
-
-        S3 blobs for both project-level and child-conversation attachments are
-        cleaned up before the DB cascade runs, since Django CASCADE drops
-        attachment rows without touching object storage. Markdown companions
-        have their own `.md` key; unique keys are deduplicated for historical
-        companions that still share their key with the original.
+        Each member's conversations move to "Your chats", without the project's
+        instructions or files.
         """
-        # Same NULL-or-empty handling as ChatProjectAttachmentViewSet.get_queryset:
-        # collection_id is CharField(null=True, blank=True), so both states exist.
-        conversations_with_collection = instance.conversations.exclude(
-            Q(collection_id__isnull=True) | Q(collection_id="")
-        )
-        for conv in conversations_with_collection:
-            try:
-                backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
-                backend_class(collection_id=conv.collection_id).delete_collection(
-                    session=self.request.session,
-                )
-            except Exception:  # pylint: disable=broad-except
-                logger.exception(
-                    "rag_collection_delete_failed",
-                    collection_id=conv.collection_id,
-                    conversation_id=conv.pk,
-                )
-
-        # Collect all S3 keys (project + child conversations) before any DB
-        # cascade so the queries still resolve to live rows.
-        attachment_keys = set(instance.attachments.values_list("key", flat=True)) | set(
-            models.ChatConversationAttachment.objects.filter(
-                conversation__project=instance
-            ).values_list("key", flat=True)
-        )
-        instance.conversations.all().delete()
-        if instance.collection_id:
-            try:
-                backend_class = import_string(settings.RAG_DOCUMENT_SEARCH_BACKEND)
-                backend_class(collection_id=instance.collection_id).delete_collection(
-                    session=self.request.session,
-                )
-            except Exception:  # pylint: disable=broad-except
-                logger.exception(
-                    "rag_collection_delete_failed",
-                    collection_id=instance.collection_id,
-                    project_id=instance.pk,
-                )
-        _bulk_delete_s3_blobs(attachment_keys)
-        # Snapshotted first because `instance.delete()` clears `instance.pk`, but
-        # only reported once the delete succeeded, so a failed one stays silent.
+        # Snapshotted first because the delete clears `instance.pk`, but only
+        # reported once the delete succeeded, so a failed one stays silent.
         properties = self._event_properties(instance)
-        instance.delete()
+        delete_project(instance)
         capture_event("project_deleted", self.request.user.pk, properties=properties)
+
+    @action(detail=True, methods=["post"])
+    def leave(self, request, pk=None):  # pylint: disable=unused-argument
+        """Leave the project: the caller's conversations move to "Your chats".
+
+        Not behind the sharing flag: the flag is checked on whoever shares, so
+        a user without it may still be in a shared project.
+        """
+        project = self.get_object()
+        try:
+            revoke_access(project.accesses.get(user=request.user))
+        except LastOwnerError as error:
+            raise exceptions.PermissionDenied(_("A project needs at least one owner.")) from error
+        capture_event("project_left", request.user.pk, properties={"project_id": str(project.pk)})
+        return Response(status=status.HTTP_204_NO_CONTENT)

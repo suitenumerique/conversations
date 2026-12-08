@@ -90,7 +90,7 @@ test.describe('Projects', () => {
     await nameInput.clear();
     await nameInput.fill(updatedName);
 
-    await settingsModal.getByRole('button', { name: 'Save' }).click();
+    await settingsModal.getByRole('button', { name: 'Save changes' }).click();
 
     // Toast confirmation
     await expect(page.getByText('The project has been updated.')).toBeVisible();
@@ -126,7 +126,7 @@ test.describe('Projects', () => {
     await expect(deleteModal).toBeVisible();
     await expect(
       deleteModal.getByText(
-        `Are you sure you want to delete the "${projectName}" project?`,
+        'This will permanently delete the project, its instructions, and its files.',
         { exact: false },
       ),
     ).toBeVisible();
