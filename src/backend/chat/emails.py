@@ -1,16 +1,13 @@
 """Emails sent by the chat application."""
 
-import smtplib
-
 from django.conf import settings
-from django.contrib.sites.models import Site
-from django.core.mail import send_mail
-from django.template.loader import render_to_string
-from django.utils.text import capfirst
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.utils.translation import override
 
 import structlog
+
+from core.mail import get_email_base_url, send_templated_email
 
 from chat.models import ProjectRoleChoices
 
@@ -58,33 +55,28 @@ def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: P
 
     The link opens the project's page, which starts a new conversation in it.
     """
-    domain = settings.EMAIL_URL_APP or Site.objects.get_current().domain
     sender_name = issuer.full_name or issuer.email
-    sender_name_email = f"{issuer.full_name} ({issuer.email})" if issuer.full_name else issuer.email
+    sender_html = (
+        format_html("<strong>{}</strong> ({})", issuer.full_name, issuer.email)
+        if issuer.full_name
+        else format_html("<strong>{}</strong>", issuer.email)
+    )
 
     with override(language or settings.LANGUAGE_CODE):
-        role_label = str(ProjectRoleChoices(role).label).lower()
+        title = _("{name} shared a project with you").format(name=sender_name)
         context = {
-            "brandname": settings.EMAIL_BRAND_NAME,
-            "logo_img": settings.EMAIL_LOGO_IMG,
-            "title": _("{name} shared a project with you").format(name=sender_name),
-            "message": _('{name} gave you the role "{role}" on the following project:').format(
-                name=sender_name_email, role=role_label
+            "title": title,
+            "message": format_html(
+                _('{sender} gave you the role "{role}" on the project <strong>{title}</strong>.'),
+                sender=sender_html,
+                role=str(ProjectRoleChoices(role).label).lower(),
+                title=project.title,
             ),
-            "link": f"{domain}/projects/{project.pk}",
-            "link_label": project.title,
-            "button_label": _("Open"),
+            "link": f"{get_email_base_url()}/projects/{project.pk}",
+            "button_label": _("Open the project"),
         }
-        msg_html = render_to_string("mail/html/invitation.html", context)
-        msg_plain = render_to_string("mail/text/invitation.txt", context)
         try:
-            send_mail(
-                capfirst(context["title"]),
-                msg_plain,
-                settings.EMAIL_FROM,
-                [email],
-                html_message=msg_html,
-                fail_silently=False,
-            )
-        except smtplib.SMTPException:
+            send_templated_email(title, [email], "invitation", context)
+        # SMTPException is an OSError, like the errors of an unreachable server
+        except OSError:
             logger.exception("project_share_email_failed", **log_fields)

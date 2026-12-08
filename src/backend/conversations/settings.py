@@ -537,6 +537,11 @@ class Base(
     EMAIL_FROM = values.Value("from@example.com")
     # Base URL of the application in emails; the current Site's domain when unset.
     EMAIL_URL_APP = values.Value(None)
+    # Name of the application in the email layout shared by La Suite products
+    EMAIL_APP_NAME = values.Value("L'Assistant")
+    # Show the Marianne font and the government and La Suite logos in emails.
+    # Reserved to French government instances.
+    EMAIL_GOVERNMENT_BRANDING = values.BooleanValue(False)
 
     AUTH_USER_MODEL = "core.User"
 

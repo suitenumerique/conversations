@@ -25,6 +25,7 @@ and this project adheres to
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
 - 🚸(back) keep conversations when their project is deleted
+- 💄(back) adopt the La Suite email layout
 
 ### Security
 
