@@ -166,8 +166,11 @@ def test_create_by_role(api_client, caller_role, granted_role, expected):
 
 
 @pytest.mark.usefixtures("sharing_enabled")
-def test_create_response_and_email(api_client, mailoutbox, django_capture_on_commit_callbacks):
+def test_create_response_and_email(
+    api_client, settings, mailoutbox, django_capture_on_commit_callbacks
+):
     """The invitation is stored with a normalized email and the invitee gets an email."""
+    settings.EMAIL_URL_APP = "https://chat.example.com"
     owner = UserFactory(full_name="Ada Owner")
     project = ChatProjectFactory(owner=owner, title="Budget 2027")
     api_client.force_login(owner)
@@ -190,6 +193,7 @@ def test_create_response_and_email(api_client, mailoutbox, django_capture_on_com
     assert email.to == ["bob@example.com"]
     assert "Ada Owner" in email.subject
     assert "Budget 2027" in email.body
+    assert f"https://chat.example.com/projects/{project.pk}" in email.body
 
 
 @pytest.mark.usefixtures("sharing_enabled")

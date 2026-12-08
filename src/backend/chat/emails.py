@@ -56,7 +56,7 @@ def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: P
 ):
     """Email `email` that `issuer` gave them `role` on `project`.
 
-    The project has no page yet, so the link opens the application.
+    The link opens the project's page, which starts a new conversation in it.
     """
     domain = settings.EMAIL_URL_APP or Site.objects.get_current().domain
     sender_name = issuer.full_name or issuer.email
@@ -71,7 +71,7 @@ def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: P
             "message": _('{name} gave you the role "{role}" on the following project:').format(
                 name=sender_name_email, role=role_label
             ),
-            "link": f"{domain}/",
+            "link": f"{domain}/projects/{project.pk}",
             "link_label": project.title,
             "button_label": _("Open"),
         }
