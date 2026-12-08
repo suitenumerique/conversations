@@ -15,6 +15,7 @@ and this project adheres to
 - ✨(back) score the passages returned by the search in make rag-eval
 - ✨(back) add an end-to-end answer eval (make rag-eval-answers)
 - ✨(back) add scoped and multi-document questions to the answer eval
+- ✨(back) move the RAG eval data, runs and baselines with RAG_EVAL_ROOT
 
 ### Changed
 

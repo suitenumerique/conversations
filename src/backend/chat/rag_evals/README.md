@@ -125,9 +125,24 @@ Deltas are candidate minus reference. `*` marks p < 0.05 (paired permutation tes
 
 The comparison is refused when the question sets differ. It only warns when the query model, Albert models, collection, parser, indexing date or `--limit` changed: re-run the baseline before trusting the delta.
 
+## Automated runs
+
+The private repository `suitenumerique/conversations-eval` runs these commands on GitHub Actions, on demand and monthly, and keeps the data, index state, runs and baselines.
+
+`RAG_EVAL_ROOT=<folder>` moves `data/`, `runs/` and `baselines/` to that folder. Docker does not mount it, so use it with a run on the host. Skip the system checks, the only part that needs a database:
+
+```bash
+cd src/backend
+uv sync --locked --all-extras
+set -a && . ../../env.d/test && set +a
+export DJANGO_CONFIGURATION=Development RAG_EVAL_ROOT=<folder> \
+  LLM_CONFIGURATION_FILE_PATH=<file> ALBERT_API_KEY=<key>
+uv run python manage.py rag_eval_run --skip-checks --dataset anssi
+```
+
 ## Dataset notes
 
-Local files are all gitignored: `data/` (sources, parsed Markdown, index state), `runs/<dataset>/` and `baselines/<dataset>.json`.
+Local files are all gitignored: `data/` (sources, parsed Markdown, index state), `runs/<dataset>/` and `baselines/<dataset>.json`. They are in `RAG_EVAL_ROOT` instead when it is set.
 
 **`anssi`**, from [`betagouv/anssi-recommandations-cyber-data`](https://github.com/betagouv/anssi-recommandations-cyber-data):
 

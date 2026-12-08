@@ -11,13 +11,13 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from chat.rag_evals.base import dataset_sha256
+from chat.rag_evals.base import EVAL_ROOT, dataset_sha256
 from chat.rag_evals.indexing import IndexState
 from chat.rag_evals.metrics import QuestionResult, compute_metrics
 from chat.rag_evals.search import SearchConfig, fetch_model_ids
 
-RUNS_DIR = Path(__file__).parent / "runs"
-BASELINES_DIR = Path(__file__).parent / "baselines"
+RUNS_DIR = EVAL_ROOT / "runs"
+BASELINES_DIR = EVAL_ROOT / "baselines"
 
 
 def _git(*args: str) -> str | None:

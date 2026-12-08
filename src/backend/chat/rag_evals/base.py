@@ -1,11 +1,14 @@
 """What every retrieval eval dataset shares."""
 
 import hashlib
+import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-DATA_DIR = Path(__file__).parent / "data"
+# Holds data/, runs/ and baselines/: next to the code, unless RAG_EVAL_ROOT moves them.
+EVAL_ROOT = Path(os.environ.get("RAG_EVAL_ROOT") or Path(__file__).parent)
+DATA_DIR = EVAL_ROOT / "data"
 
 
 @dataclass(frozen=True)
