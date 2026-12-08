@@ -22,6 +22,7 @@ and this project adheres to
 - ⬆️(back) upgrade pydantic-ai to 2.77
 - ⚡️(chat) send only the new message, not the whole conversation
 - ♻️(back) build presentations in a Celery task
+- ⚡️(front) drastically reduce re-renders #1145
 
 ### Fixed
 
