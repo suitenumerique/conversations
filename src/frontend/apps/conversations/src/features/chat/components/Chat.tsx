@@ -206,7 +206,7 @@ export const Chat = ({
   } | null>(null);
   const [chatErrorType, setChatErrorType] = useState<ChatErrorType>('generic');
 
-  const { setIsAtTop } = useScrollStore();
+  const setIsAtTop = useScrollStore((state) => state.setIsAtTop);
 
   // Gérer le scroll pour mettre à jour l'état du header
   useEffect(() => {
@@ -514,7 +514,10 @@ export const Chat = ({
     void submitMessage();
   };
 
-  const handleRetry = () => {
+  // Kept stable: every message receives it, and a new function would re-render
+  // all of them on each keystroke and scroll. Messages and draft are therefore
+  // read when it is called, not from the render that created it.
+  const handleRetry = useCallback(() => {
     if (!lastSubmissionRef.current || !setMessages) {
       return;
     }
@@ -526,17 +529,17 @@ export const Chat = ({
     // question back. Removing just the last assistant message deleted the
     // *previous*, successful answer whenever the attempt failed before
     // producing one, and left the question on screen twice.
-    const lastUserIndex = messages.findLastIndex((msg) => msg.role === 'user');
-    if (lastUserIndex !== -1) {
-      setMessages(messages.slice(0, lastUserIndex));
-    }
+    setMessages((current) => {
+      const lastUserIndex = current.findLastIndex((msg) => msg.role === 'user');
+      return lastUserIndex === -1 ? current : current.slice(0, lastUserIndex);
+    });
 
-    retryOriginalInputRef.current = input;
-    retryOriginalFilesRef.current = files;
+    retryOriginalInputRef.current = draftRef.current.input;
+    retryOriginalFilesRef.current = draftRef.current.files;
     setInput(lastInput);
     setFiles(lastFiles);
     setShouldRetry(true);
-  };
+  }, [lastSubmissionRef, setMessages]);
 
   // Précharger les métadonnées des sources dès que les messages arrivent
   useEffect(() => {
