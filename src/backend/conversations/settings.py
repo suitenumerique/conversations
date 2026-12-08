@@ -524,6 +524,8 @@ class Base(
     EMAIL_USE_TLS = values.BooleanValue(False)
     EMAIL_USE_SSL = values.BooleanValue(False)
     EMAIL_FROM = values.Value("from@example.com")
+    # Base URL of the application in emails; the current Site's domain when unset.
+    EMAIL_URL_APP = values.Value(None)
 
     AUTH_USER_MODEL = "core.User"
 
@@ -776,6 +778,12 @@ class Base(
     PROJECT_IMAGES_MAX_COUNT = values.PositiveIntegerValue(
         default=3,
         environ_name="PROJECT_IMAGES_MAX_COUNT",
+        environ_prefix=None,
+    )
+    # Accesses a shared project can hold, its owners included.
+    PROJECT_MAX_MEMBERS = values.PositiveIntegerValue(
+        default=100,
+        environ_name="PROJECT_MAX_MEMBERS",
         environ_prefix=None,
     )
 

@@ -37,7 +37,10 @@ from chat.llm_configuration import LLModel, LLMProvider
 from chat.turn.event_mapper import TurnEventMapper
 from chat.turn.prompt import TurnInputs
 
-pytestmark = pytest.mark.django_db()
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 # The discard port: nothing listens there, so a connection is refused fast.
 CONNECTOR_URL = "http://127.0.0.1:9/mcp"

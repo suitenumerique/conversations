@@ -27,8 +27,9 @@ from core.file_upload.serializers import FileUploadSerializer
 from chat import models, serializers
 from chat.constants import IMAGE_MIME_PREFIX
 from chat.enums import AttachmentIndexState
+from chat.permissions import NestedProjectPermission
+from chat.services.storage import bulk_delete_s3_blobs
 from chat.tasks import index_project_attachment_task
-from chat.views.helpers import _bulk_delete_s3_blobs
 
 logger = structlog.get_logger(__name__)
 
@@ -46,6 +47,7 @@ class BaseAttachmentViewSet(
     - holder_id_field: FK pk filter name ("conversation_id" or "project_id")
     - holder_pk_kwarg: URL kwarg name ("conversation_pk" or "project_pk")
     - holder_model: the Django model owning the attachments
+    - holder_user_lookup: lookup from the holder to the users allowed on it
     - malware_callbacks: dict with safe/unknown/unsafe dotted callback paths
     """
 
@@ -60,6 +62,7 @@ class BaseAttachmentViewSet(
     holder_id_field: str  # "conversation_id" or "project_id"
     holder_pk_kwarg: str
     holder_model: type
+    holder_user_lookup = "owner"
     malware_callbacks: dict  # {"safe": "...", "unknown": "...", "unsafe": "..."}
 
     @property
@@ -67,10 +70,10 @@ class BaseAttachmentViewSet(
         return self.kwargs[self.holder_pk_kwarg]
 
     def _check_holder_ownership(self):
-        """Assert the current user owns the holder, or raise 404."""
+        """Assert the current user is allowed on the holder, or raise 404."""
         if not self.holder_model.objects.filter(
             pk=self._holder_pk,
-            owner=self.request.user,
+            **{self.holder_user_lookup: self.request.user},
         ).exists():
             raise Http404
 
@@ -79,12 +82,12 @@ class BaseAttachmentViewSet(
         return {self.holder_id_field: self._holder_pk}
 
     def get_queryset(self):
-        """Return attachments scoped to the holder and owned by the current user."""
+        """Return attachments scoped to a holder the current user is allowed on."""
         return (
             self.queryset.filter(
                 **{
                     self.holder_id_field: self._holder_pk,
-                    f"{self.holder_field}__owner": self.request.user,
+                    f"{self.holder_field}__{self.holder_user_lookup}": self.request.user,
                 }
             )
             if self.request.user.is_authenticated
@@ -264,12 +267,22 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
     mixins.DestroyModelMixin,
     BaseAttachmentViewSet,
 ):
-    """Attachment viewset scoped to a project."""
+    """Attachment viewset scoped to a project.
 
+    Every role lists the files; only admins and owners change them.
+    """
+
+    permission_classes = [NestedProjectPermission]
+    project_abilities = {
+        "list": "attachments_list",
+        "retrieve": "attachments_list",
+        "default": "attachments_manage",
+    }
     holder_field = "project"
     holder_id_field = "project_id"
     holder_pk_kwarg = "project_pk"
     holder_model = models.ChatProject
+    holder_user_lookup = "accesses__user"
     malware_callbacks = {
         "safe": "chat.malware_detection.project_safe_attachment_callback",
         "unknown": "chat.malware_detection.project_unknown_attachment_callback",
@@ -389,7 +402,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         Companion handling: non-text uploads carry a hidden `text/markdown`
         attachment row produced at index time (`conversion_from = original.key`,
         distinct S3 key suffixed with `.md`). Both blobs are deleted via
-        `_bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
+        `bulk_delete_s3_blobs` (set semantics deduplicate any historical rows
         that still share a key with the original); the companion DB row is
         then dropped explicitly so it doesn't outlive the original. Text-only
         uploads have no companion - the bulk filter below is a no-op for them.
@@ -415,7 +428,7 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
             conversion_from=instance.key,
         )
         keys_to_delete = {instance.key} | set(companion_qs.values_list("key", flat=True))
-        _bulk_delete_s3_blobs(keys_to_delete)
+        bulk_delete_s3_blobs(keys_to_delete)
 
         try:
             companion_qs.delete()

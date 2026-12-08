@@ -12,6 +12,8 @@ and this project adheres to
 
 - ✨(back) build a ConnectorDefinition from a declaration
 - ✨(back) run several connectors in one turn
+- ✨(back) add member, admin and owner roles on projects
+- ✨(back) add, change and remove project accesses, leave a project
 
 ### Changed
 
@@ -19,6 +21,7 @@ and this project adheres to
 - 🔧(back) make the chat request body size limit configurable
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
+- 🚸(back) keep conversations when their project is deleted
 
 ### Security
 

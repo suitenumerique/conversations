@@ -95,7 +95,7 @@ def test_create_conversation_with_other_user_project_fails(api_client):
     assert response.data == {
         "project": [
             ErrorDetail(
-                string="The project must belong to the current user.",
+                string="You do not have access to this project.",
                 code="invalid",
             )
         ]
