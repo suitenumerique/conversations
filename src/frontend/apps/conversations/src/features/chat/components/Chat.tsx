@@ -80,6 +80,7 @@ const PROVIDER_ERROR_CODES = new Set<ChatErrorType>([
   'model_busy',
   'summarization_failed',
   'request_too_large',
+  'model_too_many_images',
 ]);
 
 const IMAGES_BANNER_STORAGE_PREFIX = 'conversations:images-banner-dismissed:';
@@ -422,6 +423,17 @@ export const Chat = ({
       setInput(lastInput);
       setFiles(lastFiles);
       dropRefusedMessageRef.current = true;
+    }
+
+    // The model refused the message's images: the message box is cleared, and the
+    // error asks to send it again with fewer images. Its text comes back, unless
+    // something was typed since; its images do not.
+    if (
+      error.message === 'model_too_many_images' &&
+      lastSubmissionRef.current &&
+      !draftRef.current.input.trim()
+    ) {
+      setInput(lastSubmissionRef.current.input);
     }
 
     if (PROVIDER_ERROR_CODES.has(error.message as ChatErrorType)) {
