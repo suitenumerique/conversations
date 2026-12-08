@@ -142,7 +142,7 @@ const SCROLL_DOWN_WRAPPER_CSS = `
   margin: auto;
   max-width: var(--chat-content-max-width, 750px);
 `;
-export const InputChat = ({
+const InputChatComponent = ({
   messagesLength,
   input,
   handleInputChange,
@@ -641,3 +641,5 @@ export const InputChat = ({
     </>
   );
 };
+
+export const InputChat = React.memo(InputChatComponent);
