@@ -3,7 +3,6 @@
 import smtplib
 
 from django.conf import settings
-from django.contrib.sites.models import Site
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.utils.text import capfirst
@@ -58,10 +57,9 @@ def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: P
 ):
     """Email `email` that `issuer` gave them `role` on `project`.
 
-    The project has no page yet, so the link opens the application.
+    The link opens the project's page, which starts a new conversation in it.
     """
-    # The Site domain has no scheme: links need one to work in mail clients
-    domain = settings.EMAIL_URL_APP or f"https://{Site.objects.get_current().domain}"
+    domain = settings.EMAIL_URL_APP.rstrip("/")
     sender_name = issuer.full_name or issuer.email
     sender_name_email = f"{issuer.full_name} ({issuer.email})" if issuer.full_name else issuer.email
 
@@ -74,7 +72,7 @@ def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: P
             "message": _('{name} gave you the role "{role}" on the following project:').format(
                 name=sender_name_email, role=role_label
             ),
-            "link": f"{domain}/",
+            "link": f"{domain}/projects/{project.pk}",
             "link_label": project.title,
             "button_label": _("Open"),
         }

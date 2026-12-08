@@ -41,3 +41,6 @@ AI_MODEL=test-model
 
 # External RAG / search providers (Base defaults are None)
 ALBERT_API_KEY=test-key
+
+# Emails (Base default is None, which the chat.E001 system check rejects)
+DJANGO_EMAIL_URL_APP=http://localhost:3000
