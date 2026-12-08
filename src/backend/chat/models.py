@@ -4,12 +4,16 @@ import uuid
 from datetime import timedelta
 from typing import Sequence
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+
+from lasuite.drf.models.choices import PriorityTextChoices
 
 from core.file_upload.enums import AttachmentStatus
-from core.models import BaseModel
+from core.models import BaseModel, normalize_email
 
 from chat.ai_sdk_types import UIMessage
 from chat.constants import HISTORY_SUMMARY_CLAIM_TTL_SECONDS
@@ -59,15 +63,59 @@ class ChatProjectColor(models.TextChoices):
     COLOR_10 = "color_10", "Color 10"
 
 
+class ProjectRoleChoices(PriorityTextChoices):
+    """Roles a user can have on a project, from the lowest to the highest."""
+
+    MEMBER = "member", _("Member")  # chats with the project's context
+    ADMIN = "admin", _("Admin")  # also edits the project, its files and accesses
+    OWNER = "owner", _("Owner")  # also deletes the project and grants ownership
+
+
+PRIVILEGED_PROJECT_ROLES = (ProjectRoleChoices.ADMIN, ProjectRoleChoices.OWNER)
+# Roles each role may grant, and the roles of the accesses it may change or remove.
+MANAGEABLE_PROJECT_ROLES = {
+    ProjectRoleChoices.ADMIN: [ProjectRoleChoices.MEMBER, ProjectRoleChoices.ADMIN],
+    ProjectRoleChoices.OWNER: [
+        ProjectRoleChoices.MEMBER,
+        ProjectRoleChoices.ADMIN,
+        ProjectRoleChoices.OWNER,
+    ],
+}
+
+
+class ChatProjectQuerySet(models.QuerySet):
+    """Querysets of projects, seen from a user's accesses."""
+
+    def for_user(self, user):
+        """Projects `user` has an access to, annotated with their role and the access counts."""
+        accesses = ChatProjectAccess.objects.filter(project=models.OuterRef("pk"))
+
+        def count(queryset):
+            return models.Subquery(
+                queryset.values("project").annotate(count=models.Count("pk")).values("count")
+            )
+
+        return self.filter(accesses__user=user).annotate(
+            user_role=models.Subquery(accesses.filter(user=user).values("role")[:1]),
+            accesses_count=count(accesses),
+            owners_count=count(accesses.filter(role=ProjectRoleChoices.OWNER)),
+        )
+
+
 class ChatProject(BaseModel):
-    """Model representing a project that groups conversations together."""
+    """Model representing a project that groups conversations together.
+
+    Permissions come from `accesses` (see `ChatProjectAccess`), not from `owner`,
+    which records who created the project and is cleared when their account is
+    deleted (see `chat.signals`).
+    """
 
     owner = models.ForeignKey(
         User,
         related_name="projects",
-        on_delete=models.CASCADE,
-        null=False,
-        blank=False,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
     )
     title = models.CharField(
         max_length=100,
@@ -91,8 +139,161 @@ class ChatProject(BaseModel):
         ),
     )
 
+    objects = ChatProjectQuerySet.as_manager()
+
     def __str__(self):
         return self.title
+
+    def get_role(self, user):
+        """Return the role of `user` on the project, or None without access.
+
+        Uses the `user_role` annotation of `for_user(user)` when present.
+        """
+        if not user.is_authenticated:
+            return None
+        try:
+            return self.user_role
+        except AttributeError:
+            return self.accesses.filter(user=user).values_list("role", flat=True).first()
+
+    def get_owners_count(self):
+        """Return how many owners the project has.
+
+        Uses the `owners_count` annotation of `for_user(user)` when present.
+        """
+        try:
+            return self.owners_count
+        except AttributeError:
+            return self.accesses.filter(role=ProjectRoleChoices.OWNER).count()
+
+    def get_abilities(self, user):
+        """Return what `user` may do on the project, keyed by view action."""
+        role = self.get_role(user)
+        is_member = role is not None
+        is_admin = role in PRIVILEGED_PROJECT_ROLES
+        is_last_owner = role == ProjectRoleChoices.OWNER and self.get_owners_count() <= 1
+        return {
+            "retrieve": is_member,
+            "chat": is_member,
+            "update": is_admin,
+            "partial_update": is_admin,
+            "destroy": role == ProjectRoleChoices.OWNER,
+            "attachments_list": is_member,
+            "attachments_manage": is_admin,
+            "accesses_view": is_admin,
+            "accesses_manage": is_admin,
+            "leave": is_member and not is_last_owner,
+        }
+
+
+class ChatProjectAccess(BaseModel):
+    """A user's role on a project."""
+
+    project = models.ForeignKey(ChatProject, on_delete=models.CASCADE, related_name="accesses")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="project_accesses")
+    role = models.CharField(
+        max_length=20, choices=ProjectRoleChoices.choices, default=ProjectRoleChoices.MEMBER
+    )
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "user"], name="unique_project_access_per_user"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} {self.role} on {self.project_id}"
+
+    def get_abilities(self, user):
+        """Return what `user` may do on this access.
+
+        Admins manage members and admins, owners manage everyone. Nobody can
+        remove or demote the last owner. `set_role_to` lists the roles `user`
+        may give this access, its current role excluded.
+        """
+        manageable = MANAGEABLE_PROJECT_ROLES.get(self.project.get_role(user), [])
+        is_last_owner = (
+            self.role == ProjectRoleChoices.OWNER and self.project.get_owners_count() <= 1
+        )
+        can_manage = self.role in manageable and not is_last_owner
+        return {
+            "destroy": can_manage,
+            "update": can_manage,
+            "partial_update": can_manage,
+            "set_role_to": [role for role in manageable if role != self.role] if can_manage else [],
+        }
+
+
+class ChatProjectInvitationQuerySet(models.QuerySet):
+    """Querysets of project invitations."""
+
+    def valid(self):
+        """Invitations that can still be accepted."""
+        return self.filter(
+            created_at__gte=timezone.now()
+            - timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
+        )
+
+
+class ChatProjectInvitation(BaseModel):
+    """A role on a project waiting for someone without an account yet.
+
+    Turned into a `ChatProjectAccess` when an account is created with this exact
+    email (see `chat.signals`). People who already have an account are given an
+    access directly instead.
+    """
+
+    email = models.EmailField(_("email address"))
+    project = models.ForeignKey(ChatProject, on_delete=models.CASCADE, related_name="invitations")
+    role = models.CharField(
+        max_length=20, choices=ProjectRoleChoices.choices, default=ProjectRoleChoices.MEMBER
+    )
+    issuer = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_invitations",
+    )
+
+    objects = ChatProjectInvitationQuerySet.as_manager()
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email", "project"], name="unique_project_invitation_per_email"
+            ),
+        ]
+
+    def __str__(self):
+        return f"invitation {self.pk} as {self.role} on {self.project_id}"
+
+    def save(self, *args, **kwargs):
+        """Normalize the email, so it matches the account created later."""
+        self.email = normalize_email(self.email)
+        super().save(*args, **kwargs)
+
+    @property
+    def is_expired(self):
+        """Whether the invitation can no longer be accepted."""
+        validity = timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
+        return timezone.now() > self.created_at + validity
+
+    def get_abilities(self, user):
+        """Return what `user` may do on this invitation.
+
+        As for accesses: admins manage member and admin invitations, owners
+        manage every invitation. `set_role_to` excludes the current role.
+        """
+        manageable = MANAGEABLE_PROJECT_ROLES.get(self.project.get_role(user), [])
+        can_manage = self.role in manageable
+        return {
+            "destroy": can_manage,
+            "update": can_manage,
+            "partial_update": can_manage,
+            "set_role_to": [role for role in manageable if role != self.role] if can_manage else [],
+        }
 
 
 class ChatConversation(BaseModel):
@@ -401,10 +602,10 @@ class ChatConversationAttachment(BaseModel):
     uploaded_by = models.ForeignKey(
         User,
         related_name="uploaded_attachments",
-        on_delete=models.PROTECT,
-        null=False,
-        blank=False,
-        help_text="User who uploaded the attachment",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        help_text="User who uploaded the attachment; empty once their account is deleted",
     )
     upload_state = models.CharField(
         max_length=40,
@@ -428,6 +629,12 @@ class ChatConversationAttachment(BaseModel):
         help_text="MIME type of the attachment file",
     )
     size = models.PositiveBigIntegerField(null=True, blank=True)
+    content_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="SHA-256 of the uploaded bytes, to detect duplicate project files",
+    )
 
     conversion_from = models.CharField(
         blank=True,

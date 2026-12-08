@@ -16,4 +16,11 @@ export const createProject = async (page: Page, projectName: string) => {
   await expect(
     page.getByText(/The project has been created\.|Le projet a été créé\./),
   ).toBeVisible();
+  // Creating a project opens its settings: close them to get back to the page
+  const settingsModal = page.getByRole('dialog', {
+    name: /Project settings|Paramètres du projet/,
+  });
+  await expect(settingsModal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settingsModal).toBeHidden();
 };

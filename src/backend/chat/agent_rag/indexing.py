@@ -137,7 +137,7 @@ def _albert_error_detail(exc: Exception) -> str:
 
 
 def parse_and_store_with_retry(
-    backend, *, name: str, content_type: str, content: bytes, user_sub: str
+    backend, *, name: str, content_type: str, content: bytes, user_sub: str | None
 ) -> tuple[str, str | None]:
     """Parse and store the document, retrying transient Albert errors.
 
@@ -257,7 +257,8 @@ def index_project_attachment(attachment: ChatConversationAttachment) -> None:
             name=attachment.file_name,
             content_type=attachment.content_type,
             content=document_data,
-            user_sub=attachment.uploaded_by.sub,
+            # A project file outlives its uploader's account.
+            user_sub=attachment.uploaded_by.sub if attachment.uploaded_by else None,
         )
 
         # Fail fast on a missing id: the INDEXED transition and the idempotency

@@ -414,4 +414,30 @@ describe('InputChat', () => {
     const fileInput: HTMLInputElement = screen.getByTestId('chat-file-input');
     expect(fileInput.accept).toBe('.pdf,.txt,image/*');
   });
+
+  it('offers to retry failed indexing to who can re-index', () => {
+    render(
+      <InputChat
+        {...defaultProps}
+        failedIndexingCount={2}
+        onRetryFailedIndexing={vi.fn()}
+      />,
+      { wrapper: AppWrapper },
+    );
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('only reports failed indexing to a member', () => {
+    render(<InputChat {...defaultProps} failedIndexingCount={2} />, {
+      wrapper: AppWrapper,
+    });
+    expect(
+      screen.getByText(
+        '2 project file(s) failed to index and are not searchable.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Retry' }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -36,9 +36,10 @@ from chat.rate_limiting import (
     get_cooldown_remaining,
 )
 from chat.serializers import ChatConversationRequestSerializer
+from chat.services.storage import bulk_delete_s3_blobs
 from chat.views.edit_in_docs import EditInDocsMixin
 from chat.views.filters import ProjectFilter, TitleSearchFilter
-from chat.views.helpers import _bulk_delete_s3_blobs, conditional_refresh_oidc_token
+from chat.views.helpers import conditional_refresh_oidc_token
 
 logger = structlog.get_logger(__name__)
 
@@ -65,7 +66,9 @@ class ChatAttachmentMixin(AttachmentMixin):  # pylint: disable=abstract-method
         """
         Check if the user has permission to access the holder of the attachment.
 
-        The holder pk in the media URL can be either a conversation or a project.
+        Only conversation files are served. Project files are refused to every
+        role: they are shared between users and are not opened from the UI
+        until a real malware scanner checks them.
         Raises PermissionDenied if the user does not have permission.
         """
         if not user.is_authenticated:
@@ -75,15 +78,8 @@ class ChatAttachmentMixin(AttachmentMixin):  # pylint: disable=abstract-method
 
         # We don't need to check the ChatConversationAttachment here because
         # if the storage object exists, it means the attachment is linked to
-        # the holder (conversation or project), which is verified by the
-        # ownership queries below.
-
-        # Try conversation first (most common case)
+        # the holder, which is verified by the ownership query below.
         if models.ChatConversation.objects.filter(pk=holder_pk, owner=user).exists():
-            return
-
-        # Try project
-        if models.ChatProject.objects.filter(pk=holder_pk, owner=user).exists():
             return
 
         raise PermissionDenied()
@@ -236,7 +232,7 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
                 )
 
         attachment_keys = set(instance.attachments.values_list("key", flat=True))
-        _bulk_delete_s3_blobs(attachment_keys)
+        bulk_delete_s3_blobs(attachment_keys)
 
         instance.delete()
 
