@@ -63,7 +63,7 @@ dependencies = [
     "psycopg[binary]==3.3.9",
     "python-magic==0.4.27",
     "python-pptx==1.0.2",
-    "redis<6.0.0",
+    "redis>=6.4.0,<7.0.0",
     "semchunk==4.1.1",
     "sentry-sdk==2.75.0",
     "trafilatura==2.3.1",
