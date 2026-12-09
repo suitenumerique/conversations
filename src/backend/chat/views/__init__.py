@@ -10,6 +10,7 @@ from chat.views.attachments import (
     ChatProjectAttachmentViewSet,
 )
 from chat.views.conversations import ChatAttachmentMixin, ChatCooldownView, ChatViewSet
+from chat.views.docs_subpages import DocsChildrenView
 from chat.views.edit_in_docs import EditInDocsMixin
 from chat.views.files import FileStreamView
 from chat.views.filters import ProjectFilter, TitleSearchFilter
@@ -26,6 +27,7 @@ __all__ = [
     "ChatProjectAttachmentViewSet",
     "ChatProjectViewSet",
     "ChatViewSet",
+    "DocsChildrenView",
     "EditInDocsMixin",
     "FileStreamView",
     "LLMConfigurationView",

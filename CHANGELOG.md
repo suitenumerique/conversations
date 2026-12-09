@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) run several connectors in one turn
 - ✨(back) restrict sign-in to allowed email domains
 - ✨(back) add Docs sub-pages import models and settings
+- ✨(back) list Docs sub-pages and crawl them under a throttle
 
 ### Changed
 
