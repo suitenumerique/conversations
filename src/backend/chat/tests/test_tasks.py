@@ -4,6 +4,7 @@ Celery runs eagerly in the test settings (`CELERY_TASK_ALWAYS_EAGER`), so
 `.delay()` executes the task synchronously in-process.
 """
 
+import uuid
 from unittest.mock import patch
 
 from django.core.files.base import ContentFile
@@ -13,6 +14,7 @@ from django.utils import timezone
 import httpx
 import pytest
 import respx
+from celery.exceptions import SoftTimeLimitExceeded
 from pydantic_ai.exceptions import ModelHTTPError
 from rest_framework import status
 
@@ -25,6 +27,7 @@ from chat.factories import ChatConversationFactory
 from chat.llm_configuration import LLModel, LLMProvider
 from chat.tasks import (
     RETRYABLE_SUMMARIZATION_ERRORS,
+    import_docs_subpages_task,
     index_conversation_document_task,
     index_project_attachment_task,
     parse_and_store_conversation_document_task,
@@ -317,3 +320,44 @@ def test_reindex_conversation_task_delegates():
 
     assert result == {"state": "done"}
     rebuild.assert_called_once_with("conv-id", ["att-1"])
+
+
+def test_import_docs_subpages_task_runs_the_import():
+    """The task hands the import id and session key to the importer, nothing else."""
+    import_id = "0b8f1e9a-3c5d-4e2f-9a1b-7c6d5e4f3a21"
+    with patch("chat.docs_subpages.importer.run_import") as run_import:
+        import_docs_subpages_task.delay(import_id, "session-key", crawl=False)
+
+    run_import.assert_called_once_with(uuid.UUID(import_id), "session-key", crawl=False)
+
+
+def test_import_docs_subpages_task_limits():
+    """Sized for 50 pages at 40 requests a minute, and no result is stored."""
+    assert import_docs_subpages_task.soft_time_limit == 600
+    assert import_docs_subpages_task.time_limit == 660
+    assert import_docs_subpages_task.ignore_result is True
+
+
+def test_import_docs_subpages_task_time_limit_fails_loading_items():
+    """A run cut by the soft time limit leaves no page loading."""
+    import_id = "0b8f1e9a-3c5d-4e2f-9a1b-7c6d5e4f3a21"
+    with (
+        patch("chat.docs_subpages.importer.run_import", side_effect=SoftTimeLimitExceeded()),
+        patch("chat.docs_subpages.importer.fail_interrupted_items") as fail_interrupted_items,
+    ):
+        import_docs_subpages_task.delay(import_id, "session-key")
+
+    fail_interrupted_items.assert_called_once_with(uuid.UUID(import_id))
+
+
+def test_import_docs_subpages_task_error_fails_loading_items_and_raises():
+    """A run that crashes outside a page leaves no page loading, and the error is reported."""
+    import_id = "0b8f1e9a-3c5d-4e2f-9a1b-7c6d5e4f3a21"
+    with (
+        patch("chat.docs_subpages.importer.run_import", side_effect=RuntimeError("bug")),
+        patch("chat.docs_subpages.importer.fail_interrupted_items") as fail_interrupted_items,
+        pytest.raises(RuntimeError),
+    ):
+        import_docs_subpages_task(import_id, "session-key")
+
+    fail_interrupted_items.assert_called_once_with(uuid.UUID(import_id))
