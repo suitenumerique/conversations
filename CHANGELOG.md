@@ -15,6 +15,7 @@ and this project adheres to
 - ✨(back) restrict sign-in to allowed email domains
 - ✨(back) add Docs sub-pages import models and settings
 - ✨(back) list Docs sub-pages and crawl them under a throttle
+- ✨(back) import Docs sub-pages in a Celery task
 
 ### Changed
 

@@ -3,6 +3,7 @@
 import io
 import json
 import time
+import uuid
 from collections.abc import Callable
 from datetime import timedelta
 from uuid import uuid4
@@ -56,6 +57,7 @@ from chat.constants import (
     TABULAR_TASK_TIME_LIMIT,
     TEXT_MIME_PREFIX,
 )
+from chat.docs_subpages import importer as docs_importer
 from chat.file_generation import (
     GENERIC_TEMPLATE,
     PresentationBuildError,
@@ -213,6 +215,27 @@ def reindex_conversation_task(conversation_id: str, attachment_ids: list[str]) -
     returned `conversation_resume` tool result. Only ids cross the broker.
     """
     return rebuild_conversation_collection(conversation_id, attachment_ids)
+
+
+@app.task(ignore_result=True, soft_time_limit=600, time_limit=660)
+def import_docs_subpages_task(import_id: str, session_key: str, crawl: bool = True) -> None:
+    """Import the sub-pages of a Docs document into a conversation.
+
+    Enqueued by `importer.enqueue_import`. Only the import id and the user's
+    session key cross the broker: the importer reads the current access token
+    from the session store at each Docs call. The time limits fit 50 pages at
+    40 Docs requests a minute; the outcome is recorded on the import's items.
+
+    A run cut short never leaves a page loading, which would block the
+    conversation: its pages become retryable failures.
+    """
+    try:
+        async_to_sync(docs_importer.run_import)(uuid.UUID(import_id), session_key, crawl=crawl)
+    except SoftTimeLimitExceeded:
+        docs_importer.fail_interrupted_items(uuid.UUID(import_id))
+    except Exception:
+        docs_importer.fail_interrupted_items(uuid.UUID(import_id))
+        raise
 
 
 @app.task(
