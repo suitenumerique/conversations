@@ -56,6 +56,7 @@ and this project adheres to
 - 🐛(front) fix when the scroll-down button shows and how fast it scrolls
 - 📝(back) document the variables local uploads and feature flags need #1024
 - 🔧(helm) use the tracked LLM configuration in the local Tilt stack
+- 🐛(back) keep a conversation working past the model's image limit
 
 ### Security
 

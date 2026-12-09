@@ -20,6 +20,7 @@ def llm_configurations_fixture(settings):
             icon="base64encodediconstring",
             system_prompt="You are an amazing assistant.",
             tools=["web-search", "calculator"],
+            max_images_per_request=8,
             provider=LLMProvider(hrid="unused", base_url="https://example.com", api_key="key"),
         ),
         "model-2": LLModel(
@@ -61,6 +62,7 @@ def test_llm_configuration_view_authenticated(api_client, llm_configurations):  
                 "is_default": True,
                 "model_name": "amazing-llm",
                 "supports_image": False,
+                "max_images_per_request": 8,
             },
             {
                 "hrid": "model-2",
@@ -70,6 +72,7 @@ def test_llm_configuration_view_authenticated(api_client, llm_configurations):  
                 "is_default": False,
                 "model_name": "another-llm",
                 "supports_image": False,
+                "max_images_per_request": None,
             },
         ]
     }
