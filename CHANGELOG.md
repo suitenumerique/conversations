@@ -23,6 +23,7 @@ and this project adheres to
 
 ### Security
 
+- 🔒️(back) serve generated slide decks through the media proxy
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
 - ⬆️(front) upgrade cross-spawn to 7.1.2 (CVE-2026-137199)
 

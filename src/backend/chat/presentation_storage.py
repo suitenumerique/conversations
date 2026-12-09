@@ -10,6 +10,7 @@ from django.core.files.storage import default_storage
 import structlog
 from pydantic import BaseModel
 
+from core.file_upload.mixins import AttachmentMixin
 from core.log_fields import safe_error_fields
 
 from chat.constants import PRESENTATION_EXCHANGE_PREFIX
@@ -24,7 +25,7 @@ PPTX_EXTENSION = "pptx"
 # ``attachments/`` folder. This lets a storage lifecycle rule expire objects under
 # ``<conversation>/generated/`` without ever touching real attachments; configure
 # such a rule on the bucket, as nothing else prunes these objects.
-GENERATED_FOLDER = "generated"
+GENERATED_FOLDER = AttachmentMixin.GENERATED_FOLDER
 
 
 class DeckContent(BaseModel):
@@ -84,10 +85,11 @@ def delete_exchange(key: str) -> None:
 
 def build_object_name() -> str:
     """
-    Build a non-guessable file name, shaped as ``presentation_<hex>.pptx``.
+    Build a file name, shaped as ``presentation_<hex>.pptx``; the hex avoids
+    name collisions (access is guarded by the media proxy, not the name).
 
     The name stays fixed rather than drawn from the deck title: the title is
-    written by the deck agent, which read the documents, and the presigned URL
+    written by the deck agent, which read the documents, and the link
     that carries the name goes back to the main model.
     """
     return f"presentation_{secrets.token_hex(4)}.{PPTX_EXTENSION}"
@@ -97,16 +99,12 @@ def store_deck(conversation_id: str, blob: bytes) -> str:
     """
     Write a deck to object storage and return its key.
 
-    The deck is a one-off artifact, so no attachment row is created: it is
-    reachable through a signed, time-limited URL rather than a durable record.
-    The key is scoped to the conversation to keep the artifact tied to it, under
-    the ``generated`` prefix so a lifecycle rule can prune it (see GENERATED_FOLDER).
+    The deck is a one-off artifact, so no attachment row is created. It is
+    served through the cookie-authenticated media proxy, which accepts the
+    ``presentation_*.pptx`` names under ``generated/`` and checks the user owns
+    the conversation in the key. The key sits under the ``generated`` prefix so
+    a lifecycle rule can prune it (see GENERATED_FOLDER).
     """
-    # The last segment is not a UUID, so this key does NOT match
-    # AttachmentMixin.MEDIA_STORAGE_URL_PATTERN and cannot be served through the
-    # cookie-authenticated media proxy: the deck is reached only via the
-    # presigned URL the tool signs. Route it through the proxy and it would 403.
-    #
     # Storage may hand back a different name than requested (S3 is configured
     # with AWS_S3_FILE_OVERWRITE=False), so return the key that was written.
     return default_storage.save(

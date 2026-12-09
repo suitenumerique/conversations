@@ -42,7 +42,7 @@ def auth_get_url_params(pattern, fragment):
     Extracts URL parameters from the given fragment using the specified regex pattern.
     Raises PermissionDenied if parameters cannot be extracted.
     """
-    match = pattern.search(fragment)
+    match = pattern.fullmatch(fragment)
     try:
         return match.groupdict()
     except (ValueError, AttributeError) as exc:

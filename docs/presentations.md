@@ -47,7 +47,7 @@ brief + slide_count + source documents
       → renderer                  Markdown in each field → pptx runs, lists, tables
       → builder                   assembles the deck from the generic or user template
       → object storage (S3/MinIO) the .pptx bytes are written
-  → presigned URL                 a time-limited link is returned to the user
+  → /media/ link                  served by the media proxy, owner only
 ```
 
 When the user gives a template, `outline_user_template_task` describes its slides for
@@ -128,16 +128,17 @@ summarized only to be truncated to a few tokens.
 ## Access model
 
 The generated deck is a one-off artifact: nothing is recorded in the database. It is
-written to object storage under a conversation-scoped key and reached **only** through
-a signed, time-limited URL (15 minutes).
+written to object storage under a conversation-scoped key,
+`<conversation>/generated/presentation_<hex>.pptx`, and the tool returns the link
+`<MEDIA_BASE_URL>/media/<key>`, built like attachment URLs.
 
-The object key ends in a fixed name plus random hex (`presentation_<hex>.pptx`), not a
-UUID. This is deliberate: it does **not** match the media proxy's URL pattern
-(`AttachmentMixin.MEDIA_STORAGE_URL_PATTERN`, which requires a UUID), so the deck cannot
-be served through the cookie-authenticated media proxy and is reachable solely via the
-presigned URL. The random hex keeps the key non-guessable. The name never comes from the deck
-title: the deck agent writes it after reading the documents, and the URL goes back to
-the main model.
+Like attachments, it is served by the cookie-authenticated media proxy: nginx asks
+`media-auth`, which accepts this name shape (`AttachmentMixin.MEDIA_STORAGE_URL_PATTERN`)
+and checks the user owns the conversation in the key, then fetches the file from storage.
+The storage host never reaches the browser and the link has no time limit: it works as
+long as the object exists (a bucket lifecycle rule may prune `generated/`). Nothing else
+under `generated/` matches the pattern. The name never comes from the deck title: the
+deck agent writes it after reading the documents, and the URL goes back to the main model.
 
 ## See Also
 

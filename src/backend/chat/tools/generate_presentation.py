@@ -5,6 +5,7 @@ import html
 import json
 import secrets
 import time
+from urllib.parse import quote
 
 from django.conf import settings
 from django.core.cache import cache
@@ -19,7 +20,6 @@ from pydantic_ai.exceptions import AgentRunError
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ToolReturn, ToolReturnPart
 
 from core.file_upload.enums import AttachmentStatus
-from core.file_upload.utils import generate_retrieve_policy
 from core.log_fields import safe_error_fields
 
 from chat import models
@@ -55,10 +55,6 @@ from chat.tools.utils import (
 )
 
 logger = structlog.get_logger(__name__)
-
-# Lifetime of the download link. Longer than the default retrieve policy, which
-# is tuned for URLs the LLM reads at once: this one is for a user to click.
-DOWNLOAD_URL_EXPIRATION = 15 * 60  # 15 minutes
 
 # What the deck cannot do yet. Spelled out in the tool result so the model does
 # not claim to the user that it was done.
@@ -549,13 +545,9 @@ async def save_presentation(
     finally:
         await sync_to_async(delete_exchange)(exchange_key)
 
-    try:
-        url = await sync_to_async(generate_retrieve_policy)(
-            deck_key, expiration=DOWNLOAD_URL_EXPIRATION
-        )
-    except Exception as exc:
-        logger.exception("presentation_sign_failed")
-        raise ModelCannotRetry(TASK_ERROR_MESSAGES["store_failed"]) from exc
+    # Served by the cookie-authenticated media proxy, like attachments: the link
+    # stays on the app's domain and only works for the conversation owner.
+    url = f"{settings.MEDIA_BASE_URL or ''}{settings.MEDIA_URL}{quote(deck_key)}"
 
     logger.info(
         "presentation_saved",
@@ -566,7 +558,7 @@ async def save_presentation(
 
     return ToolReturn(
         return_value=(
-            f"{headline} Give the user this temporary download link: {url} — do not "
+            f"{headline} Give the user this download link: {url} — do not "
             "restate the deck's content.\n"
             f"Limitations: {UNSUPPORTED_REQUESTS} If the user asked for any of "
             "these, tell them plainly that it was not applied; never claim otherwise."

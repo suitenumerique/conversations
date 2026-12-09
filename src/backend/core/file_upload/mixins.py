@@ -50,9 +50,13 @@ class AttachmentMixin:
     """
 
     ATTACHMENTS_FOLDER = "attachments"
+    # Files the backend generates itself (slide decks). Only the deck name shape
+    # is served: other objects under this folder stay out of the proxy.
+    GENERATED_FOLDER = "generated"
     MEDIA_STORAGE_URL_PATTERN = re.compile(
         f"{settings.MEDIA_URL:s}(?P<pk>{UUID_REGEX:s})/"
-        f"(?P<attachment>{ATTACHMENTS_FOLDER:s}/{UUID_REGEX:s}(?:-unsafe)?{FILE_EXT_REGEX:s})$"
+        f"(?P<attachment>{ATTACHMENTS_FOLDER:s}/{UUID_REGEX:s}(?:-unsafe)?{FILE_EXT_REGEX:s}"
+        f"|{GENERATED_FOLDER:s}/presentation_[A-Za-z0-9_]{{1,64}}\\.pptx)$"
     )
 
     def malware_detection_kwargs(self, holder) -> dict:
