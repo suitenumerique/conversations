@@ -328,12 +328,21 @@ export const Chat = ({
   }, [failedIndexingIds, reindexAttachment]);
 
   const scrollToBottom = useCallback(() => {
-    if (chatContainerRef.current) {
-      chatContainerRef.current.scrollTo({
-        top: chatContainerRef.current.scrollHeight,
-        behavior: hasInitialized ? 'smooth' : 'auto',
-      });
+    const container = chatContainerRef.current;
+    if (!container) {
+      return;
     }
+    const distance =
+      container.scrollHeight - container.clientHeight - container.scrollTop;
+    container.scrollTo({
+      top: container.scrollHeight,
+      // Over more than two screens, smooth scrolling only makes the user wait.
+      // Instant scrolling feels more "snappy"
+      behavior:
+        hasInitialized && distance <= 2 * container.clientHeight
+          ? 'smooth'
+          : 'auto',
+    });
   }, [hasInitialized]);
 
   // Show error modal for upload errors
