@@ -23,7 +23,7 @@ description = "An application to chat with your own AI."
 keywords = ["Django", "AI", "Chatbot", "OpenAI", "Pydantic AI", "Conversations"]
 license = { file = "LICENSE" }
 readme = "README.md"
-requires-python = "~=3.14.6"
+requires-python = "~=3.14.10"
 dependencies = [
     "argon2-cffi==25.1.0",
     "beautifulsoup4==4.15.0",
