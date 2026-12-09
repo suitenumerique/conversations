@@ -3,6 +3,8 @@ import React, { useEffect, useState } from 'react';
 
 import { Box, Icon } from '@/components';
 
+const BOTTOM_THRESHOLD_PX = 25;
+
 interface ScrollDownProps {
   onClick: () => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -15,21 +17,48 @@ export const ScrollDown: React.FC<ScrollDownProps> = ({
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
-    const handleScroll = () => {
-      if (containerRef.current) {
-        const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
-        const isAtBottom = scrollTop + clientHeight >= scrollHeight - 25;
-        setIsVisible(!isAtBottom);
-      }
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+
+    let frame = 0;
+
+    // Shown while the end of the last message is below the fold: the empty
+    // room kept under an answer does not count.
+    const update = () => {
+      frame = 0;
+      const lastMessage = container.firstElementChild?.lastElementChild;
+      const lastContent =
+        lastMessage?.querySelector('.chatMessage')?.lastElementChild;
+      setIsVisible(
+        !!lastContent &&
+          lastContent.getBoundingClientRect().bottom >
+            container.getBoundingClientRect().bottom + BOTTOM_THRESHOLD_PX,
+      );
     };
 
-    const container = containerRef.current;
-    if (container) {
-      container.addEventListener('scroll', handleScroll, { passive: true });
-      setTimeout(handleScroll, 100);
+    // A streamed answer first grows inside the room kept for it, which
+    // resizes nothing: watch the content itself, checked once per frame.
+    const scheduleUpdate = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(update);
+      }
+    };
+    const mutationObserver = new MutationObserver(scheduleUpdate);
+    mutationObserver.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    container.addEventListener('scroll', scheduleUpdate, { passive: true });
+    scheduleUpdate();
 
-      return () => container.removeEventListener('scroll', handleScroll);
-    }
+    return () => {
+      cancelAnimationFrame(frame);
+      mutationObserver.disconnect();
+      container.removeEventListener('scroll', scheduleUpdate);
+    };
   }, [containerRef]);
 
   return (

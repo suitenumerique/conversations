@@ -36,6 +36,7 @@ and this project adheres to
 - 🔧(helm) fix the storage hostname of uploads in the local Tilt stack
 - 🐛(front) return to the requested page after login
 - 🐛(front) start a new conversation when the current one was deleted
+- 🐛(front) fix when the scroll-down button shows and how fast it scrolls
 
 ## [0.0.31] - 2026-12-01
 
