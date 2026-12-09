@@ -371,6 +371,12 @@ whose tool prefix overlaps an earlier one. A refusal is logged
 (`connector_declaration_refused`) and the connector left
 out, while the valid declarations keep working.
 
+The same refusals fail the deployment first: each one is a `chat.E101` system
+check error, so `manage.py check`, and `migrate`, which runs the checks before
+touching the database, exit with the reason. The Helm migrate job waits for the
+database with `manage.py check --tag database` only, so a bad declaration fails
+the job with its error instead of looping on "Database not ready".
+
 A second connector needs no code change: declare it, gate it with a flag, and
 users can force it once the request carries its slug (#985).
 
@@ -381,6 +387,9 @@ users can force it once the request carries its slug (#985).
 them declares data.gouv in `MCP_CONNECTORS` instead, as above, with its URL and
 timeouts, and **keeps the `datagouv` slug** so existing opt-ins, the force
 button and analytics still apply. Until then the connector is off.
+
+While any of these variables is still set, `manage.py check` and `migrate` warn
+(`chat.W101`). Remove them once data.gouv is declared.
 
 ### Forcing a connector
 

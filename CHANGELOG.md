@@ -13,6 +13,7 @@ and this project adheres to
 - ✨(back) build a ConnectorDefinition from a declaration
 - ✨(back) run several connectors in one turn
 - ✨(back) declare MCP connectors in MCP_CONNECTORS
+- ✨(back) fail the deployment on a bad connector declaration
 
 ### Changed
 

@@ -93,7 +93,7 @@ backend:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        while ! python manage.py check --database default --tag database > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
@@ -117,7 +117,7 @@ backend:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        while ! python manage.py check --database default --tag database > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
