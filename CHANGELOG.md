@@ -21,6 +21,10 @@ and this project adheres to
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
 
+### Fixed
+
+- 🐛(back) keep a conversation working past the model's image limit
+
 ### Security
 
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)

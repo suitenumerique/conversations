@@ -727,6 +727,12 @@ Each entry in `LLM_CONFIGURATIONS` accepts a `max_token_context` integer field d
 
 If a model has no `max_token_context`, all of its documents are kept `tool_call_only` regardless of size and a warning is logged on every chat turn. Setting the field accurately matters: too low and small documents get pushed to RAG-only when they could be inlined; too high and the LLM may exceed its real window.
 
+### Per-model setting: `max_images_per_request`
+
+Every image of the conversation, plus the pinned project images, is sent again on each turn, and providers reject a request holding more images than they allow (Albert: 8, HTTP 400). Set `max_images_per_request` on the model in `LLM_CONFIGURATIONS` to its provider limit: each request then carries at most that many images, the current question's first (its own attachments before the pinned project images), then the most recent ones of the conversation. A left-out image is replaced, for that request only, by a line of text naming it; the stored history keeps every image. The limit is also sent to the frontend (`/llm-configuration/`), whose input refuses to attach more images than that to one message.
+
+Leave it unset for a model with no known limit: every image is sent. If the provider still rejects a request for having too many images, the turn ends with the `model_too_many_images` error and the question is stored without its images, so the next turn works.
+
 ### Storage Configuration
 
 **RustFS (Development)**:

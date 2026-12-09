@@ -193,6 +193,12 @@ class LLModelSerializer(serializers.Serializer):  # pylint: disable=abstract-met
         required=False,
         default=False,
     )
+    max_images_per_request = serializers.IntegerField(
+        help_text="Most images the model accepts in one request, or null for no limit.",
+        allow_null=True,
+        required=False,
+        default=None,
+    )
 
     # Computed field to indicate if the model is the default model
     is_default = serializers.SerializerMethodField(

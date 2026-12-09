@@ -11,6 +11,7 @@ from pydantic import (
     BeforeValidator,
     Field,
     ImportString,
+    PositiveInt,
     field_validator,
     model_validator,
 )
@@ -148,6 +149,9 @@ class LLModel(BaseModel):
     web_search: SettingEnvValue | None = None
     concatenate_instruction_messages: bool | None = None
     max_token_context: int | None = None
+    # Most images the provider accepts in one request (Albert: 8). The oldest
+    # images of the conversation are left out past it. None: no known limit.
+    max_images_per_request: PositiveInt | None = None
     # Scales the inference-load cooldown for this model (seconds per token over
     # the threshold). Smaller for models with more GPUs allocated. Falls back to
     # the ChatCooldownSettings default_factor when unset. See chat/rate_limiting.py.

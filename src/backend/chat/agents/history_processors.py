@@ -201,6 +201,94 @@ def safe_clean_tool_history(messages: list[ModelMessage]) -> list[ModelMessage]:
         return messages
 
 
+def is_image_content(item: object) -> bool:
+    """Whether a piece of user content is an image the provider counts."""
+    if isinstance(item, ImageUrl):
+        return True
+    return isinstance(item, BinaryContent) and item.is_image
+
+
+def _image_slots(messages: list[ModelMessage]) -> list[tuple[int, int, int]]:
+    """Locate every image in user prompts, in reading order.
+
+    Each slot is (message index, part index, content index).
+    """
+    return [
+        (message_index, part_index, item_index)
+        for message_index, message in enumerate(messages)
+        if isinstance(message, ModelRequest)
+        for part_index, part in enumerate(message.parts)
+        if isinstance(part, UserPromptPart) and isinstance(part.content, (list, tuple))
+        for item_index, item in enumerate(part.content)
+        if is_image_content(item)
+    ]
+
+
+def _images_to_keep(
+    messages: list[ModelMessage], slots: list[tuple[int, int, int]], max_images: int
+) -> set[tuple[int, int, int]]:
+    """Pick the images that fit: the current turn's first, then the newest.
+
+    The current turn is the last user prompt. Its own images go first, in the
+    order they were attached, so the pinned project images that follow a
+    user's attachments are the first of that turn to be left out. Whatever
+    room remains goes to earlier turns, newest first.
+    """
+    turn_start = _find_user_turn_start(messages, len(messages) - 1)
+    current = [slot for slot in slots if turn_start is not None and slot[0] >= turn_start]
+    earlier = [slot for slot in slots if slot not in current]
+    kept = current[:max_images]
+    room = max_images - len(kept)
+    if room > 0:
+        kept += earlier[-room:]
+    return set(kept)
+
+
+def _image_placeholder(item: ImageUrl | BinaryContent, max_images: int) -> str:
+    return (
+        f"[Image '{item.identifier}' left out to stay within the model's limit of "
+        f"{max_images} images per request.]"
+    )
+
+
+def cap_images(messages: list[ModelMessage], max_images: int | None) -> list[ModelMessage]:
+    """Keep at most `max_images` images in user prompts, for one model request.
+
+    Providers reject a request carrying more images than they allow (Albert
+    stops at 8), and every image of the conversation is sent again on each
+    turn, so a conversation would otherwise break for good once it holds one
+    too many. Dropped images are replaced by a line of text saying so.
+
+    Returns new messages and leaves the given ones alone: they are the run's
+    own, which get persisted, and the history must keep every image so a later
+    turn can still pick which ones to send. `None` means no known limit.
+    """
+    if max_images is None:
+        return messages
+    slots = _image_slots(messages)
+    if len(slots) <= max_images:
+        return messages
+
+    kept = _images_to_keep(messages, slots, max_images)
+    dropped_by_part: dict[tuple[int, int], set[int]] = {}
+    for message_index, part_index, item_index in slots:
+        if (message_index, part_index, item_index) not in kept:
+            dropped_by_part.setdefault((message_index, part_index), set()).add(item_index)
+
+    capped = list(messages)
+    for (message_index, part_index), dropped in dropped_by_part.items():
+        message = capped[message_index]
+        part = message.parts[part_index]
+        content = [
+            _image_placeholder(item, max_images) if index in dropped else item
+            for index, item in enumerate(part.content)
+        ]
+        parts = list(message.parts)
+        parts[part_index] = dataclasses.replace(part, content=content)
+        capped[message_index] = dataclasses.replace(message, parts=parts)
+    return capped
+
+
 def _estimate_text_tokens(value: object) -> int:
     """Count tokens for a stringifiable value, ignoring blank content."""
     text = _stringify_message_content(value).strip()
