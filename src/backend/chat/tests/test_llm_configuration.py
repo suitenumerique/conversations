@@ -252,3 +252,30 @@ def test_llmodel_max_token_context_rejects_invalid_value():
             tools=[],
             max_token_context="abc",
         )
+
+
+def test_llmodel_max_images_per_request_defaults_to_no_limit():
+    """A model with no known image limit sends every image."""
+    model = LLModel(
+        hrid="gpt-4",
+        model_name="openai:gpt-4",
+        human_readable_name="GPT-4",
+        is_active=True,
+        system_prompt="direct",
+        tools=[],
+    )
+    assert model.max_images_per_request is None
+
+
+def test_llmodel_max_images_per_request_rejects_zero():
+    """A limit of zero images would drop the user's own attachments."""
+    with pytest.raises(ValueError):
+        LLModel(
+            hrid="gpt-4",
+            model_name="openai:gpt-4",
+            human_readable_name="GPT-4",
+            is_active=True,
+            system_prompt="direct",
+            tools=[],
+            max_images_per_request=0,
+        )

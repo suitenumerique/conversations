@@ -124,6 +124,7 @@ from chat.agents.history_processors import (
     SUMMARY_SYSTEM_PREFIX,
     SummarizationRequiredError,
     build_active_history,
+    cap_images,
     resolve_conversation_budget,
     safe_clean_tool_history,
     should_generate_conversation_summary,
@@ -136,6 +137,7 @@ from chat.clients.async_to_sync import convert_async_generator_to_sync
 from chat.clients.conversation_reindexer import reindex_conversation
 from chat.clients.error_classification import (
     EXPECTED_LLM_STATUS_CODES,
+    MODEL_TOO_MANY_IMAGES,
     resolve_llm_error_code,
     resolve_rag_error_code,
 )
@@ -352,7 +354,8 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         self.conversation_agent = ConversationAgent(
             model_hrid=self.model_hrid,
             language=self.language,
-            capabilities=_capabilities + [self._build_truncation_hooks()],
+            capabilities=_capabilities
+            + [self._build_truncation_hooks(), self._build_image_cap_hooks()],
             deps_type=ContextDeps,
         )
         # Per-turn token charge, replaced by _clean at the start of every stream.
@@ -514,7 +517,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                     for translated in translator.translate(event):
                         yield self.event_encoder.encode(translated)
             except ModelHTTPError as exc:
-                error_code = resolve_llm_error_code(exc.status_code)
+                error_code = resolve_llm_error_code(exc.status_code, exc.body)
                 if error_code is None:
                     raise
                 log = (
@@ -527,6 +530,8 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                     conversation_id=self.conversation.pk,
                 )
                 observed_stream.outcome = error_code
+                if error_code == MODEL_TOO_MANY_IMAGES:
+                    await self._trail.drop_question_images()
                 error_event = events_v4.ErrorPart(error=error_code)
                 for translated in translator.translate(error_event):
                     yield self.event_encoder.encode(translated)
@@ -661,6 +666,23 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         async def _detect_truncation(_ctx, *, request_context, response):  # pylint: disable=unused-argument
             self._last_finish_reason = response.finish_reason
             return response
+
+        return _hooks
+
+    def _build_image_cap_hooks(self) -> Hooks:
+        """Keep each model request within the model's image limit.
+
+        A hook rather than a history processor: `ProcessHistory` writes its
+        result back into the run, which is what gets persisted, and the stored
+        history must keep every image.
+        """
+        _hooks = Hooks()
+        max_images = self.model_configuration.max_images_per_request
+
+        @_hooks.on.before_model_request
+        async def _cap_images(_ctx, request_context):
+            request_context.messages = cap_images(request_context.messages, max_images)
+            return request_context
 
         return _hooks
 

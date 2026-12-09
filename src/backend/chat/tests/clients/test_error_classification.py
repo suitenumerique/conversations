@@ -38,6 +38,32 @@ def test_resolve_llm_error_code(status_code, expected):
 
 
 @pytest.mark.parametrize(
+    "body",
+    [
+        {"detail": "Total number of images exceeds the maximum allowed of 8."},
+        {"error": {"message": "Too many images in request. Max is 8."}},
+        "Too many images",
+    ],
+)
+def test_resolve_llm_error_code_spots_too_many_images(body):
+    """A 400 saying the request holds too many images gets its own code."""
+    assert resolve_llm_error_code(400, body) == "model_too_many_images"
+
+
+@pytest.mark.parametrize(
+    "status_code, body",
+    [
+        (400, {"detail": "Invalid image URL."}),
+        (400, None),
+        (500, {"detail": "Total number of images exceeds the maximum allowed of 8."}),
+    ],
+)
+def test_resolve_llm_error_code_keeps_other_errors_apart(status_code, body):
+    """Only a client error about the image count is read as one."""
+    assert resolve_llm_error_code(status_code, body) != "model_too_many_images"
+
+
+@pytest.mark.parametrize(
     "exc, expected",
     [
         (_http_error(503), "rag_busy"),
