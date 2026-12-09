@@ -20,6 +20,7 @@ and this project adheres to
 - 🔧(back) make the chat request body size limit configurable
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
+- ⬆️(back) upgrade Celery and kombu to 5.7 and redis-py to 6.4
 
 ### Security
 
