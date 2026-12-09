@@ -19,6 +19,8 @@ import tomllib
 from socket import gethostbyname, gethostname
 from urllib.parse import urlparse
 
+from django.core.exceptions import ValidationError
+from django.core.validators import DomainNameValidator
 from django.utils.functional import lazy
 
 import posthog
@@ -1122,6 +1124,32 @@ class Base(
             )
 
     @classmethod
+    def _validate_allowed_email_domains(cls):
+        """Validate the OIDC_ALLOWED_EMAIL_DOMAINS entries.
+
+        Each entry is a domain name ("example.org") or a wildcard on its
+        subdomains ("*.example.org"). A badly written entry would never match,
+        silently denying everybody, so it must fail at boot instead.
+        """
+        validator = DomainNameValidator()
+        for entry in cls.OIDC_ALLOWED_EMAIL_DOMAINS or []:
+            stripped = entry.strip()
+            if not stripped:
+                # Ignored at matching time too (e.g. a trailing comma).
+                continue
+            domain = stripped.removeprefix("*.")
+            try:
+                if domain.endswith("."):
+                    raise ValidationError("trailing dot")
+                validator(domain)
+            except ValidationError as err:
+                raise ValueError(
+                    f"OIDC_ALLOWED_EMAIL_DOMAINS entry {entry!r} is not a valid domain: "
+                    "use a domain name such as 'example.org' or '*.example.org' "
+                    "for its subdomains."
+                ) from err
+
+    @classmethod
     def _validate_staan_configuration(cls):
         """Validate the Staan web search settings.
 
@@ -1283,6 +1311,9 @@ class Base(
 
         # Staan web search configuration
         cls._validate_staan_configuration()
+
+        # Allowed email domains: a typo would deny every user at sign-in.
+        cls._validate_allowed_email_domains()
 
         # Document context budget ratio must be a fraction (0 disables full inlining,
         # 1 dedicates the entire model context to documents).

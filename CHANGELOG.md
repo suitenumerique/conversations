@@ -11,6 +11,8 @@ and this project adheres to
 ### Added
 
 - ✨(back) build a ConnectorDefinition from a declaration
+- ✨(back) run several connectors in one turn
+- ✨(back) restrict sign-in to allowed email domains
 
 ### Changed
 

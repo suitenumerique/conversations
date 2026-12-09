@@ -234,16 +234,42 @@ class UserConnector:  # pylint: disable=too-many-instance-attributes
         return definition.instructions
 
 
+def refuse_overlapping_prefixes(slugs: Collection[str]) -> None:
+    """Raise ValueError when two connectors could name the same tool.
+
+    A connector's tools reach the agent as `{slug}_{tool}`, and a slug may hold
+    underscores, so `data` with a tool `gouv_search` and `data_gouv` with a tool
+    `search` would both publish `data_gouv_search`: one connector's call would
+    silently reach the other. The tools are not known until the servers are
+    connected, so the slugs themselves must never overlap — neither equal, nor
+    one followed by `_` at the start of another.
+    """
+    # Sorted, a slug comes before every slug it prefixes, so each pair is
+    # checked one way only. Not only neighbours: `a`, `a0`, `a_b` sort that way.
+    ordered = sorted(slugs)
+    for index, slug in enumerate(ordered):
+        for other in ordered[index + 1 :]:
+            if other == slug or other.startswith(f"{slug}_"):
+                raise ValueError(
+                    f"Connectors {slug!r} and {other!r} overlap: their tool names "
+                    f"could collide under the {slug + '_'!r} prefix."
+                )
+
+
 @dataclass
 class TurnConnectors:
     """Every connector of one user's turn.
 
     Built afresh for each turn (see AIAgentService), like the connectors it
-    holds, in the order the deployment offers them.
+    holds, in the order the deployment offers them. Refuses connectors whose
+    tool prefixes overlap (see `refuse_overlapping_prefixes`).
     """
 
     connectors: list[UserConnector]
     conversation_pk: UUID
+
+    def __post_init__(self) -> None:
+        refuse_overlapping_prefixes([connector.connector_id for connector in self.connectors])
 
     def __iter__(self) -> Iterator[UserConnector]:
         return iter(self.connectors)

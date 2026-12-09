@@ -7,7 +7,7 @@ import styled from 'styled-components';
 import Icon404 from '@/assets/icons/icon-404.svg?react';
 import { Box, Icon, StyledLink, Text } from '@/components';
 import { productName } from '@/core';
-import { useAuth } from '@/features/auth';
+import { gotoLogout, useAuth } from '@/features/auth';
 import { useDocumentTitle } from '@/utils';
 
 const StyledButton = styled(Button)`
@@ -65,16 +65,28 @@ const Page = () => {
             })}
           </Text>
           <Text as="p" $textAlign="center" $maxWidth="420px" $theme="primary">
-            {t(
-              'Access requires the appropriate role for your administration. If you think this is a mistake, contact your administrator.',
-            )}
+            {t('If you think this is a mistake, contact your administrator.')}
           </Text>
 
-          <StyledLink href="/">
-            <StyledButton icon={<Icon iconName="house" $color="white" />}>
-              {t('Home')}
+          {/* A denied user is still signed in at the identity provider: logging
+              out ends that session so they can sign in with another account. */}
+          <Box $direction="row" $gap="0.8rem" $wrap="wrap" $justify="center">
+            <StyledButton
+              onClick={gotoLogout}
+              icon={<Icon iconName="logout" $color="white" />}
+            >
+              {t('Logout')}
             </StyledButton>
-          </StyledLink>
+            <StyledLink href="/">
+              <StyledButton
+                color="brand"
+                variant="tertiary"
+                icon={<Icon iconName="house" $theme="primary" />}
+              >
+                {t('Home')}
+              </StyledButton>
+            </StyledLink>
+          </Box>
         </Box>
       </Box>
     </>
