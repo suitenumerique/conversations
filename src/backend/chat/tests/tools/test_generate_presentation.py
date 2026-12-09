@@ -14,8 +14,9 @@ import re
 import uuid
 from io import BytesIO
 from unittest import mock
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
+from django.conf import settings as django_settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 
@@ -60,7 +61,6 @@ from chat.presentation_storage import GENERATED_FOLDER, build_object_name
 from chat.tokens import count_approx_tokens
 from chat.tools.exceptions import ModelCannotRetry
 from chat.tools.generate_presentation import (
-    DOWNLOAD_URL_EXPIRATION,
     MAX_SLIDE_COUNT,
     StoredPresentation,
     condense_sources,
@@ -259,9 +259,8 @@ def stored_deck(title="Sobriété énergétique", **kwargs):
 
 
 def object_key(url):
-    """Recover the S3 object key from a presigned URL."""
-    path = urlparse(url).path
-    return path.split(f"/{default_storage.bucket_name}/", 1)[1]
+    """Recover the storage key from a media proxy link."""
+    return urlparse(url).path.removeprefix(django_settings.MEDIA_URL)
 
 
 def read_deck(url):
@@ -271,8 +270,13 @@ def read_deck(url):
 
 
 @pytest.mark.asyncio
-async def test_returns_a_signed_time_limited_link():
-    """The deck is handed back as a signed URL scoped to the conversation."""
+async def test_returns_a_media_proxy_link(settings):
+    """
+    The deck is handed back as a link to the cookie-authenticated media proxy,
+    on the media host like attachments, scoped to the conversation, so the
+    storage host is never shown to the user.
+    """
+    settings.MEDIA_BASE_URL = "https://conversations.example"
     ctx, conversation, _user = await setup_context()
 
     result = await run_tool(ctx)
@@ -285,9 +289,8 @@ async def test_returns_a_signed_time_limited_link():
     # A fixed name plus a random hex: neither the deck title nor a bare UUID.
     assert re.fullmatch(r"presentation_[0-9a-f]{8}\.pptx", key.rsplit("/", 1)[1])
 
-    query = parse_qs(urlparse(url).query)
-    assert query["X-Amz-Signature"]
-    assert query["X-Amz-Expires"] == [str(DOWNLOAD_URL_EXPIRATION)]
+    assert url.startswith(f"https://conversations.example{django_settings.MEDIA_URL}")
+    assert AttachmentMixin.MEDIA_STORAGE_URL_PATTERN.search(url) is not None
 
 
 @pytest.mark.asyncio
@@ -952,25 +955,6 @@ async def test_a_slide_count_beyond_the_maximum_is_offered_for_retry():
 
     with pytest.raises(ModelRetry, match="slide_count"):
         await run_tool(ctx, slide_count=1000)
-
-
-def test_generated_key_cannot_be_served_through_the_media_proxy(settings):
-    """
-    The download must be reachable ONLY via the presigned URL, never through the
-    cookie-authenticated media proxy. The generated key lives under the
-    ``generated`` prefix with a non-UUID name, where the proxy pattern requires the
-    ``attachments`` folder and a UUID, so it deliberately fails to match.
-    """
-    conversation_pk = uuid.uuid4()
-    media_path = f"{settings.MEDIA_URL}{conversation_pk}/{GENERATED_FOLDER}/{build_object_name()}"
-
-    assert AttachmentMixin.MEDIA_STORAGE_URL_PATTERN.search(media_path) is None
-
-    # Control: a UUID-named key under the attachments folder does match, proving
-    # the pattern is otherwise live and it is the generated key that evades it.
-    attachments = AttachmentMixin.ATTACHMENTS_FOLDER
-    uuid_path = f"{settings.MEDIA_URL}{conversation_pk}/{attachments}/{uuid.uuid4()}.pptx"
-    assert AttachmentMixin.MEDIA_STORAGE_URL_PATTERN.search(uuid_path) is not None
 
 
 def test_build_object_name_hex_suffix_varies():
