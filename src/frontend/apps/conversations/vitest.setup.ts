@@ -5,3 +5,10 @@ import * as matchers from '@testing-library/jest-dom/matchers';
 import { expect } from 'vitest';
 
 expect.extend(matchers);
+
+// jsdom has no ResizeObserver, and lays nothing out for it to report anyway.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
