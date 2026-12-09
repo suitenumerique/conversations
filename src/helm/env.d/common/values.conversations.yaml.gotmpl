@@ -31,6 +31,11 @@ backend:
       secretKeyRef:
         name: secret-dev
         key: BRAVE_API_KEY
+    STAAN_API_KEY:
+      secretKeyRef:
+        name: secret-dev
+        key: STAAN_API_KEY
+        optional: true
     OIDC_STORE_REFRESH_TOKEN_KEY:
       secretKeyRef:
         name: secret-dev
@@ -87,8 +92,8 @@ backend:
     STORAGES_STATICFILES_BACKEND: django.contrib.staticfiles.storage.StaticFilesStorage
     CACHES_KEY_PREFIX: conversations-dev
     FEATURE_FLAG_WEB_SEARCH: ENABLED
+    AI_AGENT_TOOLS: web_search_staan
     FEATURE_FLAG_DOCUMENT_UPLOAD: ENABLED
-    LLM_CONFIGURATION_FILE_PATH: /app/conversations/configuration/llm/custom_llm_configuration.json
   migrate:
     command:
       - "/bin/sh"

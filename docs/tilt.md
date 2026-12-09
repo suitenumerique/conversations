@@ -45,6 +45,9 @@ Then edit `env.d/development/kube-secret`:
 | `ALBERT_API_URL` | No | Albert API URL (if using Albert provider) |
 | `ALBERT_API_KEY` | No | Albert API key |
 | `BRAVE_API_KEY` | No | Brave Search API key (web search tool) |
+| `STAAN_API_KEY` | No | Staan API key (web search tool, enabled by default in Tilt) |
+
+The backend uses the tracked `default.json` LLM configuration: one model, `AI_MODEL` (set in `src/helm/env.d/common/values.conversations.yaml.gotmpl`), served at `AI_BASE_URL`.
 
 ## Step 3 — Start the app
 
