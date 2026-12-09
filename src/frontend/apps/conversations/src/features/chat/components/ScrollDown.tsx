@@ -22,12 +22,15 @@ export const ScrollDown: React.FC<ScrollDownProps> = ({
       return;
     }
 
+    let frame = 0;
+
     // Shown while the end of the last message is below the fold: the empty
     // room kept under an answer does not count.
     const update = () => {
-      const lastContent = container.querySelector(
-        '[data-message-id]:last-child .chatMessage',
-      )?.lastElementChild;
+      frame = 0;
+      const lastMessage = container.firstElementChild?.lastElementChild;
+      const lastContent =
+        lastMessage?.querySelector('.chatMessage')?.lastElementChild;
       setIsVisible(
         !!lastContent &&
           lastContent.getBoundingClientRect().bottom >
@@ -35,16 +38,26 @@ export const ScrollDown: React.FC<ScrollDownProps> = ({
       );
     };
 
-    container.addEventListener('scroll', update, { passive: true });
-    // Fires once on observe, then whenever a streamed answer grows.
-    const resizeObserver = new ResizeObserver(update);
-    if (container.firstElementChild) {
-      resizeObserver.observe(container.firstElementChild);
-    }
+    // A streamed answer first grows inside the room kept for it, which
+    // resizes nothing: watch the content itself, checked once per frame.
+    const scheduleUpdate = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(update);
+      }
+    };
+    const mutationObserver = new MutationObserver(scheduleUpdate);
+    mutationObserver.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    container.addEventListener('scroll', scheduleUpdate, { passive: true });
+    scheduleUpdate();
 
     return () => {
-      container.removeEventListener('scroll', update);
-      resizeObserver.disconnect();
+      cancelAnimationFrame(frame);
+      mutationObserver.disconnect();
+      container.removeEventListener('scroll', scheduleUpdate);
     };
   }, [containerRef]);
 
