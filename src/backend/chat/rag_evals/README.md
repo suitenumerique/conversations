@@ -163,6 +163,16 @@ ANSSI's questions all have an answer in the guides, and are asked alone. `anssi_
 - **no_answer** (9): a question the guides don't answer. Correct when the agent says the documents do not give the answer. It is not asked without documents, and has no right document, so no retrieval scores.
 - **follow_up** (9): asked after an ANSSI question (`previous`) and its expected answer, it only makes sense in that conversation ("Et leur complexité ?"). It is judged on the expected answer of `target`, the ANSSI question it rephrases.
 
+### Summary coverage
+
+`make rag-eval-coverage RAG_EVAL_ARGS="--documents 50 --runs 3"` measures the summary tool instead of the search. It sends 10 (default), 50, 100 or 380 synthetic documents to the production `summarize_documents()`, with a real LLM and no Albert search, and asks for the exact budget each one gives. It prints one line per run and saves nothing. Run 10 documents first to see the token count.
+
+- **after_chunks**: documents whose exact budget is in their chunk summaries. A rounded budget ("9,46 M€") counts as lost.
+- **named**: documents whose commune is in the final summary, whatever the budget.
+- **in_summary**: documents whose exact budget is in the final summary.
+- **attributed**: of those, the ones where the last commune named before the budget is the right one. "X euros for Y" wordings are missed.
+- **error**: cause of a failed summary; the stages it did not reach show `-`.
+
 ### Re-index
 
 Delete `data/state/<dataset>.json`, or index under another `--index-name` and pass the same one to `make rag-eval`. The old Albert collection is not deleted. Guides already parsed with the same `RAG_DOCUMENT_PARSER` are reused from `data/parsed/<index>/`: delete that folder to parse them again, e.g. with another OCR model. Transient Albert errors are retried; after any other failure, the documents already stored are kept in `data/state/<index>.partial.json`, and indexing again resumes from there.
