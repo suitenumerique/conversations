@@ -3,6 +3,8 @@
 import logging
 from unittest import mock
 
+from django.core.files.storage import default_storage
+
 import httpx
 import pytest
 import respx
@@ -13,6 +15,7 @@ from core.factories import UserFactory
 
 from chat.factories import ChatConversationAttachmentFactory, ChatConversationFactory
 from chat.models import ChatConversation
+from chat.presentation_storage import store_deck
 
 pytestmark = pytest.mark.django_db
 
@@ -196,3 +199,18 @@ def test_delete_conversation_tolerates_s3_failure(api_client, caplog):
     assert "s3_object_delete_failed" in [
         r.msg["event"] for r in caplog.records if r.name == "chat.views.helpers"
     ]
+
+
+def test_delete_conversation_deletes_its_generated_decks(api_client):
+    """Generated decks have no attachment row but go with their conversation."""
+    conversation = ChatConversationFactory()
+    other_conversation = ChatConversationFactory(owner=conversation.owner)
+    deck_key = store_deck(str(conversation.pk), b"deck")
+    other_deck_key = store_deck(str(other_conversation.pk), b"other deck")
+    api_client.force_login(conversation.owner)
+
+    response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert not default_storage.exists(deck_key)
+    assert default_storage.exists(other_deck_key)

@@ -8,6 +8,9 @@ import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from lasuite.oidc_login.decorators import refresh_oidc_access_token
 
+from core.file_upload.mixins import AttachmentMixin
+from core.log_fields import safe_error_fields
+
 logger = structlog.get_logger(__name__)
 
 
@@ -40,3 +43,22 @@ def _bulk_delete_s3_blobs(keys):
             default_storage.delete(key)
         except BotoCoreError, ClientError, OSError:
             logger.exception("s3_object_delete_failed", key=key)
+
+
+def _delete_generated_files(conversation_ids):
+    """Best-effort S3 cleanup of the files generated in these conversations.
+
+    Generated decks have no attachment row, so the attachment-key cleanup
+    misses them: list each conversation's ``generated/`` folder instead.
+    Failures are logged, never re-raised.
+    """
+    for conversation_id in conversation_ids:
+        folder = f"{conversation_id}/{AttachmentMixin.GENERATED_FOLDER}"
+        try:
+            _dirs, names = default_storage.listdir(folder)
+        except FileNotFoundError:
+            continue  # A file system storage, where nothing was ever generated.
+        except (BotoCoreError, ClientError, OSError) as exc:
+            logger.error("generated_files_listing_failed", folder=folder, **safe_error_fields(exc))
+            continue
+        _bulk_delete_s3_blobs(f"{folder}/{name}" for name in names)

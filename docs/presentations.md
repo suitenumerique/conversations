@@ -136,8 +136,9 @@ Like attachments, it is served by the cookie-authenticated media proxy: nginx as
 `media-auth`, which accepts this name shape (`AttachmentMixin.MEDIA_STORAGE_URL_PATTERN`)
 and checks the user owns the conversation in the key, then fetches the file from storage.
 The storage host never reaches the browser and the link has no time limit: it works as
-long as the object exists (a bucket lifecycle rule may prune `generated/`). Nothing else
-under `generated/` matches the pattern. The name never comes from the deck title: the
+long as the object exists, until the conversation or its project is deleted, which
+deletes everything under its `generated/` folder. Nothing else under `generated/`
+matches the pattern. The name never comes from the deck title: the
 deck agent writes it after reading the documents, and the URL goes back to the main model.
 
 ## See Also

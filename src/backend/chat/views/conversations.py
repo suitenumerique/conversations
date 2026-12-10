@@ -38,7 +38,11 @@ from chat.rate_limiting import (
 from chat.serializers import ChatConversationRequestSerializer
 from chat.views.edit_in_docs import EditInDocsMixin
 from chat.views.filters import ProjectFilter, TitleSearchFilter
-from chat.views.helpers import _bulk_delete_s3_blobs, conditional_refresh_oidc_token
+from chat.views.helpers import (
+    _bulk_delete_s3_blobs,
+    _delete_generated_files,
+    conditional_refresh_oidc_token,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -218,9 +222,11 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         delete. The collection drop covers all per-doc Albert state in one
         call, so we do not iterate `delete_document` on each attachment here.
         S3 cleanup is needed because Django CASCADE drops attachment rows
-        without touching object storage. Markdown companions have their own
-        `.md` key; unique keys are deduplicated upfront for historical
-        companions that still share their key with the original.
+        without touching object storage; generated files, which have no
+        row, are found by listing the conversation's ``generated/`` folder.
+        Markdown companions have their own `.md` key; unique keys are
+        deduplicated upfront for historical companions that still share their
+        key with the original.
         """
         if instance.collection_id:
             try:
@@ -237,6 +243,7 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
 
         attachment_keys = set(instance.attachments.values_list("key", flat=True))
         _bulk_delete_s3_blobs(attachment_keys)
+        _delete_generated_files([instance.pk])
 
         instance.delete()
 
