@@ -152,6 +152,11 @@ class ChatCooldownSettingsAdmin(SingletonModelAdmin):
     """Admin for the ChatCooldownSettings singleton."""
 
 
+@admin.register(models.DocsSubpagesSettings)
+class DocsSubpagesSettingsAdmin(SingletonModelAdmin):
+    """Admin for the DocsSubpagesSettings singleton."""
+
+
 @admin.register(models.SiteConfiguration)
 class SiteConfigurationAdmin(SingletonModelAdmin):
     """Admin class for the SiteConfiguration model"""

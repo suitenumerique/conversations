@@ -485,6 +485,165 @@ class ChatConversationAttachment(BaseModel):
         ]
 
 
+class DocsImport(BaseModel):
+    """Sub-pages of a pasted Docs document brought into a conversation.
+
+    Filled from the selection panel, "All sub-pages" or the assistant's proposal,
+    then processed by a Celery task that crawls and snapshots each item.
+    """
+
+    class Mode(models.TextChoices):
+        """How the sub-pages to import are chosen."""
+
+        ALL = "all", "All sub-pages"
+        EXPLICIT = "explicit", "Explicit selection"
+
+    class Status(models.TextChoices):
+        """Lifecycle of an import."""
+
+        PROPOSED = "proposed", "Proposed"
+        SUPERSEDED = "superseded", "Superseded"
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+
+    conversation = models.ForeignKey(
+        ChatConversation,
+        related_name="docs_imports",
+        on_delete=models.CASCADE,
+    )
+    created_by = models.ForeignKey(
+        User,
+        related_name="docs_imports",
+        on_delete=models.CASCADE,
+    )
+    root_docs_id = models.UUIDField(help_text="Id of the pasted Docs document")
+    root_title = models.CharField(max_length=255, blank=True)
+    mode = models.CharField(max_length=16, choices=Mode.choices)
+    selection = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Explicit selection: [{"docs_id": "<uuid>", "subtree": true}]',
+    )
+    limits = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Snapshot of DocsSubpagesSettings.as_limits() when the import started",
+    )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PROPOSED)
+    proposed_at_turn = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="User turn on which the assistant proposed this import (consent guard)",
+    )
+    proposed_in_run_id = models.UUIDField(
+        null=True,
+        blank=True,
+        help_text="Run in which the assistant proposed this import (consent guard)",
+    )
+    expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="After this date, a proposal can no longer be confirmed",
+    )
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        indexes = [
+            models.Index(fields=["conversation", "root_docs_id", "status"]),
+        ]
+
+    def __str__(self):
+        return f"{self.root_title or self.root_docs_id} ({self.status})"
+
+
+class DocsImportItemManager(models.Manager):
+    """Creates import items without failing on a page the import already has."""
+
+    def add_items(self, docs_import, items):
+        """Add items to an import, ignoring pages it already holds.
+
+        A page reached twice (pasted directly and inside a subtree, or listed twice)
+        keeps its first item. Returns the import's items for the given pages, the
+        ones already there included, in position order.
+        """
+        items = list(items)
+        for item in items:
+            item.docs_import = docs_import
+            # bulk_create skips save(): validate the fields, the database
+            # resolves duplicates through the unique constraint.
+            item.full_clean(validate_unique=False, validate_constraints=False)
+        self.bulk_create(items, ignore_conflicts=True)
+        return list(
+            self.filter(
+                docs_import=docs_import,
+                docs_document_id__in=[item.docs_document_id for item in items],
+            )
+        )
+
+
+class DocsImportItem(BaseModel):
+    """One Docs sub-page of an import, and where it stands."""
+
+    class ItemState(models.TextChoices):
+        """Processing state of a sub-page; see TERMINAL_ITEM_STATES."""
+
+        PROPOSED = "proposed", "Proposed"
+        SELECTED = "selected", "Selected"
+        FETCHING = "fetching", "Fetching"
+        INDEXING = "indexing", "Indexing"
+        READY = "ready", "Ready"
+        FAILED_UNAVAILABLE = "failed_unavailable", "Docs unavailable"
+        FAILED_UNAUTHENTICATED = "failed_unauthenticated", "Docs session expired"
+        FORBIDDEN = "forbidden", "Access denied"
+        NOT_FOUND = "not_found", "Not found"
+        TOO_LARGE = "too_large", "Too large"
+        EMPTY = "empty", "Empty"
+        SKIPPED = "skipped", "Skipped"
+
+    docs_import = models.ForeignKey(
+        DocsImport,
+        related_name="items",
+        on_delete=models.CASCADE,
+    )
+    docs_document_id = models.UUIDField()
+    parent_docs_id = models.UUIDField(null=True, blank=True)
+    depth = models.PositiveSmallIntegerField(help_text="Level below the pasted document")
+    position = models.PositiveIntegerField(help_text="Breadth-first order in the Docs tree")
+    title = models.CharField(max_length=255, blank=True)
+    state = models.CharField(max_length=32, choices=ItemState.choices, default=ItemState.SELECTED)
+    failure_reason = models.CharField(max_length=64, blank=True)
+    docs_updated_at = models.DateTimeField(null=True, blank=True)
+    attachment = models.ForeignKey(
+        ChatConversationAttachment,
+        related_name="docs_import_items",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        help_text="Snapshot of the sub-page, once fetched",
+    )
+
+    objects = DocsImportItemManager()
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        ordering = ("position",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["docs_import", "docs_document_id"],
+                name="docs_import_item_unique_document",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title or self.docs_document_id} ({self.state})"
+
+
+_ItemState = DocsImportItem.ItemState
+LOADING_ITEM_STATES = frozenset(
+    {_ItemState.PROPOSED, _ItemState.SELECTED, _ItemState.FETCHING, _ItemState.INDEXING}
+)
+TERMINAL_ITEM_STATES = frozenset(_ItemState) - LOADING_ITEM_STATES
+FAILED_ITEM_STATES = frozenset({_ItemState.FAILED_UNAVAILABLE, _ItemState.FAILED_UNAUTHENTICATED})
+
+
 class ModelHealth(models.Model):
     """Append-only health status record fetched from an external provider."""
 

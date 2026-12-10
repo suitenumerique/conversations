@@ -54,6 +54,7 @@ def test_api_config(is_authenticated):
         "FEATURE_FLAGS": {
             "datagouv-connector": "enabled",
             "docs-link-fetching": "enabled",
+            "docs-subpages": "enabled",
             "document-upload": "enabled",
             "presentation-generation": "enabled",
             "web-search": "enabled",
@@ -242,6 +243,7 @@ async def test_api_config_async(is_authenticated):
         "FEATURE_FLAGS": {
             "datagouv-connector": "enabled",
             "docs-link-fetching": "enabled",
+            "docs-subpages": "enabled",
             "document-upload": "enabled",
             "presentation-generation": "enabled",
             "web-search": "enabled",
