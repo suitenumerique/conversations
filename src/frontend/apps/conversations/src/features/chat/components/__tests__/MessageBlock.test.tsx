@@ -129,10 +129,10 @@ describe('CompletedMarkdownBlock', () => {
 
 describe('StreamingMarkdownBlock', () => {
   it('closes the markers still open', () => {
-    renderWithProviders(<StreamingMarkdownBlock content="Some **bold te" />);
+    renderWithProviders(<StreamingMarkdownBlock content="Some **bold text" />);
 
     expect(screen.getByTestId('markdown-content')).toHaveTextContent(
-      'Some **bold te**',
+      'Some **bold text**',
     );
   });
 
