@@ -1,0 +1,96 @@
+{
+  "no_answer": [
+    {
+      "id": "NOANS.1",
+      "text": "Quelles sont les recommandations sur l'usage de l'IA générative par les agents publics ?"
+    },
+    {
+      "id": "NOANS.3",
+      "text": "Quel est le calendrier de transition vers la cryptographie post-quantique ?"
+    },
+    {
+      "id": "NOANS.4",
+      "text": "Comment sécuriser une flotte de drones ?"
+    },
+    {
+      "id": "NOANS.5",
+      "text": "Quelles exigences le règlement DORA impose-t-il aux banques ?"
+    },
+    {
+      "id": "NOANS.6",
+      "text": "Quels sont les niveaux de garantie définis par le règlement eIDAS ?"
+    },
+    {
+      "id": "NOANS.7",
+      "text": "Combien coûte une qualification SecNumCloud pour un prestataire ?"
+    },
+    {
+      "id": "NOANS.8",
+      "text": "Quel est le salaire moyen d'un RSSI dans la fonction publique ?"
+    },
+    {
+      "id": "NOANS.9",
+      "text": "Quel gestionnaire de mots de passe du marché est le moins cher pour 500 utilisateurs ?"
+    },
+    {
+      "id": "NOANS.10",
+      "text": "Peut-on utiliser une blockchain pour conserver les journaux d'administration ?"
+    }
+  ],
+  "follow_up": [
+    {
+      "id": "FOLLOW.1",
+      "previous": "GAUT.Q.21",
+      "target": "GAUT.Q.22",
+      "text": "Et leur complexité ?"
+    },
+    {
+      "id": "FOLLOW.2",
+      "previous": "GAUT.Q.22",
+      "target": "GAUT.Q.23",
+      "text": "Et au bout de combien de temps doivent-ils expirer ?"
+    },
+    {
+      "id": "FOLLOW.3",
+      "previous": "GAUT.Q.11",
+      "target": "GAUT.Q.12",
+      "text": "Et pour les facteurs inhérents ?"
+    },
+    {
+      "id": "FOLLOW.5",
+      "previous": "GAUT.Q.6",
+      "target": "GAUT.Q.7",
+      "text": "Et par dictionnaire ?"
+    },
+    {
+      "id": "FOLLOW.6",
+      "previous": "GNOM.Q.18",
+      "target": "GNOM.Q.19",
+      "text": "C'est autorisé sur les postes nomades ?"
+    },
+    {
+      "id": "FOLLOW.7",
+      "previous": "GNOM.Q.19",
+      "target": "GNOM.Q.20",
+      "text": "Quelles mesures complémentaires réduisent les risques ?"
+    },
+    {
+      "id": "FOLLOW.8",
+      "previous": "GWEB.Q.5",
+      "target": "GWEB.Q.6",
+      "text": "Et Web SQL Database, je peux l'utiliser ?"
+    },
+    {
+      "id": "FOLLOW.9",
+      "previous": "GSAU.Q.3",
+      "target": "GSAU.Q.4",
+      "text": "Ses serveurs doivent-ils être dans le système d'authentification de production ?"
+    },
+    {
+      "id": "FOLLOW.10",
+      "previous": "GESS.Q.22",
+      "target": "GESS.Q.23",
+      "text": "Et comment protéger leur annuaire ?"
+    }
+  ]
+}
