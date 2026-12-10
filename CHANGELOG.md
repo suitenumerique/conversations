@@ -39,6 +39,7 @@ and this project adheres to
 - ⬆️(front) upgrade cross-spawn to 7.1.2 (CVE-2026-137199)
 - 🔒️(back) serve generated slide decks through the media proxy
 - ⬆️(back) upgrade lxml-html-clean to 0.4.7 (CVE-2026-141555, 141556)
+- ⬆️(front) upgrade minimatch, vitest, glob and other dev deps for CVEs
 
 ## [0.0.31] - 2026-12-01
 

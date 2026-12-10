@@ -76,7 +76,7 @@
     "typescript": "*",
     "vite": "8.3.8",
     "vite-plugin-svgr": "5.2.0",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "resolutions": {
     "@types/react": "19.3.0",
