@@ -40,6 +40,7 @@ and this project adheres to
 - 🐛(front) start a new conversation when the current one was deleted
 - 📝(back) document the variables local uploads and feature flags need #1024
 - 🔧(helm) use the tracked LLM configuration in the local Tilt stack
+- 🐛(back) delete generated decks with their conversation
 
 ## [0.0.31] - 2026-12-01
 

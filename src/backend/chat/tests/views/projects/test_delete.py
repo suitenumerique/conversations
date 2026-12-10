@@ -3,6 +3,8 @@
 import logging
 from unittest import mock
 
+from django.core.files.storage import default_storage
+
 import httpx
 import pytest
 import respx
@@ -18,6 +20,7 @@ from chat.factories import (
     ChatProjectFactory,
 )
 from chat.models import ChatConversation, ChatProject
+from chat.presentation_storage import store_deck
 
 pytestmark = pytest.mark.django_db
 
@@ -231,3 +234,16 @@ def test_delete_project_tolerates_s3_failure(api_client, caplog):
     assert "s3_object_delete_failed" in [
         r.msg["event"] for r in caplog.records if r.name == "chat.views.helpers"
     ]
+
+
+def test_delete_project_deletes_generated_decks_of_its_conversations(api_client):
+    """The bulk conversation delete must not leave the conversations' decks behind."""
+    project = ChatProjectFactory()
+    conversation = ChatConversationFactory(owner=project.owner, project=project)
+    deck_key = store_deck(str(conversation.pk), b"deck")
+    api_client.force_login(project.owner)
+
+    response = api_client.delete(f"/api/v1.0/projects/{project.pk}/")
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert not default_storage.exists(deck_key)

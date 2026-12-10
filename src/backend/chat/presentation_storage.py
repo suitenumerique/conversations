@@ -20,11 +20,10 @@ logger = structlog.get_logger(__name__)
 
 PPTX_EXTENSION = "pptx"
 
-# Generated decks are ephemeral, one-off artifacts with no attachment row to back
-# them, so they live under a dedicated prefix rather than the durable
-# ``attachments/`` folder. This lets a storage lifecycle rule expire objects under
-# ``<conversation>/generated/`` without ever touching real attachments; configure
-# such a rule on the bucket, as nothing else prunes these objects.
+# Generated decks are one-off artifacts with no attachment row to back them, so
+# they live under a dedicated prefix rather than the ``attachments/`` folder.
+# Deleting the conversation (or its project) lists and deletes everything under
+# ``<conversation>/generated/``, as the attachment-key cleanup cannot see them.
 GENERATED_FOLDER = AttachmentMixin.GENERATED_FOLDER
 
 
@@ -103,7 +102,7 @@ def store_deck(conversation_id: str, blob: bytes) -> str:
     served through the cookie-authenticated media proxy, which accepts the
     ``presentation_*.pptx`` names under ``generated/`` and checks the user owns
     the conversation in the key. The key sits under the ``generated`` prefix so
-    a lifecycle rule can prune it (see GENERATED_FOLDER).
+    it is deleted with its conversation (see GENERATED_FOLDER).
     """
     # Storage may hand back a different name than requested (S3 is configured
     # with AWS_S3_FILE_OVERWRITE=False), so return the key that was written.

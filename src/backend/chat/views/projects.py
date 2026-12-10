@@ -13,7 +13,7 @@ from core.api.viewsets import Pagination
 from chat import models, serializers
 from chat.rate_limiting import ProjectCreateDailyThrottle, ProjectCreateHourlyThrottle
 from chat.views.filters import TitleSearchFilter
-from chat.views.helpers import _bulk_delete_s3_blobs
+from chat.views.helpers import _bulk_delete_s3_blobs, _delete_generated_files
 
 logger = structlog.get_logger(__name__)
 
@@ -86,7 +86,8 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
 
         S3 blobs for both project-level and child-conversation attachments are
         cleaned up before the DB cascade runs, since Django CASCADE drops
-        attachment rows without touching object storage. Markdown companions
+        attachment rows without touching object storage. Generated files of
+        the child conversations are cleaned up too. Markdown companions
         have their own `.md` key; unique keys are deduplicated for historical
         companions that still share their key with the original.
         """
@@ -115,6 +116,7 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
                 conversation__project=instance
             ).values_list("key", flat=True)
         )
+        _delete_generated_files(instance.conversations.values_list("pk", flat=True))
         instance.conversations.all().delete()
         if instance.collection_id:
             try:
