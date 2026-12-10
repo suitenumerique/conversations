@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) run several connectors in one turn
 - ✨(back) restrict sign-in to allowed email domains
 - ✨(back) add a RAG eval of the agent on documents (make rag-eval)
+- ✨(back) add a summary coverage eval (make rag-eval-coverage)
 
 ### Changed
 
