@@ -792,6 +792,24 @@ class Base(
         environ_name="RAG_DOCUMENT_SEARCH_BACKEND",
         environ_prefix=None,
     )
+    # Albert search of documents and of Brave web search pages: no method runs semantic
+    # search. An empty threshold sends none, which lexical and hybrid need, as their
+    # scores are not cosine similarities.
+    RAG_SEARCH_METHOD = values.Value(
+        None,
+        environ_name="RAG_SEARCH_METHOD",
+        environ_prefix=None,
+    )
+    RAG_SEARCH_SCORE_THRESHOLD = values.Value(
+        "0.6",
+        environ_name="RAG_SEARCH_SCORE_THRESHOLD",
+        environ_prefix=None,
+    )
+    RAG_SEARCH_RESULTS_COUNT = values.PositiveIntegerValue(
+        default=4,
+        environ_name="RAG_SEARCH_RESULTS_COUNT",
+        environ_prefix=None,
+    )
     RAG_DOCUMENT_PARSER = values.Value(
         "chat.agent_rag.document_converter.parser.AlbertParser",
         environ_name="RAG_DOCUMENT_PARSER",

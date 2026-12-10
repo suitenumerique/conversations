@@ -18,6 +18,7 @@ and this project adheres to
 
 - ♻️(back) replace DataGouvConnector with a generic UserConnector
 - 🔧(back) make the chat request body size limit configurable
+- 🔧(back) set the document search method, threshold and result count by env
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
 - ⚡️(chat) send only the new message, not the whole conversation
