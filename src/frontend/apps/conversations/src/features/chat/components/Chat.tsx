@@ -1340,8 +1340,8 @@ export const Chat = ({
             $gap="6px"
             $width="100%"
             $maxWidth="var(--chat-content-max-width, 750px)"
-            $margin={{ all: 'auto', top: 'base', bottom: '0' }}
-            $padding={{ left: '13px', bottom: 'md' }}
+            $margin={{ all: 'auto', top: '0', bottom: '0' }}
+            $padding={{ left: '12px', bottom: 'md' }}
             $css={`
               ${streamingMessageHeight ? `min-height: ${streamingMessageHeight}px;` : 'auto'}
             `}

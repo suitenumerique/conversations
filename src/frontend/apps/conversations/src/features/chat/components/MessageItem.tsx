@@ -502,6 +502,17 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
     ></Button>
   );
 
+  // The answer exists, empty, as soon as the stream opens. Until it has
+  // something to show, the chat's own loader stands in its place.
+  if (
+    message.role === 'assistant' &&
+    isLastMessage &&
+    status === 'submitted' &&
+    !hasAssistantOutput
+  ) {
+    return null;
+  }
+
   return (
     <Box
       data-message-id={message.id}
@@ -631,7 +642,6 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
                 $maxWidth="var(--chat-content-max-width, 750px)"
                 $margin={{
                   all: 'auto',
-                  top: 'base',
                   bottom: 'md',
                 }}
               >

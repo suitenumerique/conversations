@@ -737,6 +737,22 @@ describe('MessageItem', () => {
         screen.getByTestId('assistant-message-content'),
       ).toBeInTheDocument();
     });
+
+    it('leaves an answer with nothing yet to the chat loader while submitted', async () => {
+      await act(async () => {
+        renderWithProviders(
+          <MessageItem
+            {...defaultProps}
+            message={{ ...defaultProps.message, parts: [] }}
+            isLastMessage={true}
+            isLastAssistantMessage={true}
+            status="submitted"
+          />,
+        );
+      });
+
+      expect(screen.queryByTestId('msg-1')).not.toBeInTheDocument();
+    });
   });
 
   describe('thinking loader', () => {

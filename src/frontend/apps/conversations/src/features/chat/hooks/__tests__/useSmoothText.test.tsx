@@ -33,7 +33,8 @@ describe('useSmoothText', () => {
     );
     rerender({ text: ANSWER });
 
-    expect(result.current).toBe('');
+    // The first word shows at once.
+    expect(result.current).toBe('The');
 
     advance(50);
     const partial = result.current;

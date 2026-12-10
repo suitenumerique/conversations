@@ -40,6 +40,8 @@ and this project adheres to
 - 🐛(front) start a new conversation when the current one was deleted
 - 📝(back) document the variables local uploads and feature flags need #1024
 - 🐛(front) bring the first question sent after a reload to the top
+- 🐛(front) keep the loader under the question until the answer starts
+- 🐛(front) render one-line display formulas after a list or a quote
 - 🔧(helm) use the tracked LLM configuration in the local Tilt stack
 
 ## [0.0.31] - 2026-12-01

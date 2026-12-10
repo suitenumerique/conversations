@@ -46,5 +46,7 @@ export const useSmoothText = (text: string, isStreaming: boolean): string => {
     return () => cancelAnimationFrame(frame);
   }, [text]);
 
-  return text.slice(0, shownLength);
+  // The first word shows as soon as it is in, not a frame after the loader
+  // has gone.
+  return text.slice(0, Math.max(shownLength, endOfWord(text, 0)));
 };

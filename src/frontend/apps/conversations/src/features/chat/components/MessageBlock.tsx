@@ -12,6 +12,7 @@ import { useCunninghamTheme } from '@/cunningham';
 import { CodeBlock } from '@/features/chat/components/CodeBlock';
 import { CODE_COLORS } from '@/features/chat/utils/codeColors';
 import { rehypeFadeInWords } from '@/features/chat/utils/rehypeFadeInWords';
+import { splitOneLineDisplayMath } from '@/features/chat/utils/splitOneLineDisplayMath';
 import { trimUnfinishedMarkdown } from '@/features/chat/utils/trimUnfinishedMarkdown';
 
 // Memoized markdown plugins - created once at module level
@@ -101,7 +102,7 @@ export const CompletedMarkdownBlock = React.memo(
         rehypePlugins={rehypePlugins}
         components={MARKDOWN_COMPONENTS}
       >
-        {content}
+        {splitOneLineDisplayMath(content)}
       </Markdown>
     );
   },
@@ -146,6 +147,9 @@ export const StreamingMarkdownBlock = ({ content }: { content: string }) => (
     rehypePlugins={STREAMING_REHYPE_PLUGINS}
     components={STREAMING_COMPONENTS}
   >
-    {remend(trimUnfinishedMarkdown(content), REMEND_OPTIONS)}
+    {remend(
+      splitOneLineDisplayMath(trimUnfinishedMarkdown(content)),
+      REMEND_OPTIONS,
+    )}
   </Markdown>
 );
