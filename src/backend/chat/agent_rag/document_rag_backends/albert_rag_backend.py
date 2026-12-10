@@ -220,7 +220,7 @@ class AlbertRagBackend(BaseRagBackend):  # pylint: disable=too-many-instance-att
     def _build_search_payload(
         self,
         query: str,
-        results_count: int,
+        results_count: Optional[int],
         document_name: Optional[str],
         document_id: Optional[str],
     ) -> dict:
@@ -235,9 +235,12 @@ class AlbertRagBackend(BaseRagBackend):  # pylint: disable=too-many-instance-att
         payload: dict = {
             "collection_ids": self.get_all_collection_ids(),  # might raise RuntimeError
             "query": query,
-            "score_threshold": 0.6,
-            "limit": results_count,
+            "limit": results_count or settings.RAG_SEARCH_RESULTS_COUNT,
         }
+        if settings.RAG_SEARCH_METHOD:
+            payload["method"] = settings.RAG_SEARCH_METHOD
+        if settings.RAG_SEARCH_SCORE_THRESHOLD:
+            payload["score_threshold"] = float(settings.RAG_SEARCH_SCORE_THRESHOLD)
         if document_id:
             payload["document_ids"] = [int(document_id)]
         elif document_name:
@@ -285,7 +288,7 @@ class AlbertRagBackend(BaseRagBackend):  # pylint: disable=too-many-instance-att
     def search(
         self,
         query: str,
-        results_count: int = 4,
+        results_count: Optional[int] = None,
         document_name: Optional[str] = None,
         document_id: Optional[str] = None,
         **kwargs,
@@ -300,7 +303,7 @@ class AlbertRagBackend(BaseRagBackend):  # pylint: disable=too-many-instance-att
     async def asearch(
         self,
         query: str,
-        results_count: int = 4,
+        results_count: Optional[int] = None,
         document_name: Optional[str] = None,
         document_id: Optional[str] = None,
         **kwargs,

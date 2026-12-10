@@ -78,6 +78,26 @@ def test_search_without_filter_does_not_send_metadata_filters(albert_backend):
 
 
 @respx.mock
+def test_search_payload_follows_the_search_settings(albert_backend, settings):
+    """The defaults send production's threshold and count; the settings override them."""
+    respx.post(SEARCH_URL).mock(
+        return_value=httpx.Response(200, json=_one_result_albert_response())
+    )
+
+    albert_backend.search("any query")
+    settings.RAG_SEARCH_METHOD = "hybrid"
+    settings.RAG_SEARCH_SCORE_THRESHOLD = ""
+    settings.RAG_SEARCH_RESULTS_COUNT = 8
+    albert_backend.search("any query")
+
+    default, overridden = (json.loads(call.request.content) for call in respx.calls)
+    assert (default["score_threshold"], default["limit"]) == (0.6, 4)
+    assert "method" not in default
+    assert (overridden["method"], overridden["limit"]) == ("hybrid", 8)
+    assert "score_threshold" not in overridden
+
+
+@respx.mock
 def test_search_with_filter_sends_metadata_filters(albert_backend):
     """document_name -> request body carries the metadata_filters dict."""
     respx.post(SEARCH_URL).mock(
