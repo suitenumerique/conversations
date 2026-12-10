@@ -13,6 +13,7 @@ and this project adheres to
 - ✨(back) build a ConnectorDefinition from a declaration
 - ✨(back) run several connectors in one turn
 - ✨(back) restrict sign-in to allowed email domains
+- ✨(back) add a RAG eval of the agent on documents (make rag-eval)
 
 ### Changed
 
