@@ -18,7 +18,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from chat.agents import base
 from chat.llm_configuration import LLModel, LLMProvider
 from chat.management.commands import rag_eval_run
-from chat.rag_evals import agent_run, anssi, service_public, storage
+from chat.rag_evals import agent_run, anssi, communes, service_public, storage
 from chat.rag_evals.base import Question
 from chat.rag_evals.indexing import IndexState
 from chat.rag_evals.storage import load_run
@@ -302,6 +302,65 @@ def test_our_questions_judge_refusals_and_follow_ups(models, tmp_path, monkeypat
     assert any(agent_run.NO_ANSWER_RUBRIC in prompt for prompt in prompts)
     (faithful,) = [p for p in prompts if agent_run.FAITHFUL_RUBRIC in p and "Et lui" in p]
     assert "Un facteur est un élément." in faithful
+
+
+def _millions(amount):
+    return f"{amount / 1_000_000:.2f} M€".replace(".", ",")
+
+
+@respx.mock
+def test_communes_answers_are_scored_without_a_judge(models, tmp_path, monkeypatch):
+    """Every file is listed; a question naming a file is searched in that file only. Each
+    question is scored on its type's checks, with no judge and no answer from memory."""
+    corpus = communes.documents()
+    ids = {document.name: str(100 + index) for index, document in enumerate(corpus)}
+    by_id = {rag_id: document for document, rag_id in zip(corpus, ids.values(), strict=True)}
+    monkeypatch.setattr(rag_eval_run, "load_state", _state(ids))
+
+    def search(request):
+        """Albert returns the text of the document the search is restricted to, if any."""
+        document_ids = json.loads(request.content).get("document_ids") or []
+        return _results(
+            *(_chunk(by_id[str(rag_id)].name, by_id[str(rag_id)].text) for rag_id in document_ids)
+        )
+
+    respx.post(SEARCH_URL).mock(side_effect=search)
+
+    async def agent_model(messages, _info):
+        question = messages[0].parts[-1].content
+        named = [d for d in corpus if d.name in question or d.commune in question]
+        if isinstance(messages[-1].parts[-1], UserPromptPart):
+            listed = _listed_documents(messages)
+            assert len(listed) == len(corpus)
+            arguments = {"query": question}
+            scoped = [doc["document_id"] for doc in listed if doc["title"] in question]
+            if scoped:
+                arguments["document_id"] = scoped[0]
+            yield {0: DeltaToolCall("document_search_rag", json.dumps(arguments))}
+        else:
+            yield " ; ".join(f"{d.commune} : {_millions(d.amount)}" for d in named)
+
+    _use_agent(monkeypatch, models, agent_model)
+    out = StringIO()
+
+    call_command("rag_eval_run", "--dataset", "communes", "--questions", "6", stdout=out)
+
+    assert models["prompts"] == []
+    answers = _saved_answers(tmp_path)
+    assert answers["dataset"] == "communes"
+    results = {result["question_id"]: result for result in answers["results"]}
+    assert {r["type"] for r in results.values()} == set(communes.SCORES)
+    for result in results.values():
+        assert tuple(result["verdicts"]) == communes.SCORES[result["type"]]
+    scoped = results["scoped-03"]
+    assert scoped["verdicts"] == {"right_document": True, "correct": True, "no_foreign": True}
+    (scoped_search,) = scoped["searches"]
+    assert scoped_search["document_id"] is not None
+    assert scoped["gold_ref"] == ""
+    # Unscoped searches return nothing here, and the agent answers each budget rounded.
+    assert results["list-24"]["verdicts"] == {"all_found": False, "all_attributed": True}
+    assert results["derived-05"]["verdicts"] == {"result": False, "ingredients": True}
+    assert "right_document" in out.getvalue()
 
 
 @respx.mock

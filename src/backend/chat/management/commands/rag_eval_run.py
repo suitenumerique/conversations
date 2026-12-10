@@ -75,7 +75,9 @@ class Command(BaseCommand):
         try:
             state = load_state(index_name)
             questions = _sample(load_questions(dataset), options["questions"])
-            gold_passages = load_gold_passages(questions, index_name)
+            gold_passages = (
+                {} if dataset == "communes" else load_gold_passages(questions, index_name)
+            )
         except FileNotFoundError as error:
             raise CommandError(
                 f'{error} (run make rag-eval-index RAG_EVAL_ARGS="--dataset {dataset}" first, '

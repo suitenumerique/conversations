@@ -15,6 +15,7 @@ and this project adheres to
 - ✨(back) restrict sign-in to allowed email domains
 - ✨(back) add a RAG eval of the agent on documents (make rag-eval)
 - ✨(back) add a summary coverage eval (make rag-eval-coverage)
+- ✨(back) add scoped and multi-document questions to the RAG eval
 
 ### Changed
 

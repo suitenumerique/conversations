@@ -2,9 +2,9 @@
 
 The agent answers with the production search tool and settings on the eval collection.
 Retrieval is scored on the chunks its own searches returned. The answer is judged for
-`anssi`, and not scored for `service-public`, which has no expected answer. For `anssi`,
-a second agent without documents answers too: what it already knows does not come from
-the search.
+`anssi`, checked for `communes`, and not scored for `service-public`, which has no
+expected answer. For `anssi`, a second agent without documents answers too: what it
+already knows does not come from the search.
 """
 
 import asyncio
@@ -39,6 +39,7 @@ from chat.agents.conversation import ConversationAgent
 from chat.clients.pydantic_ai import ATTACHED_DOCUMENTS_NOTE
 from chat.document_context_builder import build_documents_listing, render_listing
 from chat.models import ChatConversationAttachment
+from chat.rag_evals import communes
 from chat.rag_evals.base import DATA_DIR, Question
 from chat.rag_evals.indexing import IndexState
 from chat.rag_evals.metrics import QuestionResult
@@ -67,6 +68,8 @@ FAITHFUL_RUBRIC = (
     "the input or its previous answer, if any, even if it is true in the real world. Saying "
     "that the passages do not give the information is faithful."
 )
+
+type AnyQuestion = Question | communes.CommuneQuestion
 
 
 @dataclass(frozen=True)
@@ -243,7 +246,7 @@ class _Verdicts:
     memory_usage: object = None
 
 
-type _Score = Callable[[Question, object, list[Search]], Awaitable[_Verdicts]]
+type _Score = Callable[[AnyQuestion, object, list[Search]], Awaitable[_Verdicts]]
 
 
 def _judged(memory_agent: ConversationAgent, judge) -> _Score:
@@ -280,16 +283,28 @@ def _judged(memory_agent: ConversationAgent, judge) -> _Score:
     return score
 
 
+def _checked(attachments: list[ChatConversationAttachment]) -> _Score:
+    """Check the answer on the communes question type's scores: the values are invented."""
+    refs = {str(attachment.id): attachment.file_name for attachment in attachments}
+
+    async def score(question: communes.CommuneQuestion, run, searches: list[Search]) -> _Verdicts:
+        scoped = {refs[s.document_id] for s in searches if s.document_id in refs}
+        chunks = [chunk for s in searches for chunk in zip(s.refs, s.contents, strict=True)]
+        return _Verdicts(verdicts=communes.score(question, run.output, scoped, chunks), reasons={})
+
+    return score
+
+
 async def _not_scored(_question, _run, _searches) -> _Verdicts:
     return _Verdicts(verdicts={}, reasons={})
 
 
 async def _run_question(
-    question: Question, agent: ConversationAgent, deps, score: _Score
+    question: AnyQuestion, agent: ConversationAgent, deps, score: _Score
 ) -> QuestionRun:
     start = time.perf_counter()
     try:
-        run = await _stream(agent, question.text, question.previous, deps)
+        run = await _stream(agent, question.text, getattr(question, "previous", None), deps)
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 404:
             raise EvalCollectionMissingError(
@@ -303,7 +318,8 @@ async def _run_question(
     return QuestionRun(
         question_id=question.id,
         type=question.type,
-        gold_ref=question.gold_ref,
+        # Communes questions are scored on their own checks, retrieval included.
+        gold_ref=getattr(question, "gold_ref", ""),
         answer=run.output,
         memory_answer=scored.memory_answer,
         searches=searches,
@@ -317,7 +333,7 @@ async def _run_question(
 
 async def run_questions(
     dataset: str,
-    questions: list[Question],
+    questions: list[AnyQuestion],
     collection_id: str,
     attachments: list[ChatConversationAttachment],
 ) -> tuple[list[QuestionRun], dict[str, BaseException]]:
@@ -330,11 +346,13 @@ async def run_questions(
     deps = _search_deps(collection_id, attachments)
     if dataset == "anssi":
         score = _judged(ConversationAgent(model_hrid=model_hrid, language="fr"), _judge_model())
+    elif dataset == "communes":
+        score = _checked(attachments)
     else:
         score = _not_scored
     semaphore = asyncio.Semaphore(CONCURRENCY)
 
-    async def limited(question: Question) -> QuestionRun:
+    async def limited(question: AnyQuestion) -> QuestionRun:
         async with semaphore:
             return await _run_question(question, agent, deps, score)
 
