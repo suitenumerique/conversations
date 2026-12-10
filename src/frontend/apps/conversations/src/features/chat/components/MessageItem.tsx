@@ -19,7 +19,7 @@ import { AttachmentList } from '@/features/chat/components/AttachmentList';
 import { FeedbackButtons } from '@/features/chat/components/FeedbackButtons';
 import {
   CompletedMarkdownBlock,
-  RawTextBlock,
+  StreamingMarkdownBlock,
 } from '@/features/chat/components/MessageBlock';
 import { MessageEnergyIndicator } from '@/features/chat/components/MessageEnergyIndicator';
 import { MoreActionsButton } from '@/features/chat/components/MoreActionsButton';
@@ -27,6 +27,7 @@ import { SummarizationError } from '@/features/chat/components/SummarizationErro
 import { SummarizationProgress } from '@/features/chat/components/SummarizationProgress';
 import { ToolInvocationItem } from '@/features/chat/components/ToolInvocationItem';
 import { TruncatedResponseMessage } from '@/features/chat/components/TruncatedResponseMessage';
+import { useSmoothText } from '@/features/chat/hooks/useSmoothText';
 import { getMessageCo2Impact } from '@/features/chat/utils/getMessageCo2Impact';
 import { getMessageText } from '@/features/chat/utils/getMessageText';
 import { isMessageInterrupted } from '@/features/chat/utils/isMessageInterrupted';
@@ -63,7 +64,7 @@ const BlocksList = React.memo(
       {blocks.map((block, index) => (
         <CompletedMarkdownBlock key={index} content={block} />
       ))}
-      {pending && <RawTextBlock content={pending} />}
+      {pending && <StreamingMarkdownBlock content={pending} />}
     </>
   ),
   (prev, next) => {
@@ -129,7 +130,7 @@ export const splitIntoBlocks = (content: string): string[] => {
 
 /**
  * Splits streaming content into completed blocks (safe and ready to render as markdown)
- * + a pending content (still being streamed, rendered as raw text).
+ * + a pending content (still being streamed, repaired before it is rendered).
  *
  * A block is considered completed when followed by a double newline.
  * Each block is returned separately to enable independent memoization.
@@ -435,17 +436,23 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
     !hasToolLoader &&
     !isSummarizationBarVisible;
 
+  // While a new turn is submitted, the previous answer is still the last
+  // assistant message, but it is complete.
+  const isStreamingAnswer = isCurrentlyStreaming && isLastMessage;
+  const shownText = useSmoothText(textContent, isStreamingAnswer);
+  const isRevealing = isStreamingAnswer || shownText !== textContent;
+
   // Memoize the streaming content split to avoid recreating components in JSX
   const { completedBlocks, pending } = React.useMemo(() => {
     // When not streaming, everything is completed as a single block array
-    if (!isCurrentlyStreaming) {
+    if (!isRevealing) {
       return {
-        completedBlocks: splitIntoBlocks(textContent),
+        completedBlocks: splitIntoBlocks(shownText),
         pending: '',
       };
     }
-    return splitStreamingContent(textContent);
-  }, [isCurrentlyStreaming, textContent]);
+    return splitStreamingContent(shownText);
+  }, [isRevealing, shownText]);
 
   const handleCopy = React.useCallback(() => {
     const html = contentRef.current?.innerHTML;
@@ -494,6 +501,17 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
       className="c__button--neutral action-chat-button"
     ></Button>
   );
+
+  // The answer exists, empty, as soon as the stream opens. Until it has
+  // something to show, the chat's own loader stands in its place.
+  if (
+    message.role === 'assistant' &&
+    isLastMessage &&
+    status === 'submitted' &&
+    !hasAssistantOutput
+  ) {
+    return null;
+  }
 
   return (
     <Box
@@ -586,7 +604,6 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
                     ))}
                   </Text>
                 ) : (
-                  // Render completed blocks as markdown, pending block as plain text
                   <BlocksList blocks={completedBlocks} pending={pending} />
                 )}
               </Box>
@@ -625,7 +642,6 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
                 $maxWidth="var(--chat-content-max-width, 750px)"
                 $margin={{
                   all: 'auto',
-                  top: 'base',
                   bottom: 'md',
                 }}
               >
@@ -703,6 +719,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
               has one, the last assistant message is the previous answer. */}
           {message.role === 'assistant' &&
             hasAssistantOutput &&
+            !isRevealing &&
             !(
               isLastAssistantMessage &&
               (status === 'streaming' ||

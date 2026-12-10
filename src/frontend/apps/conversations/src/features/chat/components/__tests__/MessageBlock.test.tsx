@@ -3,11 +3,14 @@ import { CunninghamProvider } from '@gouvfr-lasuite/cunningham-react';
 import { act, render, screen } from '@testing-library/react';
 import { Suspense } from 'react';
 
-import { CompletedMarkdownBlock, RawTextBlock } from '../MessageBlock';
+import {
+  CompletedMarkdownBlock,
+  StreamingMarkdownBlock,
+} from '../MessageBlock';
 
 // Mock react-markdown (ESM module not compatible with Jest)
 vi.mock('react-markdown', () => ({
-  MarkdownHooks: ({ children }: { children: string }) => {
+  default: ({ children }: { children: string }) => {
     // Simple mock that renders markdown-like content
     // This tests the component integration, not the markdown parsing itself
     return <div data-testid="markdown-content">{children}</div>;
@@ -38,7 +41,7 @@ const renderWithProviders = (ui: React.ReactNode) => {
 };
 
 describe('CompletedMarkdownBlock', () => {
-  it('renders content through MarkdownHooks', async () => {
+  it('renders content through Markdown', async () => {
     await act(async () => {
       renderWithProviders(<CompletedMarkdownBlock content="Hello world" />);
     });
@@ -124,48 +127,39 @@ describe('CompletedMarkdownBlock', () => {
   });
 });
 
-describe('RawTextBlock', () => {
-  it('renders plain text content', () => {
-    renderWithProviders(<RawTextBlock content="Raw text content" />);
+describe('StreamingMarkdownBlock', () => {
+  it('closes the markers still open', () => {
+    renderWithProviders(<StreamingMarkdownBlock content="Some **bold text" />);
 
-    expect(screen.getByText('Raw text content')).toBeInTheDocument();
+    expect(screen.getByTestId('markdown-content')).toHaveTextContent(
+      'Some **bold text**',
+    );
   });
 
-  it('preserves whitespace and newlines', () => {
+  it('shows a link as text until its URL is complete', () => {
     renderWithProviders(
-      <RawTextBlock content="Line 1\n  Indented line\nLine 3" />,
+      <StreamingMarkdownBlock content="See [the docs](https://exa" />,
     );
 
-    const textElement = screen.getByText(/Line 1/);
-    expect(textElement).toHaveStyle('white-space: pre-wrap');
+    expect(screen.getByTestId('markdown-content')).toHaveTextContent(
+      /^See the docs$/,
+    );
   });
 
-  it('renders as a div element', () => {
-    renderWithProviders(<RawTextBlock content="Test content" />);
-
-    const element = screen.getByText('Test content');
-    // Text component renders with as="div", check it's in the DOM
-    expect(element).toBeInTheDocument();
-  });
-
-  it('does not parse markdown syntax', () => {
-    renderWithProviders(<RawTextBlock content="**not bold** *not italic*" />);
-
-    // Should render the raw markdown syntax, not parsed
-    expect(screen.getByText('**not bold** *not italic*')).toBeInTheDocument();
-  });
-
-  it('handles empty content', () => {
-    const { container } = renderWithProviders(<RawTextBlock content="" />);
-
-    expect(container).toBeInTheDocument();
-  });
-
-  it('handles content with code fence markers', () => {
+  it('holds back a table until its delimiter row is complete', () => {
     renderWithProviders(
-      <RawTextBlock content="```python\npsquares = [x**2 for x in range(10)]" />,
+      <StreamingMarkdownBlock content={'Options:\n| A | B |\n|---|-'} />,
     );
 
-    expect(screen.getByText(/```python/)).toBeInTheDocument();
+    expect(screen.getByTestId('markdown-content')).toHaveTextContent(
+      /^Options:$/,
+    );
+  });
+
+  it('renders an unclosed code fence as it is', () => {
+    const content = '```python\nsquares = [x**2 for x in range(10)]';
+    renderWithProviders(<StreamingMarkdownBlock content={content} />);
+
+    expect(screen.getByTestId('markdown-content').textContent).toBe(content);
   });
 });

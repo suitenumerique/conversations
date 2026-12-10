@@ -17,7 +17,7 @@ const TEST_CO2_IMPACT_KG = 0.00002191613089507352;
 
 // Mock react-markdown (ESM module)
 vi.mock('react-markdown', () => ({
-  MarkdownHooks: ({ children }: { children: string }) => (
+  default: ({ children }: { children: string }) => (
     <div data-testid="markdown-content">{children}</div>
   ),
 }));
@@ -736,6 +736,22 @@ describe('MessageItem', () => {
       expect(
         screen.getByTestId('assistant-message-content'),
       ).toBeInTheDocument();
+    });
+
+    it('leaves an answer with nothing yet to the chat loader while submitted', async () => {
+      await act(async () => {
+        renderWithProviders(
+          <MessageItem
+            {...defaultProps}
+            message={{ ...defaultProps.message, parts: [] }}
+            isLastMessage={true}
+            isLastAssistantMessage={true}
+            status="submitted"
+          />,
+        );
+      });
+
+      expect(screen.queryByTestId('msg-1')).not.toBeInTheDocument();
     });
   });
 

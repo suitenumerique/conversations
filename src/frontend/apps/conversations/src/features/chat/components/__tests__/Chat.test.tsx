@@ -55,7 +55,7 @@ vi.mock('react-i18next', () => ({
 // The markdown stack is ESM-only and irrelevant here: the assertions are about
 // which messages are on screen, not how their text is rendered.
 vi.mock('react-markdown', () => ({
-  MarkdownHooks: ({ children }: { children: string }) => <div>{children}</div>,
+  default: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 vi.mock('@shikijs/rehype/core', () => ({ default: () => {} }));
 vi.mock('../../utils/shiki', () => ({
@@ -285,10 +285,13 @@ describe('a turn that runs without us', () => {
       await waitFor(() =>
         expect(screen.queryByText('Thinking...')).not.toBeInTheDocument(),
       );
-      expect(messageTexts()).toEqual([
-        'You said: A question',
-        'Assistant IA replied: Half an answer, then the rest.',
-      ]);
+      // The rest of the answer is revealed like a streamed one.
+      await waitFor(() =>
+        expect(messageTexts()).toEqual([
+          'You said: A question',
+          'Assistant IA replied: Half an answer, then the rest.',
+        ]),
+      );
     } finally {
       vi.useRealTimers();
     }
