@@ -384,6 +384,21 @@ def test_docs_link_forbidden_does_not_abort_turn(
 
 
 @respx.mock
+def test_docs_link_rate_limited_tells_model_docs_is_unavailable(
+    api_client, conversation, model_instructions
+):
+    """A 429 from Docs on a pasted link reads as Docs being unavailable, as before."""
+    respx.get(_formatted_content_url(DOCUMENT_ID)).mock(
+        return_value=httpx.Response(status.HTTP_429_TOO_MANY_REQUESTS)
+    )
+
+    content = _post_message(api_client, conversation, f"Read {DOCS_BASE_URL}docs/{DOCUMENT_ID}/")
+
+    assert "Here is my answer." in content
+    assert "could not be read: Docs is currently unavailable" in model_instructions[0]
+
+
+@respx.mock
 def test_docs_links_mixed_success_and_failure(
     api_client,
     conversation,

@@ -41,6 +41,7 @@ DOCS_FETCH_FAILURE_REASONS = {
     DocsFetchFailure.FORBIDDEN: "the user does not have access to this document",
     DocsFetchFailure.NOT_FOUND: "the document does not exist or has been deleted",
     DocsFetchFailure.UNAVAILABLE: "Docs is currently unavailable; the user can try again later",
+    DocsFetchFailure.RATE_LIMITED: "Docs is currently unavailable; the user can try again later",
     DocsFetchFailure.TOO_LARGE: "the document is too large to be read",
     DocsFetchFailure.EMPTY: "the document is empty",
     DocsFetchFailure.STORAGE_FAILED: (
