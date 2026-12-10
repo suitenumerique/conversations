@@ -3,18 +3,18 @@
 import logging
 from unittest import mock
 
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import DatabaseError
 
 import httpx
 import pytest
 import respx
-from botocore.exceptions import ClientError
 from rest_framework import status
 
 from core.factories import UserFactory
 
 from chat.factories import (
-    ChatConversationAttachmentFactory,
     ChatConversationFactory,
     ChatProjectAccessFactory,
     ChatProjectAttachmentFactory,
@@ -22,11 +22,11 @@ from chat.factories import (
 )
 from chat.models import (
     ChatConversation,
-    ChatConversationAttachment,
     ChatProject,
     ChatProjectAccess,
     ProjectRoleChoices,
 )
+from chat.presentation_storage import store_deck
 
 pytestmark = pytest.mark.django_db
 
@@ -224,92 +224,23 @@ def test_delete_project_succeeds_when_backend_fails(api_client, albert_settings,
     assert record.msg["collection_id"] == "42"
 
 
-def test_delete_project_cleans_up_companion_s3_blob(api_client):
-    """Deleting a project drops the S3 blob of a markdown companion under its own key."""
-    project = ChatProjectFactory()
-    project_attachment = ChatProjectAttachmentFactory(
-        project=project,
-        uploaded_by=project.owner,
-        file_name="brief.pdf",
-        content_type="application/pdf",
-    )
-    companion = ChatProjectAttachmentFactory(
-        project=project,
-        uploaded_by=project.owner,
-        key=f"{project_attachment.key}.md",
-        file_name="brief.pdf.md",
-        content_type="text/markdown",
-        conversion_from=project_attachment.key,
-    )
-    api_client.force_login(project.owner)
-
-    with mock.patch("chat.services.storage.default_storage.delete") as storage_delete:
-        response = api_client.delete(f"/api/v1.0/projects/{project.pk}/")
-
-    assert response.status_code == status.HTTP_204_NO_CONTENT
-    deleted_keys = sorted(call.args[0] for call in storage_delete.call_args_list)
-    assert deleted_keys == sorted([project_attachment.key, companion.key])
-
-
-def test_delete_project_cleans_up_s3_blobs(api_client):
-    """Deleting a project drops the S3 blobs of its own files only.
-
-    Historical markdown companions that reuse the original's key are
-    deduplicated. Conversation attachments stay: their conversation survives.
-    """
+def test_delete_project_deletes_its_files_not_its_conversations_files(
+    api_client, django_capture_on_commit_callbacks
+):
+    """The project's attachments go with it; its conversations, kept, keep their files."""
     project = ChatProjectFactory()
     conversation = ChatConversationFactory(owner=project.owner, project=project)
-    project_attachment = ChatProjectAttachmentFactory(
-        project=project,
-        uploaded_by=project.owner,
-        file_name="brief.pdf",
-        content_type="application/pdf",
+    project_key = default_storage.save(
+        ChatProjectAttachmentFactory(project=project, file_name="a.txt").key,
+        ContentFile(b"project attachment"),
     )
-    ChatProjectAttachmentFactory(
-        project=project,
-        uploaded_by=project.owner,
-        key=project_attachment.key,  # companion shares the project file's key
-        file_name="brief.pdf.md",
-        content_type="text/markdown",
-        conversion_from=project_attachment.key,
-    )
-    conv_attachment = ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=project.owner,
-        file_name="notes.md",
-        content_type="text/markdown",
-    )
+    deck_key = store_deck(str(conversation.pk), b"deck")
     api_client.force_login(project.owner)
 
-    with mock.patch("chat.services.storage.default_storage.delete") as storage_delete:
+    with django_capture_on_commit_callbacks(execute=True):
         response = api_client.delete(f"/api/v1.0/projects/{project.pk}/")
 
     assert response.status_code == status.HTTP_204_NO_CONTENT
-    deleted_keys = [call.args[0] for call in storage_delete.call_args_list]
-    assert deleted_keys == [project_attachment.key]
-    assert ChatConversationAttachment.objects.filter(pk=conv_attachment.pk).exists()
-
-
-def test_delete_project_tolerates_s3_failure(api_client, caplog):
-    """An S3 cleanup error is logged but never blocks the project delete."""
-    project = ChatProjectFactory()
-    ChatProjectAttachmentFactory(
-        project=project,
-        uploaded_by=project.owner,
-        file_name="boom.txt",
-        content_type="text/plain",
-    )
-    api_client.force_login(project.owner)
-    caplog.set_level(logging.ERROR, logger="chat.services")
-
-    with mock.patch(
-        "chat.services.storage.default_storage.delete",
-        side_effect=ClientError({"Error": {"Code": "InternalError"}}, "DeleteObject"),
-    ):
-        response = api_client.delete(f"/api/v1.0/projects/{project.pk}/")
-
-    assert response.status_code == status.HTTP_204_NO_CONTENT
-    assert not ChatProject.objects.filter(id=project.pk).exists()
-    assert "s3_object_delete_failed" in [
-        r.msg["event"] for r in caplog.records if r.name == "chat.services.storage"
-    ]
+    assert not default_storage.exists(project_key)
+    assert default_storage.exists(deck_key)
+    default_storage.delete(deck_key)

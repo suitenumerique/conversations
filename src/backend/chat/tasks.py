@@ -398,7 +398,7 @@ def purge_tabular_results_task():
     The tabular tool deletes each output once read, and the task writes none
     after the tool's deadline. An output older than TABULAR_RESULTS_MAX_AGE_SECONDS
     was left by a web process that died between the write and the read. Deleting a
-    conversation would not remove it: storage is cleaned by attachment key. The
+    conversation would not remove it: it is not under the conversation's folder. The
     same goes for what the presentation tools exchange with their tasks.
     """
     cutoff = timezone.now() - timedelta(seconds=TABULAR_RESULTS_MAX_AGE_SECONDS)
@@ -538,11 +538,17 @@ def build_deck_task(
 
         _check_presentation_deadline(deadline)
         try:
-            return store_deck(conversation_id, blob)
+            key = store_deck(conversation_id, blob)
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
             logger.error("presentation_store_failed", **safe_error_fields(exc))
             raise PresentationTaskError("store_failed") from exc
+        # Deleting the conversation lists its folder once: a deck written after
+        # that listing would outlive it, so the task deletes it instead.
+        if not ChatConversation.objects.filter(pk=conversation_id).exists():
+            default_storage.delete(key)
+            raise PresentationTaskError("conversation_deleted")
+        return key
 
     return _presentation_result(produce)

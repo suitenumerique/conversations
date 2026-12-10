@@ -36,7 +36,6 @@ from chat.rate_limiting import (
     get_cooldown_remaining,
 )
 from chat.serializers import ChatConversationRequestSerializer
-from chat.services.storage import bulk_delete_s3_blobs
 from chat.views.edit_in_docs import EditInDocsMixin
 from chat.views.filters import ProjectFilter, TitleSearchFilter
 from chat.views.helpers import conditional_refresh_oidc_token
@@ -207,16 +206,12 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
         return super().get_throttles()
 
     def perform_destroy(self, instance):
-        """Delete a conversation, its RAG collection, and S3-stored attachments.
+        """Delete a conversation and its RAG collection.
 
-        Order: RAG collection drop -> S3 blob cleanup -> DB cascade. Each step
-        is best-effort: failures are logged but never block the user-facing
-        delete. The collection drop covers all per-doc Albert state in one
-        call, so we do not iterate `delete_document` on each attachment here.
-        S3 cleanup is needed because Django CASCADE drops attachment rows
-        without touching object storage. Markdown companions have their own
-        `.md` key; unique keys are deduplicated upfront for historical
-        companions that still share their key with the original.
+        The collection drop is best-effort: a failure is logged but never
+        blocks the user-facing delete. It covers all per-doc Albert state in
+        one call, so we do not iterate `delete_document` on each attachment.
+        Stored files are deleted after the commit by `chat.signals`.
         """
         if instance.collection_id:
             try:
@@ -230,9 +225,6 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
                     collection_id=instance.collection_id,
                     conversation_id=instance.pk,
                 )
-
-        attachment_keys = set(instance.attachments.values_list("key", flat=True))
-        bulk_delete_s3_blobs(attachment_keys)
 
         instance.delete()
 

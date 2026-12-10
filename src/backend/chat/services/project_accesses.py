@@ -14,12 +14,10 @@ import structlog
 
 from chat.models import (
     ChatConversation,
-    ChatConversationAttachment,
     ChatProject,
     ChatProjectAccess,
     ProjectRoleChoices,
 )
-from chat.services.storage import bulk_delete_s3_blobs
 from chat.sharing_tasks import send_project_access_email_task
 
 logger = structlog.get_logger(__name__)
@@ -125,18 +123,14 @@ def delete_project(project):
     """Delete a project, its files and RAG collection; keep every conversation.
 
     Conversations of every member are detached. Their own attachments and
-    collections are untouched. Backend and S3 failures are logged but never
-    block the delete: a dangling collection or blob is preferable to a project
-    nobody can remove. Markdown companions have their own `.md` key; keys are
-    deduplicated for historical companions that still share their original's.
+    collections are untouched. A backend failure is logged but never blocks
+    the delete: a dangling collection is preferable to a project nobody can
+    remove. The project's files are deleted after the commit by `chat.signals`.
 
     The rows go first: if deleting them fails, the project keeps its files and
     collection. Callers must not hold a transaction open around this call.
     """
     project_id, collection_id = project.pk, project.collection_id
-    attachment_keys = set(
-        ChatConversationAttachment.objects.filter(project=project).values_list("key", flat=True)
-    )
     with transaction.atomic():
         ChatConversation.objects.filter(project=project).update(project=None)
         project.delete()
@@ -150,7 +144,6 @@ def delete_project(project):
                 collection_id=collection_id,
                 project_id=project_id,
             )
-    bulk_delete_s3_blobs(attachment_keys)
 
 
 def delete_owned_projects_of(user):

@@ -1,18 +1,20 @@
 """Unit tests for chat conversation deletion in the chat API view."""
 
 import logging
-from unittest import mock
+
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 
 import httpx
 import pytest
 import respx
-from botocore.exceptions import ClientError
 from rest_framework import status
 
 from core.factories import UserFactory
 
 from chat.factories import ChatConversationAttachmentFactory, ChatConversationFactory
 from chat.models import ChatConversation
+from chat.presentation_storage import store_deck
 
 pytestmark = pytest.mark.django_db
 
@@ -109,90 +111,23 @@ def test_delete_conversation_succeeds_when_backend_fails(api_client, albert_sett
     assert record.msg["collection_id"] == "11"
 
 
-def test_delete_conversation_cleans_up_s3_blobs(api_client):
-    """Deleting a conversation removes its attachments' S3 blobs, companion included."""
+def test_delete_conversation_deletes_its_files(api_client, django_capture_on_commit_callbacks):
+    """Attachments and generated decks go with their conversation, not another's."""
     conversation = ChatConversationFactory()
-    original = ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=conversation.owner,
-        file_name="paper.pdf",
-        content_type="application/pdf",
+    other_conversation = ChatConversationFactory(owner=conversation.owner)
+    attachment_key = default_storage.save(
+        ChatConversationAttachmentFactory(conversation=conversation, file_name="a.txt").key,
+        ContentFile(b"attachment"),
     )
-    companion = ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=conversation.owner,
-        key=f"{original.key}.md",
-        file_name="paper.pdf.md",
-        content_type="text/markdown",
-        conversion_from=original.key,
-    )
+    deck_key = store_deck(str(conversation.pk), b"deck")
+    other_deck_key = store_deck(str(other_conversation.pk), b"other deck")
     api_client.force_login(conversation.owner)
 
-    with mock.patch("chat.services.storage.default_storage.delete") as storage_delete:
+    with django_capture_on_commit_callbacks(execute=True):
         response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
 
     assert response.status_code == status.HTTP_204_NO_CONTENT
-    deleted_keys = sorted(call.args[0] for call in storage_delete.call_args_list)
-    assert deleted_keys == sorted([original.key, companion.key])
-
-
-def test_delete_conversation_dedupes_legacy_shared_s3_key(api_client):
-    """Historical companions share their key with the original.
-
-    The bulk delete must dedupe to a single S3 call per unique key.
-    """
-    conversation = ChatConversationFactory()
-    original = ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=conversation.owner,
-        file_name="paper.pdf",
-        content_type="application/pdf",
-    )
-    ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=conversation.owner,
-        key=original.key,  # historical companion shares the original's S3 key
-        file_name="paper.pdf.md",
-        content_type="text/markdown",
-        conversion_from=original.key,
-    )
-    other = ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=conversation.owner,
-        file_name="notes.md",
-        content_type="text/markdown",
-    )
-    api_client.force_login(conversation.owner)
-
-    with mock.patch("chat.services.storage.default_storage.delete") as storage_delete:
-        response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
-
-    assert response.status_code == status.HTTP_204_NO_CONTENT
-    assert storage_delete.call_count == 2  # one call per unique key, companion deduped
-    deleted_keys = {call.args[0] for call in storage_delete.call_args_list}
-    assert deleted_keys == {original.key, other.key}
-
-
-def test_delete_conversation_tolerates_s3_failure(api_client, caplog):
-    """An S3 cleanup error is logged but never blocks the conversation delete."""
-    conversation = ChatConversationFactory()
-    ChatConversationAttachmentFactory(
-        conversation=conversation,
-        uploaded_by=conversation.owner,
-        file_name="boom.txt",
-        content_type="text/plain",
-    )
-    api_client.force_login(conversation.owner)
-    caplog.set_level(logging.ERROR, logger="chat.views")
-
-    with mock.patch(
-        "chat.services.storage.default_storage.delete",
-        side_effect=ClientError({"Error": {"Code": "InternalError"}}, "DeleteObject"),
-    ):
-        response = api_client.delete(f"/api/v1.0/chats/{conversation.pk}/")
-
-    assert response.status_code == status.HTTP_204_NO_CONTENT
-    assert not ChatConversation.objects.filter(id=conversation.pk).exists()
-    assert "s3_object_delete_failed" in [
-        r.msg["event"] for r in caplog.records if r.name == "chat.services.storage"
-    ]
+    assert not default_storage.exists(attachment_key)
+    assert not default_storage.exists(deck_key)
+    assert default_storage.exists(other_deck_key)
+    default_storage.delete(other_deck_key)

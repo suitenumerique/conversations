@@ -50,6 +50,7 @@ and this project adheres to
 - ♿️(front) focus the model in use when the model selector opens
 - 🐛(front) keep the input in place while a conversation loads
 - 🐛(back) merge repeated separators when exporting to Docs
+- 🐛(back) delete decks and files with their conversation on every delete path
 
 ## [0.0.32] - 2026-12-14
 

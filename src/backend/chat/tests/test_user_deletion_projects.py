@@ -4,6 +4,8 @@ from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 
@@ -44,18 +46,16 @@ def test_deleting_the_last_owner_cleans_up_project_files(django_capture_on_commi
     """The project's RAG collection and S3 blobs go with it."""
     project = ChatProjectFactory(collection_id="42")
     attachment = ChatProjectAttachmentFactory(project=project, uploaded_by=project.owner)
+    default_storage.save(attachment.key, ContentFile(b"project file"))
     collection_delete = respx.delete(f"{settings.ALBERT_API_URL}/v1/collections/42").mock(
         return_value=httpx.Response(204)
     )
 
-    with (
-        mock.patch("chat.services.storage.default_storage.delete") as storage_delete,
-        django_capture_on_commit_callbacks(execute=True),
-    ):
+    with django_capture_on_commit_callbacks(execute=True):
         project.owner.delete()
 
     assert collection_delete.call_count == 1
-    assert [call.args[0] for call in storage_delete.call_args_list] == [attachment.key]
+    assert not default_storage.exists(attachment.key)
 
 
 def test_deleting_an_owner_with_another_owner_keeps_the_project(
@@ -140,13 +140,13 @@ def test_bulk_deleting_every_owner_deletes_the_project(django_capture_on_commit_
 def test_rolled_back_deletion_keeps_the_project_files(django_capture_on_commit_callbacks):
     """Files and collection are only deleted once the account deletion is committed."""
     project = ChatProjectFactory(collection_id="42")
-    ChatProjectAttachmentFactory(project=project, uploaded_by=project.owner)
+    attachment = ChatProjectAttachmentFactory(project=project, uploaded_by=project.owner)
+    default_storage.save(attachment.key, ContentFile(b"project file"))
     collection_delete = respx.delete(f"{settings.ALBERT_API_URL}/v1/collections/42").mock(
         return_value=httpx.Response(204)
     )
 
     with (
-        mock.patch("chat.services.storage.default_storage.delete") as storage_delete,
         django_capture_on_commit_callbacks(execute=True),
         pytest.raises(RuntimeError),
         transaction.atomic(),
@@ -156,7 +156,8 @@ def test_rolled_back_deletion_keeps_the_project_files(django_capture_on_commit_c
 
     assert ChatProject.objects.filter(pk=project.pk).exists()
     assert collection_delete.call_count == 0
-    assert storage_delete.call_args_list == []
+    assert default_storage.exists(attachment.key)
+    default_storage.delete(attachment.key)
 
 
 def test_a_failed_project_deletion_does_not_stop_the_others(django_capture_on_commit_callbacks):
