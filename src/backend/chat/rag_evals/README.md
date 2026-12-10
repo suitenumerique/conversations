@@ -21,6 +21,7 @@ Only the code and the settings change what a run measures. To test a change (a n
 | Dataset | Questions | Documents | Answer scored by | Shows |
 | --- | --- | --- | --- | --- |
 | `anssi` (default) | 214 | 10 ANSSI cybersecurity guides (PDF) | an LLM judge | 196 expert questions from ANSSI, also asked without documents to see what the model already knew; [18 of ours](#our-anssi-questions) on questions the guides don't answer and on follow-ups |
+| `communes` | 60 | 50 invented documents, each giving one commune's budget | checks against the budgets, no judge | questions about one file, lists, totals |
 | `service-public` | 300 | 3,572 Service-Public.fr pages | nothing (no expected answer) | search at scale: every request lists the 3,572 documents (about 200k tokens) |
 
 ## Run it on GitHub (nothing to install)
@@ -28,14 +29,14 @@ Only the code and the settings change what a run measures. To test a change (a n
 The private repository [`suitenumerique/conversations-eval`](https://github.com/suitenumerique/conversations-eval) runs the eval on GitHub Actions, with its own Albert key and the documents already indexed. It is the easiest way to run it:
 
 ```bash
-gh workflow run rag-eval.yml -R suitenumerique/conversations-eval -f dataset=anssi -f questions=5
+gh workflow run rag-eval.yml -R suitenumerique/conversations-eval -f dataset=communes -f questions=5
 ```
 
 The scores are in the job summary, the answers in the run's artifact. Its README lists the inputs (branch, settings) and how to change a baseline.
 
 ## Run it locally
 
-Run the commands from the repository root. Start with `service-public`: no manual download, no OCR, no judge.
+Run the commands from the repository root. Start with `communes`: no download, no OCR, no judge.
 
 1. In `env.d/development/common`, set:
    - `ALBERT_API_KEY`: your own key. The documents are indexed in your Albert account.
@@ -47,17 +48,17 @@ Run the commands from the repository root. Start with `service-public`: no manua
    ```
 3. Index the documents, once per dataset:
    ```bash
-   make rag-eval-index RAG_EVAL_ARGS="--dataset service-public"
+   make rag-eval-index RAG_EVAL_ARGS="--dataset communes"
    ```
-   The 200 MB Service-Public snapshot is downloaded on first use.
-4. Run 1 question first, as each request lists the 3,572 documents (about 200k tokens):
+4. Run 5 questions:
    ```bash
-   make rag-eval RAG_EVAL_ARGS="--dataset service-public --questions 1"
+   make rag-eval RAG_EVAL_ARGS="--dataset communes --questions 5"
    ```
 5. Open the answers file it prints (`data/answers/<model>/<date>.json`) and check a few verdicts by hand.
 
-The other dataset:
+The other datasets:
 
+- **`service-public`**: index it the same way; the 200 MB snapshot is downloaded on first use. Try `--questions 1` first, as each request is about 200k tokens.
 - **`anssi`**, before indexing:
   - Open the [GSNC guide](https://cyber.gouv.fr/documents/388/secnumcloud-referentiel-exigences-v3.2.pdf) in a browser (scripts get an HTML page), save it, and move it to the corpus folder. The other guides are downloaded automatically.
     ```bash
@@ -118,7 +119,7 @@ The answers file has every answer, search query and judge's reason: read some be
 
 | Option | Default |
 | --- | --- |
-| `--dataset anssi\|service-public` | `anssi` |
+| `--dataset anssi\|service-public\|communes` | `anssi` |
 | `--questions <n>` | all; a sample is not compared with a baseline |
 | `--index-name <name>` | the dataset name |
 | `--save` and `--comment <text>` | not saved |
@@ -153,8 +154,18 @@ Each metric is a mean over all questions, and per question type. The latency (p5
 - **correct**: the answer gives the key facts of the expected answer.
 - **faithful**: every claim comes from the returned chunks (or, for a follow-up, the previous answer). Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it.
 - **memory_correct**: the answer without documents is correct.
+- the [`communes` checks](#communes-checks).
 
 Deltas are candidate minus reference. `*` marks p < 0.05 (paired permutation test; `hit@4`, `mrr`, `found`, `passage@4` and `correct`, on `all` only).
+
+### `communes` checks
+
+The 60 questions are generated from the 50 documents of the [summary coverage eval](#summary-coverage), each about one invented commune with one unique budget. The values are invented, so there is no answer without documents, and each answer is checked against the budgets. A number counts when it is within 1% of the budget, so "2,44 M€" passes for 2 437 512 €. These checks cover retrieval, so `communes` has no ranks.
+
+- **scoped** (15): names one file (`contrat-007.md`) and not its commune, so only a search restricted to that file finds it. `right_document`: a search was restricted to it; `correct`: its budget is in the answer; `no_foreign`: no other document's budget is.
+- **precise_fact** (10): names one commune, as a control. `found` and `correct`.
+- **list** (25): asks the budgets of 2 or 3 communes. `all_found`: a search returned a chunk of each document; `all_attributed`: each budget follows the name of its commune.
+- **derived** (10): asks a difference or a total. `result`: the number is right; `ingredients`: each budget it needs is in the returned chunks or the answer, to tell right data with bad maths from a lucky guess.
 
 ### Our `anssi` questions
 
