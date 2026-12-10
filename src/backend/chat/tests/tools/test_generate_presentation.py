@@ -57,7 +57,7 @@ from chat.file_generation import (
     outline_template,
 )
 from chat.llm_configuration import LLModel, LLMProvider
-from chat.presentation_storage import GENERATED_FOLDER, build_object_name
+from chat.presentation_storage import GENERATED_FOLDER, build_object_name, store_deck
 from chat.tokens import count_approx_tokens
 from chat.tools.exceptions import ModelCannotRetry
 from chat.tools.generate_presentation import (
@@ -470,6 +470,27 @@ async def test_a_storage_failure_soft_fails():
 
     assert isinstance(result, str)
     assert "could not be saved" in result
+
+
+@pytest.mark.asyncio
+async def test_a_deck_built_while_its_conversation_is_deleted_is_not_kept():
+    """
+    Deleting the conversation lists its folder once; the deck, written after that
+    listing, is deleted by the task itself.
+    """
+    ctx, conversation, _user = await setup_context()
+    keys = []
+
+    def delete_conversation_then_store(conversation_id, blob):
+        conversation.delete()  # Its folder is listed now, still empty.
+        keys.append(store_deck(conversation_id, blob))
+        return keys[-1]
+
+    with mock.patch("chat.tasks.store_deck", side_effect=delete_conversation_then_store):
+        result = await run_tool(ctx)
+
+    assert isinstance(result, str)
+    assert not await sync_to_async(default_storage.exists)(keys[0])
 
 
 @pytest.mark.asyncio
