@@ -1,14 +1,18 @@
 // Memoized components for a single completed markdown blocks - only re-renders when content changes
 import rehypeShikiFromHighlighter from '@shikijs/rehype/core';
 import React, { use } from 'react';
-import { Components, MarkdownHooks } from 'react-markdown';
+import Markdown, { Components, ExtraProps } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import remend from 'remend';
 
 import { Text } from '@/components';
 import { useCunninghamTheme } from '@/cunningham';
 import { CodeBlock } from '@/features/chat/components/CodeBlock';
+import { CODE_COLORS } from '@/features/chat/utils/codeColors';
+import { rehypeFadeInWords } from '@/features/chat/utils/rehypeFadeInWords';
+import { trimUnfinishedMarkdown } from '@/features/chat/utils/trimUnfinishedMarkdown';
 
 // Memoized markdown plugins - created once at module level
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -92,13 +96,13 @@ export const CompletedMarkdownBlock = React.memo(
         : rehypePluginsLightPromise,
     );
     return (
-      <MarkdownHooks
+      <Markdown
         remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={rehypePlugins}
         components={MARKDOWN_COMPONENTS}
       >
         {content}
-      </MarkdownHooks>
+      </Markdown>
     );
   },
   (prev, next) => prev.content === next.content,
@@ -106,13 +110,42 @@ export const CompletedMarkdownBlock = React.memo(
 
 CompletedMarkdownBlock.displayName = 'CompletedMarkdownBlock';
 
-export const RawTextBlock = ({ content }: { content: string }) => (
-  <Text
-    as="div"
-    $css="white-space: pre-wrap; display: block;"
-    $theme="greyscale"
-    $variation="850"
+// The block still streaming skips the highlighter, too slow to run again on
+// every word: its code keeps the theme colors until the block completes.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const STREAMING_REHYPE_PLUGINS: any[] = [rehypeFadeInWords, rehypeKatex];
+
+const StreamingCodeBlock = ({
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  node,
+  children,
+  ...props
+}: React.ComponentProps<'pre'> & ExtraProps) => {
+  const { theme } = useCunninghamTheme();
+  return (
+    <CodeBlock
+      {...props}
+      style={theme.includes('dark') ? CODE_COLORS.dark : CODE_COLORS.light}
+    >
+      {children}
+    </CodeBlock>
+  );
+};
+
+const STREAMING_COMPONENTS: Components = {
+  ...MARKDOWN_COMPONENTS,
+  pre: StreamingCodeBlock,
+};
+
+// A link shows as text until its URL is complete.
+const REMEND_OPTIONS = { linkMode: 'text-only' } as const;
+
+export const StreamingMarkdownBlock = ({ content }: { content: string }) => (
+  <Markdown
+    remarkPlugins={REMARK_PLUGINS}
+    rehypePlugins={STREAMING_REHYPE_PLUGINS}
+    components={STREAMING_COMPONENTS}
   >
-    {content}
-  </Text>
+    {remend(trimUnfinishedMarkdown(content), REMEND_OPTIONS)}
+  </Markdown>
 );

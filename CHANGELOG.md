@@ -20,6 +20,7 @@ and this project adheres to
 - 🔧(back) make the chat request body size limit configurable
 - ♻️(back) hold a turn's connectors in TurnConnectors
 - ⬆️(back) upgrade pydantic-ai to 2.77
+- 🚸(front) enhance Markdown response display 
 
 ### Security
 
@@ -38,6 +39,7 @@ and this project adheres to
 - 🐛(front) return to the requested page after login
 - 🐛(front) start a new conversation when the current one was deleted
 - 📝(back) document the variables local uploads and feature flags need #1024
+- 🐛(front) bring the first question sent after a reload to the top
 - 🔧(helm) use the tracked LLM configuration in the local Tilt stack
 
 ## [0.0.31] - 2026-12-01

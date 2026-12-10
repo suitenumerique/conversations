@@ -11,6 +11,7 @@ import 'katex/dist/katex.min.css'; // `rehype-katex` does not import the CSS for
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -760,7 +761,7 @@ export const Chat = ({
   }, [status, isReadingInstructions]);
 
   // Détecter l'arrivée d'un nouveau message user et retirer la hauteur de l'ancien
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (status === 'streaming') {
       return;
     }
@@ -779,7 +780,7 @@ export const Chat = ({
     }
   }, [messages, status]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (status === 'submitted' || status === 'streaming') {
       calculateStreamingHeight();
     }
