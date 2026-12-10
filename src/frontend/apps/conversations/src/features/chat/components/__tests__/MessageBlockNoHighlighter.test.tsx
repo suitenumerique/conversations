@@ -10,7 +10,7 @@ import { CompletedMarkdownBlock } from '../MessageBlock';
 // the whole file.
 
 vi.mock('react-markdown', () => ({
-  MarkdownHooks: ({ children }: { children: string }) => (
+  default: ({ children }: { children: string }) => (
     <div data-testid="markdown-content">{children}</div>
   ),
 }));

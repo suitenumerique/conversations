@@ -279,6 +279,27 @@ ul a:hover {
   margin: 0;
 }
 
+.mainContent-chat {
+  line-height: 1.35;
+}
+
+/* Words of an answer being streamed fade in as they are revealed. */
+.streaming-word {
+  animation: streaming-word-in 0.3s ease-out;
+}
+
+@keyframes streaming-word-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-word {
+    animation: none;
+  }
+}
+
 .mainContent-chat a {
   color: inherit !important;
   text-decoration: none !important;

@@ -8,6 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- 🚸(front) enhance Markdown response display
+
+### Fixed
+
+- 🐛(front) bring the first question sent after a reload to the top
+
 ## [0.0.32] - 2026-12-14
 
 ### Added

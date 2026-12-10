@@ -48,6 +48,7 @@
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
+    "remend": "1.5.2",
     "shiki": "^4.6.0",
     "styled-components": "6.6.0",
     "use-debounce": "10.1.1",
