@@ -7,5 +7,6 @@ interface ScrollState {
 
 export const useScrollStore = create<ScrollState>((set) => ({
   isAtTop: true,
-  setIsAtTop: (isAtTop) => set({ isAtTop }),
+  setIsAtTop: (isAtTop) =>
+    set((state) => (state.isAtTop === isAtTop ? state : { isAtTop })),
 }));

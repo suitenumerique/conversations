@@ -54,7 +54,7 @@ import {
 import { ChatError, ChatErrorType } from '@/features/chat/components/ChatError';
 import { ImageProcessingUnavailableBanner } from '@/features/chat/components/ImageProcessingUnavailableBanner';
 import { InputChat } from '@/features/chat/components/InputChat';
-import { MessageItem } from '@/features/chat/components/MessageItem';
+import { MessageList } from '@/features/chat/components/MessageList';
 import { SourceItemList } from '@/features/chat/components/SourceItemList';
 import {
   STATUS_LINK_KINDS,
@@ -181,10 +181,13 @@ export const Chat = ({
     }
   }, [llmConfig, selectedModel, selectedModelHrid, setSelectedModelHrid]);
 
-  const handleModelSelect = (model: LLMModel) => {
-    setSelectedModel(model);
-    setSelectedModelHrid(model.hrid);
-  };
+  const handleModelSelect = useCallback(
+    (model: LLMModel) => {
+      setSelectedModel(model);
+      setSelectedModelHrid(model.hrid);
+    },
+    [setSelectedModelHrid],
+  );
 
   const navigate = useNavigate();
   const [files, setFiles] = useState<FileList | null>(null);
@@ -206,7 +209,7 @@ export const Chat = ({
   } | null>(null);
   const [chatErrorType, setChatErrorType] = useState<ChatErrorType>('generic');
 
-  const { setIsAtTop } = useScrollStore();
+  const setIsAtTop = useScrollStore((state) => state.setIsAtTop);
 
   // Gérer le scroll pour mettre à jour l'état du header
   useEffect(() => {
@@ -323,9 +326,10 @@ export const Chat = ({
     [projectAttachments],
   );
   const reindexAttachment = useReindexProjectAttachment(activeProjectId ?? '');
+  const { mutate: reindexAttachments } = reindexAttachment;
   const handleRetryFailedIndexing = useCallback(() => {
-    reindexAttachment.mutate(failedIndexingIds);
-  }, [failedIndexingIds, reindexAttachment]);
+    reindexAttachments(failedIndexingIds);
+  }, [failedIndexingIds, reindexAttachments]);
 
   const scrollToBottom = useCallback(() => {
     if (chatContainerRef.current) {
@@ -482,7 +486,7 @@ export const Chat = ({
     onConnectorUnavailable,
   });
 
-  const stopGeneration = async () => {
+  const stopGeneration = useCallback(async () => {
     await stopChat();
 
     const response = await fetchAPI(`chats/${conversationId}/stop-streaming/`, {
@@ -495,26 +499,27 @@ export const Chat = ({
         await errorCauses(response),
       );
     }
-  };
+  }, [conversationId, stopChat]);
 
-  const toggleWebSearch = () => {
-    toggleForceWebSearch();
-  };
-
-  const toggleDatagouv = () => {
-    toggleForceDatagouv();
-  };
-
-  const handleStop = () => {
+  const handleStop = useCallback(() => {
     void stopGeneration();
-  };
+  }, [stopGeneration]);
 
-  const handleSubmitWrapper = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    void submitMessage();
-  };
+  // submitMessage changes with every streamed chunk: going through a ref keeps
+  // this handler, and so the composer, out of those re-renders.
+  const submitMessageRef = useRef<() => Promise<void>>(async () => {});
+  const handleSubmitWrapper = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      void submitMessageRef.current();
+    },
+    [],
+  );
 
-  const handleRetry = () => {
+  // Kept stable: every message receives it, and a new function would re-render
+  // all of them on each keystroke and scroll. Messages and draft are therefore
+  // read when it is called, not from the render that created it.
+  const handleRetry = useCallback(() => {
     if (!lastSubmissionRef.current || !setMessages) {
       return;
     }
@@ -526,17 +531,17 @@ export const Chat = ({
     // question back. Removing just the last assistant message deleted the
     // *previous*, successful answer whenever the attempt failed before
     // producing one, and left the question on screen twice.
-    const lastUserIndex = messages.findLastIndex((msg) => msg.role === 'user');
-    if (lastUserIndex !== -1) {
-      setMessages(messages.slice(0, lastUserIndex));
-    }
+    setMessages((current) => {
+      const lastUserIndex = current.findLastIndex((msg) => msg.role === 'user');
+      return lastUserIndex === -1 ? current : current.slice(0, lastUserIndex);
+    });
 
-    retryOriginalInputRef.current = input;
-    retryOriginalFilesRef.current = files;
+    retryOriginalInputRef.current = draftRef.current.input;
+    retryOriginalFilesRef.current = draftRef.current.files;
     setInput(lastInput);
     setFiles(lastFiles);
     setShouldRetry(true);
-  };
+  }, [lastSubmissionRef, setMessages]);
 
   // Précharger les métadonnées des sources dès que les messages arrivent
   useEffect(() => {
@@ -631,16 +636,6 @@ export const Chat = ({
       <SourceItemList parts={selectedSourceParts} getMetadata={getMetadata} />
     </Box>
   ) : null;
-
-  // Memoize the last assistant message index to avoid recalculating in render
-  const lastAssistantMessageIndex = useMemo(() => {
-    return messages.findLastIndex((msg) => msg.role === 'assistant');
-  }, [messages]);
-
-  // Memoize whether this is the first conversation (2 or fewer messages)
-  const isFirstConversationMessage = useMemo(() => {
-    return messages.length <= 2;
-  }, [messages.length]);
 
   // Calculer la hauteur pour le message de streaming
   const calculateStreamingHeight = useCallback(() => {
@@ -1117,6 +1112,7 @@ export const Chat = ({
       submitLockRef.current = false;
     }
   };
+  submitMessageRef.current = submitMessage;
 
   const runSubmit = async () => {
     // Inference-load cooldown: block new messages until the wait elapses.
@@ -1270,62 +1266,21 @@ export const Chat = ({
         `}
       >
         {messages.length > 0 && (
-          <Box>
-            {messages.map((message, index) => {
-              // Hide the real assistant response while the prank is still streaming
-              const hideAssistant =
-                aprilFools.isActive &&
-                message.role === 'assistant' &&
-                index === messages.length - 1;
-
-              return (
-                <React.Fragment key={message.id}>
-                  {hideAssistant ? null : (
-                    <MessageItem
-                      message={message}
-                      isLastMessage={index === messages.length - 1}
-                      isLastAssistantMessage={
-                        message.role === 'assistant' &&
-                        index === lastAssistantMessageIndex
-                      }
-                      isFirstConversationMessage={isFirstConversationMessage}
-                      streamingMessageHeight={streamingMessageHeight}
-                      status={status}
-                      chatErrorType={chatErrorType}
-                      isConversationStreaming={isRemotelyStreaming}
-                      onRetry={handleRetry}
-                      conversationId={conversationId}
-                      isSourceOpen={isSourceOpen}
-                      isMobile={isMobile}
-                      onCopyToClipboard={copyToClipboard}
-                      onOpenSources={openSources}
-                    />
-                  )}
-                  {/* Inject the prank right after the last user message */}
-                  {aprilFools.isActive &&
-                    message.role === 'user' &&
-                    (index === messages.length - 1 ||
-                      index === messages.length - 2) && (
-                      <Box
-                        $direction="column"
-                        $width="100%"
-                        $maxWidth="var(--chat-content-max-width, 750px)"
-                        $margin={{ all: 'auto', top: 'base', bottom: '0' }}
-                        $padding={{ left: '13px', bottom: 'md' }}
-                      >
-                        <Text
-                          $variation="600"
-                          $size="md"
-                          $css="white-space: pre-wrap;"
-                        >
-                          {aprilFools.displayedText}
-                        </Text>
-                      </Box>
-                    )}
-                </React.Fragment>
-              );
-            })}
-          </Box>
+          <MessageList
+            messages={messages}
+            isAprilFoolsActive={aprilFools.isActive}
+            aprilFoolsText={aprilFools.displayedText}
+            streamingMessageHeight={streamingMessageHeight}
+            status={status}
+            chatErrorType={chatErrorType}
+            isConversationStreaming={isRemotelyStreaming}
+            onRetry={handleRetry}
+            conversationId={conversationId}
+            isSourceOpen={isSourceOpen}
+            isMobile={isMobile}
+            onCopyToClipboard={copyToClipboard}
+            onOpenSources={openSources}
+          />
         )}
         {!aprilFools.isActive &&
         ((status !== 'ready' && status !== 'streaming' && status !== 'error') ||
@@ -1398,9 +1353,9 @@ export const Chat = ({
           containerRef={chatContainerRef}
           onStop={handleStop}
           forceWebSearch={forceWebSearch}
-          onToggleWebSearch={toggleWebSearch}
+          onToggleWebSearch={toggleForceWebSearch}
           forceDatagouv={forceDatagouv}
-          onToggleDatagouv={toggleDatagouv}
+          onToggleDatagouv={toggleForceDatagouv}
           selectedModel={selectedModel}
           onModelSelect={handleModelSelect}
           isUploadingFiles={isUploadingFiles}
