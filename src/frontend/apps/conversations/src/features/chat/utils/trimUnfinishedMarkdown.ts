@@ -5,8 +5,8 @@ const TRAILING_TABLE_ROWS = /(?:^|\n)((?:[ \t]*\|.*(?:\n|$))+)$/;
 const COMPLETE_TABLE_HEAD = /^.*\n[ \t]*\|[ \t|:]*-[ \t|:-]*\n/;
 // A heading or list item ending the text with no text yet.
 const EMPTY_HEADING_OR_ITEM = /(^|\n)[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]*$/;
-// Inline code, or its unclosed start at the end of a line.
-const INLINE_CODE = /(`+)[^`]*?\1|`+[^`]*$/g;
+// Inline code, from a run of backticks to the next one or the end of the line.
+const INLINE_CODE = /`+[^`]*(?:`+|$)/g;
 
 const blank = (part: string) => ' '.repeat(part.length);
 
