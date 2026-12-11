@@ -16,10 +16,6 @@ docker_build(
     target = 'backend-production',
     live_update=[
         sync('../src/backend', '/app'),
-        run(
-            'pip install -r /app/requirements.txt',
-            trigger=['./src/backend/requirements.txt']
-        )
     ]
 )
 clean_old_images('localhost:5001/conversations-backend')

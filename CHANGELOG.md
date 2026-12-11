@@ -41,6 +41,7 @@ and this project adheres to
 - ⬆️(back) upgrade lxml-html-clean to 0.4.7 (CVE-2026-141555, 141556)
 - ⬆️(front) upgrade minimatch, vitest, glob and other dev deps for CVEs
 - ⬆️(mail) upgrade mjml to 5.4.1 to drop vulnerable html-minifier
+- ⬆️(docker) upgrade Python base image to 3.14.10 (6 CPython CVEs)
 
 ## [0.0.31] - 2026-12-01
 
