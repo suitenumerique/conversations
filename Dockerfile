@@ -1,7 +1,7 @@
 # Django conversations
 
 # ---- base image to inherit from ----
-FROM python:3.14.6-alpine AS base
+FROM python:3.14.10-alpine AS base
 
 # Upgrade system packages to install security updates
 RUN apk update && \
@@ -149,8 +149,12 @@ CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 # ---- Production image ----
 FROM core AS backend-production
 
-# Remove apk cache, we don't need it anymore
-RUN rm -rf /var/cache/apk/*
+# Remove apk cache, we don't need it anymore. Also remove the base image's
+# pip: dependencies are installed with uv and pip is never used at runtime,
+# while its vendored libraries (urllib3, msgpack, setuptools) carry CVEs that
+# fail the image scan.
+RUN rm -rf /var/cache/apk/* && \
+  /usr/local/bin/python -m pip uninstall --yes pip
 
 ARG CONVERSATIONS_STATIC_ROOT=/data/static
 

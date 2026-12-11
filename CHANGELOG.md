@@ -38,6 +38,10 @@ and this project adheres to
 - 🔒️(oidc) refuse GET logout by default (ALLOW_LOGOUT_GET_METHOD)
 - ⬆️(front) upgrade cross-spawn to 7.1.2 (CVE-2026-137199)
 - 🔒️(back) serve generated slide decks through the media proxy
+- ⬆️(back) upgrade lxml-html-clean to 0.4.7 (CVE-2026-141555, 141556)
+- ⬆️(front) upgrade minimatch, vitest, glob and other dev deps for CVEs
+- ⬆️(mail) upgrade mjml to 5.4.1 to drop vulnerable html-minifier
+- ⬆️(docker) upgrade Python base image to 3.14.10 (6 CPython CVEs)
 
 ## [0.0.31] - 2026-12-01
 
