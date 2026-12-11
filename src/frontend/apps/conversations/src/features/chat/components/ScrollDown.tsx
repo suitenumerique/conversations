@@ -28,9 +28,10 @@ export const ScrollDown: React.FC<ScrollDownProps> = ({
     // room kept under an answer does not count.
     const update = () => {
       frame = 0;
-      const lastMessage = container.firstElementChild?.lastElementChild;
-      const lastContent =
-        lastMessage?.querySelector('.chatMessage')?.lastElementChild;
+      const messages = container.querySelectorAll(
+        '[data-message-id] .chatMessage',
+      );
+      const lastContent = messages.item(messages.length - 1)?.lastElementChild;
       setIsVisible(
         !!lastContent &&
           lastContent.getBoundingClientRect().bottom >
