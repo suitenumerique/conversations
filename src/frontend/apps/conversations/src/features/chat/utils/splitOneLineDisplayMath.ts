@@ -1,7 +1,9 @@
 import { isWithinCodeBlock } from 'remend';
 
-// A line holding a whole `\[ … \]` formula, and nothing else.
-const ONE_LINE_DISPLAY_MATH = /^([ \t]*)\\\[((?:(?!\\\]).)+)\\\][ \t]*$/gm;
+// A line holding a whole `\[ … \]` formula, and nothing else. Indented by
+// four spaces or a tab, the line is code, or lies within a list item where the
+// extension reads it right.
+const ONE_LINE_DISPLAY_MATH = /^( {0,3})\\\[((?:(?!\\\]).)+)\\\][ \t]*$/gm;
 
 /**
  * Writes each `\[ … \]` formula standing alone on its line over three lines.

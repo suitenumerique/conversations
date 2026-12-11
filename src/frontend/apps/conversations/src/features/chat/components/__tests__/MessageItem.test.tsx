@@ -738,6 +738,29 @@ describe('MessageItem', () => {
       ).toBeInTheDocument();
     });
 
+    it('renders the answer of a turn running without us as a streamed one', async () => {
+      // After a reload mid-answer: the stored checkpoint stops mid-block.
+      await act(async () => {
+        renderWithProviders(
+          <MessageItem
+            {...defaultProps}
+            message={{
+              ...defaultProps.message,
+              parts: [
+                { type: 'text' as const, text: 'Intro\n\nSome **bold te' },
+              ],
+            }}
+            status="ready"
+            isLastMessage={true}
+            isLastAssistantMessage={true}
+            isConversationStreaming={true}
+          />,
+        );
+      });
+
+      expect(screen.getByText('Some **bold te**')).toBeInTheDocument();
+    });
+
     it('leaves an answer with nothing yet to the chat loader while submitted', async () => {
       await act(async () => {
         renderWithProviders(

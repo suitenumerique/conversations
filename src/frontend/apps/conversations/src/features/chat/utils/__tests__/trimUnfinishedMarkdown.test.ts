@@ -10,6 +10,8 @@ describe('trimUnfinishedMarkdown', () => {
     ['a fence opening, already a code block', 'Code:\n```pyth'],
     ['a rule', 'Intro\n\n---'],
     ['code', '```python\ndef f():\n    return 1'],
+    ['a lone # in code', '```python\nx = 1\n#'],
+    ['a lone - in code', '```text\n-'],
     ['closed display math', '$$x^2$$ and'],
   ])('keeps %s', (_label, text) => {
     expect(trimUnfinishedMarkdown(text)).toBe(text);
@@ -44,6 +46,10 @@ describe('trimUnfinishedMarkdown', () => {
       const code = '```bash\n| grep x';
       expect(trimUnfinishedMarkdown(code)).toBe(code);
     });
+
+    it('cuts a long unfinished delimiter row', () => {
+      expect(trimUnfinishedMarkdown(`| A |\n|${'-'.repeat(8000)}`)).toBe('');
+    });
   });
 
   describe('math', () => {
@@ -55,9 +61,12 @@ describe('trimUnfinishedMarkdown', () => {
       expect(trimUnfinishedMarkdown(text)).toBe(expected);
     });
 
-    it('leaves math delimiters inside code alone', () => {
-      const code = '```python\nre.compile(r"\\[")';
-      expect(trimUnfinishedMarkdown(code)).toBe(code);
+    it.each([
+      ['a code block', '```python\nre.compile(r"\\[")'],
+      ['inline code', 'Use `$$` literally; $$x$$ and more'],
+      ['inline code still open', 'Type `\\('],
+    ])('leaves math delimiters inside %s alone', (_label, text) => {
+      expect(trimUnfinishedMarkdown(text)).toBe(text);
     });
   });
 });

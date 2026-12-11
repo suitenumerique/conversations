@@ -1,38 +1,63 @@
-import { isWithinCodeBlock } from 'remend';
-
 // The table rows ending the text, the last one possibly still arriving.
 const TRAILING_TABLE_ROWS = /(?:^|\n)((?:[ \t]*\|.*(?:\n|$))+)$/;
-// A header row followed by a complete delimiter row.
-const COMPLETE_TABLE_HEAD = /^.*\n[ \t]*\|[ \t|:-]*-[ \t|:-]*\n/;
-// A heading or list item ending the text with no text yet: it would render
-// empty, then reflow.
+// A header row followed by a complete delimiter row. The first class has no
+// `-`, so a long unfinished row does not backtrack over itself.
+const COMPLETE_TABLE_HEAD = /^.*\n[ \t]*\|[ \t|:]*-[ \t|:-]*\n/;
+// A heading or list item ending the text with no text yet.
 const EMPTY_HEADING_OR_ITEM = /(^|\n)[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]*$/;
+// Inline code, or its unclosed start at the end of a line.
+const INLINE_CODE = /(`+)[^`]*?\1|`+[^`]*$/g;
+
+const blank = (part: string) => ' '.repeat(part.length);
+
+// The text with its code, fenced or inline, blanked out at the same length:
+// positions found in it hold in the text, and no code is taken for Markdown.
+const blankOutCode = (text: string): string => {
+  let isInFence = false;
+  return text
+    .split('\n')
+    .map((line) => {
+      if (/^[ \t]*(```|~~~)/.test(line)) {
+        isInFence = !isInFence;
+        return blank(line);
+      }
+      return isInFence ? blank(line) : line.replace(INLINE_CODE, blank);
+    })
+    .join('\n');
+};
+
+// Each check below reads the text with its code blanked out, and returns
+// where the text should end.
 
 // Where the last formula opened with `open` starts, if it is not closed yet.
-const unclosedFrom = (text: string, open: string, close: string) => {
-  const start = text.lastIndexOf(open);
-  return start > text.lastIndexOf(close) ? start : -1;
+const unclosedFrom = (prose: string, open: string, close: string) => {
+  const start = prose.lastIndexOf(open);
+  return start > prose.lastIndexOf(close) ? start : -1;
 };
 
 // KaTeX cannot render half a formula.
-const trimUnclosedMath = (text: string): string => {
+const beforeUnclosedMath = (prose: string): number => {
   const starts = [
     // $$ both opens and closes a formula: an odd count leaves one open.
-    text.split('$$').length % 2 === 0 ? text.lastIndexOf('$$') : -1,
-    unclosedFrom(text, '\\[', '\\]'),
-    unclosedFrom(text, '\\(', '\\)'),
-  ].filter((start) => start !== -1 && !isWithinCodeBlock(text, start));
-  return starts.length ? text.slice(0, Math.min(...starts)) : text;
+    prose.split('$$').length % 2 === 0 ? prose.lastIndexOf('$$') : -1,
+    unclosedFrom(prose, '\\[', '\\]'),
+    unclosedFrom(prose, '\\(', '\\)'),
+  ].filter((start) => start !== -1);
+  return starts.length ? Math.min(...starts) : prose.length;
 };
 
 // Until its delimiter row is complete, a table renders as raw pipes.
-const trimTableHead = (text: string): string => {
-  const match = TRAILING_TABLE_ROWS.exec(text);
-  if (!match || COMPLETE_TABLE_HEAD.test(match[1])) {
-    return text;
-  }
-  const start = match.index + match[0].length - match[1].length;
-  return isWithinCodeBlock(text, start) ? text : text.slice(0, start);
+const beforeTableHead = (prose: string): number => {
+  const match = TRAILING_TABLE_ROWS.exec(prose);
+  return match && !COMPLETE_TABLE_HEAD.test(match[1])
+    ? match.index + match[0].length - match[1].length
+    : prose.length;
+};
+
+// A heading or list item with no text yet would render empty, then reflow.
+const beforeEmptyHeadingOrItem = (prose: string): number => {
+  const match = EMPTY_HEADING_OR_ITEM.exec(prose);
+  return match ? match.index + match[1].length : prose.length;
 };
 
 /**
@@ -40,5 +65,12 @@ const trimTableHead = (text: string): string => {
  * Markdown, or render one way and then another. Covers what remend, which
  * closes inline markers afterwards, does not.
  */
-export const trimUnfinishedMarkdown = (text: string): string =>
-  trimTableHead(trimUnclosedMath(text)).replace(EMPTY_HEADING_OR_ITEM, '$1');
+export const trimUnfinishedMarkdown = (text: string): string => {
+  const prose = blankOutCode(text);
+  const end = [
+    beforeUnclosedMath,
+    beforeTableHead,
+    beforeEmptyHeadingOrItem,
+  ].reduce((end, before) => before(prose.slice(0, end)), text.length);
+  return text.slice(0, end);
+};
