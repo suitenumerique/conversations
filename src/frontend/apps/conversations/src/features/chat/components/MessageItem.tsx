@@ -439,8 +439,13 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
   // While a new turn is submitted, the previous answer is still the last
   // assistant message, but it is complete.
   const isStreamingAnswer = isCurrentlyStreaming && isLastMessage;
+  // A turn running without us (after a reload) is still writing its answer:
+  // shown at once, then rendered like a streamed one.
+  const isRemotelyStreamingAnswer =
+    isConversationStreaming && isLastMessage && isLastAssistantMessage;
   const shownText = useSmoothText(textContent, isStreamingAnswer);
-  const isRevealing = isStreamingAnswer || shownText !== textContent;
+  const isRevealing =
+    isStreamingAnswer || isRemotelyStreamingAnswer || shownText !== textContent;
 
   // Memoize the streaming content split to avoid recreating components in JSX
   const { completedBlocks, pending } = React.useMemo(() => {
