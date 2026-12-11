@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 // How far behind the received text the display runs.
-const LAG_MS = 250;
+const LAG_MS = 100;
 // So the end of an answer does not crawl.
 const MIN_CHARS_PER_SECOND = 150;
 
