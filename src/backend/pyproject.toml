@@ -41,7 +41,7 @@ dependencies = [
     "django-redis==7.0.0",
     "django-storages[s3]==1.14.6",
     "django-timezone-field>=5.1",
-    "django==5.2.18",
+    "django==5.2.20",
     "djangorestframework==3.18.3",
     "drf_spectacular==0.30.0",
     "dockerflow==2026.3.4",
