@@ -61,6 +61,7 @@ import {
   STATUS_LINK_KINDS,
   getReindexErrorMessage,
 } from '@/features/chat/components/reindexErrorMessages';
+import { markLastAnswerInterrupted } from '@/features/chat/utils/isMessageInterrupted';
 import { useSourcePanelAnchor } from '@/features/sources-panel';
 import { useClipboard } from '@/hook';
 import { useResponsiveStore } from '@/stores';
@@ -498,6 +499,7 @@ export const Chat = ({
 
   const stopGeneration = useCallback(async () => {
     await stopChat();
+    setMessages(markLastAnswerInterrupted);
 
     const response = await fetchAPI(`chats/${conversationId}/stop-streaming/`, {
       method: 'POST',
@@ -509,7 +511,7 @@ export const Chat = ({
         await errorCauses(response),
       );
     }
-  }, [conversationId, stopChat]);
+  }, [conversationId, stopChat, setMessages]);
 
   const handleStop = useCallback(() => {
     void stopGeneration();

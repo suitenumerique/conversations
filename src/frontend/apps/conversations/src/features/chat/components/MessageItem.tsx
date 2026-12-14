@@ -711,8 +711,8 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
           </Box>
 
           {isInterrupted && (
-            <Box $margin={{ top: 'tiny' }} data-testid="interrupted-answer">
-              <Text $theme="greyscale" $variation="600" $size="sm">
+            <Box $margin={{ top: 'lg' }} data-testid="interrupted-answer">
+              <Text $theme="neutral" $variation="tertiary" $size="sm">
                 {t('This answer was interrupted and is incomplete.')}
               </Text>
             </Box>
@@ -725,6 +725,8 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
           {message.role === 'assistant' &&
             hasAssistantOutput &&
             !isRevealing &&
+            // Stopped before its first word: nothing to copy or rate.
+            !(isInterrupted && !hasTextContent) &&
             !(
               isLastAssistantMessage &&
               (status === 'streaming' ||

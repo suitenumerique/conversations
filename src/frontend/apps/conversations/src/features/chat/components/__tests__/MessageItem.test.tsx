@@ -1081,6 +1081,32 @@ describe('MessageItem', () => {
       expect(screen.getByTestId('interrupted-answer')).toBeInTheDocument();
     });
 
+    it('shows only the flag on an answer stopped before its first word', async () => {
+      await act(async () => {
+        renderWithProviders(
+          <MessageItem
+            {...defaultProps}
+            message={{
+              ...defaultProps.message,
+              // What a stop during the conversation summary leaves.
+              parts: [
+                {
+                  type: 'tool-summarize' as const,
+                  toolCallId: 'summary',
+                  state: 'input-available' as const,
+                  input: { summary_scope: 'conversation' },
+                },
+              ],
+              metadata: { interrupted: true },
+            }}
+          />,
+        );
+      });
+
+      expect(screen.getByTestId('interrupted-answer')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Copy')).not.toBeInTheDocument();
+    });
+
     it('leaves a completed answer unflagged', async () => {
       await act(async () => {
         renderWithProviders(<MessageItem {...defaultProps} />);

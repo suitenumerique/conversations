@@ -324,6 +324,49 @@ describe('a turn that runs without us', () => {
   });
 });
 
+describe('stopping a turn', () => {
+  // A turn that has started its answer but written nothing yet, until stopped.
+  const startedStream = (signal?: AbortSignal | null) =>
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"type":"start","messageId":"server-a2"}\n\n',
+          ),
+        );
+        signal?.addEventListener('abort', () =>
+          controller.error(new DOMException('Aborted', 'AbortError')),
+        );
+      },
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePendingChatStore.setState({ input: '', files: null });
+    mockFetchAPI((_url, init) => ({
+      ok: true,
+      body: startedStream(init?.signal),
+    }));
+  });
+
+  it('says the answer was interrupted when stopped before its first word', async () => {
+    await renderHistory();
+
+    await act(async () => {
+      await ask('A question');
+    });
+    await act(async () => {
+      await userEvent.click(await screen.findByLabelText('Stop'));
+    });
+
+    const answer = await screen.findByTestId('server-a2');
+    expect(
+      await within(answer).findByTestId('interrupted-answer'),
+    ).toBeInTheDocument();
+    expect(within(answer).queryByLabelText('Copy')).not.toBeInTheDocument();
+  });
+});
+
 describe('Chat message ownership', () => {
   beforeEach(() => {
     vi.clearAllMocks();

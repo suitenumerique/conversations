@@ -27,6 +27,7 @@ and this project adheres to
 - 🐛(front) bring the first question sent after a reload to the top
 - 🐛(front) keep the loader under the question until the answer starts
 - 🐛(front) render one-line display formulas after a list or a quote
+- 🐛(front) say an answer was interrupted as soon as it is stopped
 - ⬆️(front) dedupe vite in the lockfile
 
 ## [0.0.32] - 2026-12-14
