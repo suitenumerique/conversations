@@ -5,7 +5,6 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
 from chat.models import ChatConversation, ChatProject
-from chat.tasks import delete_holder_files_task
 
 
 @receiver(post_delete, sender=ChatConversation)
@@ -18,6 +17,12 @@ def delete_stored_files(sender, instance, using, **kwargs):  # pylint: disable=u
     cascade. Done in a task, after the commit: a rolled-back delete keeps its
     files, and a large project does not hold the request.
     """
+    # Imported here: chat.tasks needs libmagic, absent when the image build runs
+    # collectstatic, which loads this module through ChatDefaultConfig.ready().
+    from chat.tasks import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        delete_holder_files_task,
+    )
+
     holder_id = str(instance.pk)
     transaction.on_commit(
         lambda: delete_holder_files_task.delay(holder_id), using=using, robust=True
