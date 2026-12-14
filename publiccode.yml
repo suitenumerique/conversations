@@ -6,8 +6,8 @@ url: https://github.com/suitenumerique/conversations
 landingURL: https://github.com/suitenumerique/conversations
 logo: src/frontend/apps/conversations/public/assets/icon-assistant.svg
 
-softwareVersion: 0.0.31
-releaseDate: 2026-12-01
+softwareVersion: 0.0.32
+releaseDate: 2026-12-14
 
 platforms:
   - web
