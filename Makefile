@@ -56,6 +56,10 @@ EVAL_GIT_BRANCH     = $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null)
 EVAL_GIT_DIRTY      = $(shell git status --porcelain 2>/dev/null | grep -q . && echo 1 || echo 0)
 EVAL_GIT_ENV        = -e EVAL_GIT_COMMIT=$(EVAL_GIT_COMMIT) -e EVAL_GIT_BRANCH=$(EVAL_GIT_BRANCH) -e EVAL_GIT_DIRTY=$(EVAL_GIT_DIRTY)
 COMPOSE_RUN_EVAL    = $(COMPOSE_RUN) $(EVAL_GIT_ENV) app-dev
+# A RAG eval dataset outside the repo is mounted in the container.
+RAG_EVAL_MOUNT      = $(if $(RAG_EVAL_DATASET),-v "$$(cd "$(patsubst ~%,$(HOME)%,$(RAG_EVAL_DATASET))" && pwd):/rag-eval-dataset")
+RAG_EVAL_RUN        = $(COMPOSE_RUN) $(EVAL_GIT_ENV) $(RAG_EVAL_MOUNT) app-dev python manage.py
+RAG_EVAL_DATASET_ARG = $(if $(RAG_EVAL_DATASET),--dataset /rag-eval-dataset)
 
 # -- Frontend
 PATH_FRONT          = ./src/frontend
@@ -295,6 +299,10 @@ eval-dashboard: ## generate the HTML dashboard for saved eval runs
 eval-reset: ## wipe saved eval runs, baselines, and dashboard (usage: make eval-reset EVAL_ARGS="--keep-baselines")
 	@$(MANAGE) reset_evals $(EVAL_ARGS)
 .PHONY: eval-reset
+
+rag-eval-index: ## index a RAG eval dataset into Albert (usage: make rag-eval-index RAG_EVAL_DATASET=/path/to/dataset)
+	@$(RAG_EVAL_RUN) rag_eval_index $(RAG_EVAL_DATASET_ARG) $(RAG_EVAL_ARGS)
+.PHONY: rag-eval-index
 
 # -- Database
 
