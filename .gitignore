@@ -88,3 +88,6 @@ src/backend/chat/evals/dashboard/dashboard.html
 
 # Docker compose override
 compose.override.yml
+
+# RAG eval: example dataset output
+src/backend/chat/rag_evals/example/output/
