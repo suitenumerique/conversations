@@ -285,9 +285,9 @@ Three paths drop project attachments and each one cleans up the side effects in 
 | Conversation delete (`DELETE /chats/{c}/`) | RAG collection → DB cascade → stored files (after commit) | Collection drop covers all per-doc state in one call, so per-attachment `delete_document` is not iterated. |
 | Project delete (`DELETE /projects/{p}/`, `delete_project`) | Detach conversations + delete the project row (one transaction) → project RAG collection → project's stored files (after commit) | Conversations are kept: they move to "Your chats" with their own attachments, decks and collections. |
 
-Stored files are not deleted by the views: a `post_delete` receiver on `ChatConversation` and `ChatProject` (`chat/signals.py`) queues `delete_holder_files_task` once the delete is committed, which lists and deletes everything under `<holder id>/` (attachments, their companions, generated decks). Every delete path is covered this way, the API, the admin and a user's cascade alike; RAG collections are only dropped by the API paths.
+Stored files are not deleted by the views: a `post_delete` receiver on `ChatConversation` and `ChatProject` (`chat/signals.py`) queues `delete_holder_files_task` once the delete is committed, which lists and deletes everything under `<holder id>/` (attachments, their companions, generated decks). Every delete path is covered this way, the API, the admin and a user's cascade alike; RAG collections are only dropped by the API paths. Folders left by older deletes are found by `python manage.py delete_orphan_files` (counts only; `--delete` deletes).
 
-The trade-off accepted on every path: a transient backend hiccup may strand orphaned RAG/S3 storage rather than strand a DB row the user cannot remove. A failed folder cleanup is logged.
+The trade-off accepted on every path: a transient backend hiccup may strand orphaned RAG/S3 storage rather than strand a DB row the user cannot remove. A failed folder cleanup is logged and retried three times with backoff; `delete_orphan_files` catches up what is still left.
 
 ---
 
