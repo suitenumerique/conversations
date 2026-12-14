@@ -43,6 +43,7 @@ and this project adheres to
 - ⬆️(front) upgrade minimatch, vitest, glob and other dev deps for CVEs
 - ⬆️(mail) upgrade mjml to 5.4.1 to drop vulnerable html-minifier
 - ⬆️(docker) upgrade Python base image to 3.14.10 (6 CPython CVEs)
+- ⬆️(back) upgrade django to 5.2.20 (9 CVEs)
 
 ## [0.0.31] - 2026-12-01
 
