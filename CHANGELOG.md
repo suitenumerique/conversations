@@ -11,6 +11,7 @@ and this project adheres to
 ### Added
 
 - ✨(back) declare MCP connectors in MCP_CONNECTORS
+- ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 
 ### Changed
 

@@ -300,6 +300,10 @@ eval-reset: ## wipe saved eval runs, baselines, and dashboard (usage: make eval-
 	@$(MANAGE) reset_evals $(EVAL_ARGS)
 .PHONY: eval-reset
 
+rag-eval: ## run the RAG eval on a dataset (usage: make rag-eval RAG_EVAL_DATASET=/path/to/dataset RAG_EVAL_ARGS="--questions 5")
+	@$(RAG_EVAL_RUN) rag_eval_run $(RAG_EVAL_DATASET_ARG) $(RAG_EVAL_ARGS)
+.PHONY: rag-eval
+
 rag-eval-index: ## index a RAG eval dataset into Albert (usage: make rag-eval-index RAG_EVAL_DATASET=/path/to/dataset)
 	@$(RAG_EVAL_RUN) rag_eval_index $(RAG_EVAL_DATASET_ARG) $(RAG_EVAL_ARGS)
 .PHONY: rag-eval-index

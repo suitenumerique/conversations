@@ -1,0 +1,67 @@
+"""Doc-level retrieval metrics."""
+
+import statistics
+from dataclasses import dataclass, field
+
+# The production search returns at most 4 chunks.
+KS: tuple[int, ...] = (1, 4)
+
+
+@dataclass
+class QuestionResult:  # pylint: disable=too-many-instance-attributes
+    """What the agent's searches returned for one question, and its answer's verdicts.
+
+    `ranked_refs` holds the document file name of each returned chunk, in Albert order and
+    across the agent's searches in call order, duplicates kept, so ranks are the
+    chunk positions the agent sees. The first `first_search` of them are its first
+    search's, which the ranks are taken from. A question without a gold document has no
+    rank scores. `agent_searched` is False when the agent answered without searching.
+    `verdicts` are the answer's, those that apply to the question.
+    """
+
+    question_id: str
+    type: str | None
+    gold_ref: str | None
+    ranked_refs: list[str]
+    first_search: int
+    latency_ms: float
+    agent_searched: bool = True
+    verdicts: dict[str, bool] = field(default_factory=dict)
+
+
+def question_scores(result: QuestionResult) -> dict[str, float]:
+    """hit@k for each k and the reciprocal rank of the first gold chunk in the first search,
+    whether any search found the gold document, and the verdicts that apply."""
+    verdicts = {name: float(verdict) for name, verdict in result.verdicts.items()}
+    if not result.gold_ref:
+        return verdicts
+    first = result.ranked_refs[: result.first_search]
+    rank = next((position for position, ref in enumerate(first, 1) if ref == result.gold_ref), None)
+    scores = {f"hit@{k}": float(rank is not None and rank <= k) for k in KS}
+    scores["found"] = float(result.gold_ref in result.ranked_refs)
+    scores["mrr"] = 1 / rank if rank else 0.0
+    return scores | verdicts
+
+
+def _mean_scores(results: list[QuestionResult]) -> dict[str, float]:
+    per_question = [question_scores(result) for result in results]
+    names = {name: None for scores in per_question for name in scores}
+    metrics = {name: statistics.mean(s[name] for s in per_question if name in s) for name in names}
+    metrics["empty_rate"] = statistics.mean(float(not r.ranked_refs) for r in results)
+    metrics["no_search"] = statistics.mean(float(not r.agent_searched) for r in results)
+    metrics["n"] = len(results)
+    return metrics
+
+
+def compute_metrics(results: list[QuestionResult]) -> dict[str, dict[str, float]]:
+    """Mean scores over all questions and per question type, plus latency percentiles."""
+    metrics = {"all": _mean_scores(results)}
+    for question_type in sorted({result.type for result in results if result.type}):
+        metrics[question_type] = _mean_scores([r for r in results if r.type == question_type])
+
+    percentiles = statistics.quantiles(
+        [result.latency_ms for result in results], n=100, method="inclusive"
+    )
+    metrics["all"]["latency_p50_ms"] = percentiles[49]
+    metrics["all"]["latency_p95_ms"] = percentiles[94]
+    return metrics
