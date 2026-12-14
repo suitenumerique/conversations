@@ -1,5 +1,8 @@
-import { Button } from '@gouvfr-lasuite/cunningham-react';
-import { ArrowSquarepath, FileDelete } from '@gouvfr-lasuite/ui-kit/icons';
+import { Button } from '@gouvfr-lasuite/ui-components';
+import {
+  ArrowSquarepath,
+  FileDelete,
+} from '@gouvfr-lasuite/ui-components/icons';
 import React, {
   useCallback,
   useEffect,

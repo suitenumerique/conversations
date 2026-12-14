@@ -34,47 +34,9 @@ vi.mock('../SendButton', () => ({
   ),
 }));
 
-vi.mock('@gouvfr-lasuite/ui-kit', () => ({
-  DropdownMenu: ({
-    options,
-    children,
-  }: {
-    options: Array<Record<string, unknown>>;
-    children: React.ReactNode;
-  }) => (
-    <div>
-      {children}
-      <ul>
-        {options.map((option, index) =>
-          option.type === 'separator' ? (
-            <li key={`sep-${index}`} role="separator" data-testid="separator" />
-          ) : (
-            <li key={option.label as string}>
-              <button
-                type="button"
-                role={
-                  option.isChecked === undefined
-                    ? undefined
-                    : 'menuitemcheckbox'
-                }
-                disabled={Boolean(option.isDisabled)}
-                aria-checked={
-                  option.isChecked === undefined
-                    ? undefined
-                    : Boolean(option.isChecked)
-                }
-                onClick={() =>
-                  (option.callback as (() => void) | undefined)?.()
-                }
-              >
-                {option.label as string}
-              </button>
-            </li>
-          ),
-        )}
-      </ul>
-    </div>
-  ),
+vi.mock('@gouvfr-lasuite/ui-components', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gouvfr-lasuite/ui-components')>()),
+  DropdownMenu: (await import('@/tests/MockDropdownMenu')).MockDropdownMenu,
 }));
 
 const defaultProps = {

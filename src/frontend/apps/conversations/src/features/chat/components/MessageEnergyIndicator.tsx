@@ -4,7 +4,7 @@ import {
   ModalSize,
   Tooltip,
   useModal,
-} from '@gouvfr-lasuite/cunningham-react';
+} from '@gouvfr-lasuite/ui-components';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 

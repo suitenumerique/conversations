@@ -3,7 +3,7 @@
 // eslint-disable-next-line import-x/order
 import '@/utils/polyfills';
 
-import '@gouvfr-lasuite/ui-kit/style';
+import '@gouvfr-lasuite/ui-components/style';
 import { createRoot } from 'react-dom/client';
 
 import '@/i18n/initI18n';

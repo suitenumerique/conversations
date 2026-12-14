@@ -1,4 +1,4 @@
-import { Button, Modal, ModalSize } from '@gouvfr-lasuite/cunningham-react';
+import { Button, Modal, ModalSize } from '@gouvfr-lasuite/ui-components';
 import { InfiniteData, useQueryClient } from '@tanstack/react-query';
 import {
   FileUIPart,

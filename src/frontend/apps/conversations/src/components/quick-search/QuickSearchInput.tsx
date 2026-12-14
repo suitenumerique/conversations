@@ -1,4 +1,4 @@
-import { Loader } from '@gouvfr-lasuite/cunningham-react';
+import { Loader } from '@gouvfr-lasuite/ui-components';
 import { Command } from 'cmdk';
 import { ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';

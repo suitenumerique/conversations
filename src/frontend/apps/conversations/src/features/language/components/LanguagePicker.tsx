@@ -1,4 +1,4 @@
-import { LanguagePicker as LanguagePickerUi } from '@gouvfr-lasuite/ui-kit';
+import { LanguagePicker as LanguagePickerUi } from '@gouvfr-lasuite/ui-components';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 

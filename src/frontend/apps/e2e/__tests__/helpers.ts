@@ -5,7 +5,7 @@ export const createProject = async (page: Page, projectName: string) => {
     .getByRole('button', { name: /New project|Nouveau projet/ })
     .click();
   const createModal = page.getByRole('dialog', {
-    name: /Content modal to create a project|Création de projet/,
+    name: /New project|Nouveau projet/,
   });
   await createModal
     .getByRole('textbox', { name: /Project name|Nom du projet/ })

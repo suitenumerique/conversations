@@ -1,4 +1,4 @@
-import { UserMenu } from '@gouvfr-lasuite/ui-kit';
+import { UserMenu } from '@gouvfr-lasuite/ui-components';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18next from 'i18next';

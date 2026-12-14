@@ -1,4 +1,4 @@
-import { CunninghamProvider } from '@gouvfr-lasuite/cunningham-react';
+import { CunninghamProvider } from '@gouvfr-lasuite/ui-components';
 import { render, screen } from '@testing-library/react';
 
 import { ChatConversation } from '@/features/chat/types';

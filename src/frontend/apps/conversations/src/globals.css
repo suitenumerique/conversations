@@ -2,7 +2,7 @@
 @import url('@fontsource/material-icons');
 @import url('@fontsource-variable/material-symbols-outlined');
 @import url('@fontsource/material-icons-outlined');
-@import url('@gouvfr-lasuite/ui-kit/fonts/Marianne');
+@import url('@gouvfr-lasuite/ui-components/fonts/marianne');
 
 :root {
   --chat-content-base: 750px;

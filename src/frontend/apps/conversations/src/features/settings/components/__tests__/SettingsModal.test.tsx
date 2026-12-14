@@ -10,10 +10,8 @@ import { AppWrapper } from '@/tests/utils';
 import { SettingsModal } from '../SettingsModal';
 
 // The Cunningham modal is force-cast onto tab props, so render every tab flat.
-vi.mock('@gouvfr-lasuite/cunningham-react', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@gouvfr-lasuite/cunningham-react')
-  >()),
+vi.mock('@gouvfr-lasuite/ui-components', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gouvfr-lasuite/ui-components')>()),
   Modal: ({
     tabs,
   }: {

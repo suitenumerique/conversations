@@ -1,4 +1,4 @@
-import { CunninghamProvider } from '@gouvfr-lasuite/ui-kit';
+import { CunninghamProvider } from '@gouvfr-lasuite/ui-components';
 import { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 

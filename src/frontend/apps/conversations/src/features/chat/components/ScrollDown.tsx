@@ -1,4 +1,4 @@
-import { Button } from '@gouvfr-lasuite/cunningham-react';
+import { Button } from '@gouvfr-lasuite/ui-components';
 import React, { useEffect, useState } from 'react';
 
 import { Box, Icon } from '@/components';

@@ -1,9 +1,4 @@
-import {
-  Button,
-  Input,
-  Modal,
-  ModalSize,
-} from '@gouvfr-lasuite/cunningham-react';
+import { Button, Input, Modal, ModalSize } from '@gouvfr-lasuite/ui-components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

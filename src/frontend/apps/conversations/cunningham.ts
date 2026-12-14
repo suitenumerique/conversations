@@ -1,4 +1,4 @@
-import { getThemesFromGlobals } from '@gouvfr-lasuite/cunningham-tokens';
+import { getThemesFromGlobals } from '@gouvfr-lasuite/ui-tokens';
 
 export const commonTokenOverrides = {
   components: {
@@ -835,9 +835,17 @@ export const dsfrGlobals = {
 const whiteLabelThemes = getThemesFromGlobals(whiteLabelGlobals, {
   overrides: commonTokenOverrides,
 });
+// ui-tokens types the themes as `unknown`: describe the part edited below
+type EditableTheme = {
+  globals: {
+    components: { logo: { src: string } };
+    colors: Record<string, string>;
+  };
+};
+
 const dsfrThemes = getThemesFromGlobals(dsfrGlobals, {
   overrides: commonTokenOverrides,
-});
+}) as Record<string, EditableTheme | undefined>;
 
 if (dsfrThemes.dark) {
   dsfrThemes.dark.globals.components.logo.src =

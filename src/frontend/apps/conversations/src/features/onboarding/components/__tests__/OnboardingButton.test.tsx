@@ -36,41 +36,9 @@ vi.mock('../OnboardingModal', () => ({
 
 // Render the dropdown options inline so visibility/callbacks can be asserted
 // without dealing with the real popover portal.
-vi.mock('@gouvfr-lasuite/ui-kit', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@gouvfr-lasuite/ui-kit')>()),
-  DropdownMenu: ({
-    options,
-    children,
-  }: {
-    options: Array<Record<string, unknown>>;
-    children: React.ReactNode;
-  }) => (
-    <div>
-      {children}
-      <ul>
-        {options.map((option, index) =>
-          option.type === 'separator' ? (
-            <li key={`sep-${index}`} role="separator" data-testid="separator" />
-          ) : (
-            <li key={option.label as string}>
-              <button
-                type="button"
-                disabled={Boolean(option.isDisabled)}
-                onClick={() =>
-                  (option.callback as (() => void) | undefined)?.()
-                }
-              >
-                {option.label as string}
-                {option.subText ? (
-                  <span>{option.subText as string}</span>
-                ) : null}
-              </button>
-            </li>
-          ),
-        )}
-      </ul>
-    </div>
-  ),
+vi.mock('@gouvfr-lasuite/ui-components', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gouvfr-lasuite/ui-components')>()),
+  DropdownMenu: (await import('@/tests/MockDropdownMenu')).MockDropdownMenu,
 }));
 
 // Every link is opened in a new tab via window.open (see openUrl).

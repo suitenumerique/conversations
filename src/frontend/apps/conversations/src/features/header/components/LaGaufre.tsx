@@ -1,4 +1,4 @@
-import { Button } from '@gouvfr-lasuite/cunningham-react';
+import { Button } from '@gouvfr-lasuite/ui-components';
 import { useCallback, useEffect, useRef } from 'react';
 
 const WIDGET_SCRIPT_ID = 'lasuite-lagaufre-widget';

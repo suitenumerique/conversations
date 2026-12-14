@@ -29,9 +29,6 @@ export default defineConfig({
       // micromark math extension; remark-math pulls the upstream one.
       'micromark-extension-math': 'micromark-extension-llm-math',
     },
-    // The UI kit ships its own copy of cunningham-react; two copies break the
-    // shared React context (theme, modals).
-    dedupe: ['@gouvfr-lasuite/cunningham-react'],
   },
   test: {
     alias: {

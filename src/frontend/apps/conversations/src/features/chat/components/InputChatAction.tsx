@@ -1,5 +1,8 @@
-import { Button } from '@gouvfr-lasuite/cunningham-react';
-import { DropdownMenu, type DropdownMenuItem } from '@gouvfr-lasuite/ui-kit';
+import {
+  Button,
+  DropdownMenu,
+  type DropdownMenuItem,
+} from '@gouvfr-lasuite/ui-components';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

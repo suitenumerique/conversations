@@ -1,5 +1,4 @@
-import { Button } from '@gouvfr-lasuite/cunningham-react';
-import { UserMenu } from '@gouvfr-lasuite/ui-kit';
+import { Button, UserMenu } from '@gouvfr-lasuite/ui-components';
 import { useTranslation } from 'react-i18next';
 
 import { useConfig } from '@/core/config';
