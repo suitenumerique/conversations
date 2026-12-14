@@ -51,6 +51,7 @@ from conversations.observability_settings import (
 )
 from conversations.oidc_settings import OIDCSettings
 from conversations.prometheus_settings import PrometheusSettings
+from conversations.rag_settings import RagSettings
 from conversations.staan_settings import StaanSettings
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -83,6 +84,7 @@ PROMETHEUS_WRAPPABLE_DB_ENGINES = (
 class Base(
     BraveSettings,
     StaanSettings,
+    RagSettings,
     CelerySettings,
     ObservabilitySettings,
     PrometheusSettings,
@@ -781,24 +783,6 @@ class Base(
         environ_name="RAG_DOCUMENT_SEARCH_BACKEND",
         environ_prefix=None,
     )
-    # Albert search of documents and of Brave web search pages: no method runs semantic
-    # search. An empty threshold sends none, which lexical and hybrid need, as their
-    # scores are not cosine similarities.
-    RAG_SEARCH_METHOD = values.Value(
-        None,
-        environ_name="RAG_SEARCH_METHOD",
-        environ_prefix=None,
-    )
-    RAG_SEARCH_SCORE_THRESHOLD = values.Value(
-        "0.6",
-        environ_name="RAG_SEARCH_SCORE_THRESHOLD",
-        environ_prefix=None,
-    )
-    RAG_SEARCH_RESULTS_COUNT = values.PositiveIntegerValue(
-        default=4,
-        environ_name="RAG_SEARCH_RESULTS_COUNT",
-        environ_prefix=None,
-    )
     RAG_DOCUMENT_PARSER = values.Value(
         "chat.agent_rag.document_converter.parser.AlbertParser",
         environ_name="RAG_DOCUMENT_PARSER",
@@ -1157,6 +1141,31 @@ class Base(
                 ) from err
 
     @classmethod
+    def _validate_rag_search_configuration(cls):
+        """Validate the Albert search settings.
+
+        Albert refuses values outside these, which would only surface as a 422
+        on every search.
+        """
+        if cls.RAG_SEARCH_METHOD not in (None, "", "semantic", "lexical", "hybrid"):
+            raise ValueError(
+                "RAG_SEARCH_METHOD must be semantic, lexical or hybrid, "
+                f"got {cls.RAG_SEARCH_METHOD!r}."
+            )
+
+        if not 0 <= cls.RAG_SEARCH_SCORE_THRESHOLD <= 1:
+            raise ValueError(
+                "RAG_SEARCH_SCORE_THRESHOLD must be between 0 and 1, "
+                f"got {cls.RAG_SEARCH_SCORE_THRESHOLD}."
+            )
+
+        if not 1 <= cls.RAG_SEARCH_RESULTS_COUNT <= 100:
+            raise ValueError(
+                "RAG_SEARCH_RESULTS_COUNT must be between 1 and 100, "
+                f"got {cls.RAG_SEARCH_RESULTS_COUNT}."
+            )
+
+    @classmethod
     def _validate_staan_configuration(cls):
         """Validate the Staan web search settings.
 
@@ -1318,6 +1327,9 @@ class Base(
 
         # Staan web search configuration
         cls._validate_staan_configuration()
+
+        # Document search configuration
+        cls._validate_rag_search_configuration()
 
         # Allowed email domains: a typo would deny every user at sign-in.
         cls._validate_allowed_email_domains()

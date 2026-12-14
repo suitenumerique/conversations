@@ -239,8 +239,9 @@ class AlbertRagBackend(BaseRagBackend):  # pylint: disable=too-many-instance-att
         }
         if settings.RAG_SEARCH_METHOD:
             payload["method"] = settings.RAG_SEARCH_METHOD
-        if settings.RAG_SEARCH_SCORE_THRESHOLD:
-            payload["score_threshold"] = float(settings.RAG_SEARCH_SCORE_THRESHOLD)
+        # Albert only supports the threshold for semantic search
+        if settings.RAG_SEARCH_METHOD in (None, "", "semantic"):
+            payload["score_threshold"] = settings.RAG_SEARCH_SCORE_THRESHOLD
         if document_id:
             payload["document_ids"] = [int(document_id)]
         elif document_name:

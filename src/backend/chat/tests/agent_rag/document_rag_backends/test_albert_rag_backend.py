@@ -86,7 +86,6 @@ def test_search_payload_follows_the_search_settings(albert_backend, settings):
 
     albert_backend.search("any query")
     settings.RAG_SEARCH_METHOD = "hybrid"
-    settings.RAG_SEARCH_SCORE_THRESHOLD = ""
     settings.RAG_SEARCH_RESULTS_COUNT = 8
     albert_backend.search("any query")
 
