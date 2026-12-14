@@ -12,6 +12,8 @@ describe('trimUnfinishedMarkdown', () => {
     ['code', '```python\ndef f():\n    return 1'],
     ['a lone # in code', '```python\nx = 1\n#'],
     ['a lone - in code', '```text\n-'],
+    ['a ~~~ line in code fenced by ```', '```text\n~~~\n| literal'],
+    ['a shorter fence in code', '````md\n```\n$$ x'],
     ['closed display math', '$$x^2$$ and'],
   ])('keeps %s', (_label, text) => {
     expect(trimUnfinishedMarkdown(text)).toBe(text);
@@ -21,6 +23,7 @@ describe('trimUnfinishedMarkdown', () => {
     ['a heading marker', 'Intro\n##', 'Intro\n'],
     ['a list marker', 'Intro\n- ', 'Intro\n'],
     ['an ordered list marker', 'Intro\n2.', 'Intro\n'],
+    ['a heading marker after closed code', '```\nx\n```\n##', '```\nx\n```\n'],
   ])('cuts %s', (_label, text, expected) => {
     expect(trimUnfinishedMarkdown(text)).toBe(expected);
   });

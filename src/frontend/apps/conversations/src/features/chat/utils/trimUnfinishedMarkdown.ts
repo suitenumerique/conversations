@@ -7,21 +7,34 @@ const COMPLETE_TABLE_HEAD = /^.*\n[ \t]*\|[ \t|:]*-[ \t|:-]*\n/;
 const EMPTY_HEADING_OR_ITEM = /(^|\n)[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]*$/;
 // Inline code, from a run of backticks to the next one or the end of the line.
 const INLINE_CODE = /`+[^`]*(?:`+|$)/g;
+// A fence line: its marker, three or more backticks or tildes, then the rest.
+const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)/;
 
 const blank = (part: string) => ' '.repeat(part.length);
 
 // The text with its code, fenced or inline, blanked out at the same length:
 // positions found in it hold in the text, and no code is taken for Markdown.
 const blankOutCode = (text: string): string => {
-  let isInFence = false;
+  // The marker that opened the code block the line is in, if any.
+  let fence = '';
   return text
     .split('\n')
     .map((line) => {
-      if (/^[ \t]*(```|~~~)/.test(line)) {
-        isInFence = !isInFence;
-        return blank(line);
+      const [, marker = '', rest = ''] = FENCE.exec(line) ?? [];
+      if (!fence) {
+        fence = marker;
+        return fence ? blank(line) : line.replace(INLINE_CODE, blank);
       }
-      return isInFence ? blank(line) : line.replace(INLINE_CODE, blank);
+      // Only the same character, as many times at least and alone on its
+      // line, closes the code block.
+      if (
+        marker[0] === fence[0] &&
+        marker.length >= fence.length &&
+        !rest.trim()
+      ) {
+        fence = '';
+      }
+      return blank(line);
     })
     .join('\n');
 };

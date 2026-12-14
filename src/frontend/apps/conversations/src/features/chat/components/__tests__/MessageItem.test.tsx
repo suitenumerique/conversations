@@ -758,7 +758,7 @@ describe('MessageItem', () => {
         );
       });
 
-      expect(screen.getByText('Some **bold te**')).toBeInTheDocument();
+      expect(screen.getByText('Some **bold te**')).toBeInTheDocument(); // codespell:ignore te
     });
 
     it('leaves an answer with nothing yet to the chat loader while submitted', async () => {
