@@ -349,4 +349,5 @@ async def test_a_turn_error_in_sentry_names_its_langfuse_trace(
     start = json.loads(chunks[0].decode().removeprefix("data: "))
     assert start["messageId"] == f"trace-{request_id}"
     langfuse_client.flush()
-    assert bytes.fromhex(request_id) in responses.calls[0].request.body
+    # Spans left in the export queue by earlier tests can go out first, in their own request
+    assert any(bytes.fromhex(request_id) in call.request.body for call in responses.calls)
