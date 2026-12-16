@@ -31,6 +31,7 @@ and this project adheres to
 - 🐛(front) say an answer was interrupted as soon as it is stopped
 - ⬆️(front) dedupe vite in the lockfile
 - 🐛(front) show horizontal rules in answers as lines, not dots
+- ♿️(front) focus the model in use when the model selector opens
 
 ## [0.0.32] - 2026-12-14
 

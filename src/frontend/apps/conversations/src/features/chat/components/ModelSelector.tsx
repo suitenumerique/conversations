@@ -1,5 +1,5 @@
-import { Button } from '@gouvfr-lasuite/cunningham-react';
-import React, { useState } from 'react';
+import { Button, ButtonElement } from '@gouvfr-lasuite/cunningham-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Box, Icon, Text } from '@/components';
@@ -20,6 +20,19 @@ export const ModelSelector = ({
   const { t } = useTranslation();
   const { data: llmConfig, isLoading } = useLLMConfiguration();
   const [isOpen, setIsOpen] = useState(false);
+  const buttonRef = useRef<ButtonElement>(null);
+  const currentRowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      currentRowRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  const close = () => {
+    setIsOpen(false);
+    buttonRef.current?.focus();
+  };
 
   if (isLoading || !llmConfig?.models) {
     return null;
@@ -105,6 +118,7 @@ export const ModelSelector = ({
         `}
       >
         <Button
+          ref={buttonRef}
           size="nano"
           type="button"
           color="neutral"
@@ -139,10 +153,10 @@ export const ModelSelector = ({
               bottom: 0;
               z-index: 999;
             `}
-            onClick={() => setIsOpen(false)}
+            onClick={close}
             onKeyDown={(e: React.KeyboardEvent) => {
               if (e.key === 'Escape') {
-                setIsOpen(false);
+                close();
               }
             }}
             role="button"
@@ -186,6 +200,9 @@ export const ModelSelector = ({
             {activeModels.map((model) => (
               <Box
                 key={model.hrid}
+                ref={
+                  currentModel?.hrid === model.hrid ? currentRowRef : undefined
+                }
                 $css={`
                   padding: 8px 16px;
                   cursor: pointer;
@@ -210,13 +227,15 @@ export const ModelSelector = ({
                 `}
                 onClick={() => {
                   onModelSelect(model);
-                  setIsOpen(false);
+                  close();
                 }}
                 onKeyDown={(e: React.KeyboardEvent) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     onModelSelect(model);
-                    setIsOpen(false);
+                    close();
+                  } else if (e.key === 'Escape') {
+                    close();
                   }
                 }}
                 role="button"
