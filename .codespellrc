@@ -17,6 +17,9 @@ skip =
 check-filenames = true
 ignore-words-list =
     afterAll,
+    certificat,
+    exemple,
     projet,
+    responsable,
     statics,
 

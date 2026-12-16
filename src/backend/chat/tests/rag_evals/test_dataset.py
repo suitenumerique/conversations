@@ -39,13 +39,16 @@ def test_only_id_and_question_are_required(tmp_path):
     documents."""
     lines = [
         {"id": "q1", "question": "?"},
-        {"id": "q2", "question": "Et A ?", "document": "a.md", "extra": 1},
+        {"id": "q2", "question": "Et A ?", "document": "a.md", "expected_span": "A", "extra": 1},
     ]
     _write_dataset(tmp_path, "\n".join(json.dumps(line) for line in lines) + "\n\n")
 
     dataset = load_dataset(tmp_path)
 
-    assert dataset.questions == [Question("q1", "?"), Question("q2", "Et A ?", document="a.md")]
+    assert dataset.questions == [
+        Question("q1", "?"),
+        Question("q2", "Et A ?", document="a.md", expected_span="A"),
+    ]
     assert dataset.unknown_fields == {"extra"}
     assert document_names(dataset.documents_dir) == ["a.md"]
 
@@ -66,6 +69,7 @@ def test_only_id_and_question_are_required(tmp_path):
         (None, '{"id": 1, "question": "?"}', "line 1: id must be a string"),
         (None, '{"id": "a", "question": "?", "type": ["fact"]}', "line 1: type must be a string"),
         (None, '{"id": "a", "question": "?", "type": "all"}', "line 1: type all is reserved"),
+        (None, '{"id": "a", "question": "?", "expected_span": "A"}', "needs a document"),
     ],
 )
 def test_a_broken_dataset_is_refused(tmp_path, dataset_json, questions, match):

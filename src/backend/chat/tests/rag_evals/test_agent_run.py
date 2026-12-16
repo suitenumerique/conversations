@@ -108,10 +108,14 @@ def _use_agent(monkeypatch, models, agent_model):
 
 @pytest.fixture(name="dataset")
 def dataset_fixture(tmp_path):
-    """A copy of the example, indexed, so its outputs go to tmp_path."""
+    """A copy of the example, indexed and parsed as is, so its outputs go to tmp_path."""
     path = tmp_path / "example"
     shutil.copytree(EXAMPLE, path, ignore=shutil.ignore_patterns("output"))
     _write_state(path, DOCUMENTS)
+    parsed = path / "output" / "parsed" / "example"
+    parsed.mkdir(parents=True)
+    for document in DOCUMENTS:
+        shutil.copy(path / "documents" / document, parsed / f"{document}.md")
     return path
 
 
@@ -193,7 +197,16 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     assert (answers["model"], answers["judge"], answers["dataset"]) == ("agent", "judge", "example")
     assert [answer["answer"] for answer in answers["results"]] == ["Selon la page"] * 5
     assert answers["results"][0]["memory_answer"] == "De mémoire"
+    assert answers["results"][0]["searches"][0]["scores"] == [0.8]
     assert "correct" in out.getvalue() and "judge is the agent" not in out.getvalue()
+    # Every span is in the parsed pages, none in the chunk the searches return: the
+    # correct answers did not come from them.
+    assert (run["metrics"]["all"]["parsed"], run["metrics"]["all"]["span_recall@4"]) == (
+        1.0,
+        0.0,
+    )
+    assert run["metrics"]["all"]["correct_without_span"] == 1.0
+    assert "span_recall@4" in out.getvalue()
     assert settings.RAG_SEARCH_METHOD is None
 
 
@@ -322,9 +335,10 @@ def test_a_failed_question_fails_the_run_without_saving_it(models, dataset, monk
 
 @pytest.mark.usefixtures("models")
 def test_a_stale_or_lost_index_or_albert_down_fails_before_any_question_runs(dataset, monkeypatch):
-    """A document added or edited after indexing, or a missing index state, fails the run
-    with the command to index the dataset, before any paid call. So does Albert failing to
-    list its models, which would otherwise lose the paid answers."""
+    """A document added or edited after indexing, a missing parse cache or index state,
+    fails the run with how to index the dataset, before any paid call: a lost parse cache
+    under another index name, as the existing state refuses it. So does Albert failing
+    to list its models, which would otherwise lose the paid answers."""
 
     async def run_questions(*_args):
         raise AssertionError("the questions ran")
@@ -348,6 +362,10 @@ def test_a_stale_or_lost_index_or_albert_down_fails_before_any_question_runs(dat
 
     monkeypatch.setattr(f"{COMMAND}.fetch_model_ids", fetch_model_ids)
     with pytest.raises(ConnectError):
+        _run(dataset)
+
+    shutil.rmtree(dataset / "output" / "parsed")
+    with pytest.raises(CommandError, match="parsed.*another --index-name"):
         _run(dataset)
 
     (dataset / "output" / "state" / "example.json").unlink()

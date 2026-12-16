@@ -12,6 +12,7 @@ and this project adheres to
 
 - ✨(back) declare MCP connectors in MCP_CONNECTORS
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
+- ✨(back) score the expected span in the RAG eval
 
 ### Changed
 

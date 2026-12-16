@@ -53,7 +53,10 @@ Each line of `questions.jsonl` is a JSON object:
 | `question` | yes | what the agent is asked |
 | `document` | no | the file in `documents/` that answers it: retrieval scores |
 | `expected_answer` | no | the key facts of a right answer: the `correct` and `memory_correct` verdicts |
+| `expected_span` | no | the text of `document` that answers it, quoted: span scores (needs `document`) |
 | `type` | no | a row of scores per type (any name but `all`) |
+
+A span is the supporting excerpt the answer relies on, quoted from the document, not the answer string (unlike SQuAD's answer span).
 
 All fields are strings. Each score uses only the questions that have its fields. Unknown fields are ignored with a warning. The dataset `name` (default: the folder's name) and `--index-name` are plain file names, without `/`. Documents no question points to are indexed too: they make the search harder, as in a real conversation. See [`example/`](example/) for a complete dataset.
 
@@ -95,9 +98,11 @@ Start with these:
 | --- | --- |
 | `found` | Did any search return a chunk of the right document? |
 | `hit@4` | Was it in the 4 chunks of the agent's first search? |
+| `span_recall@4` | Did those chunks hold the expected span, not only text of the same document? |
 | `correct` | Does the answer give the expected key facts? |
 | `memory_correct` | Is the answer without documents correct too? If it is close to `correct`, compare the answers question by question: the model may already know the dataset. |
 | `no_search` | How often did the agent answer without searching? |
+| `correct_without_span` | How often was the answer correct though no search returned the expected span? It came from memory or from another span: `memory_correct` and the answers file tell them apart. |
 
 The answers file has every answer, search query and judge's reason: read some before trusting the figures.
 
@@ -132,19 +137,30 @@ Each metric is a mean over the questions it applies to, overall and per question
 
 - **hit@k**: share of questions with a chunk of the right document in the first k chunks of the first search (chunks, not distinct documents).
 - **found**: share of questions where any search returned a chunk of the right document.
-- **mrr**: mean of 1 / rank of the first right chunk in the first search.
+- **mrr**: mean of 1 / rank of the first right chunk in the first search. It is MRR@4: a right chunk past the 4 returned counts 0.
 - **empty_rate**: share of questions with no chunk at all (counted as misses).
 - **no_search**: share of questions answered without a search.
 - **correct**: the answer gives the key facts of the expected answer.
-- **faithful**: every claim comes from the returned chunks. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it.
+- **faithful**: every claim comes from the returned chunks. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is the share of fully faithful answers, not the RAGAS or DeepEval faithfulness, which is the share of supported claims of each answer.
 - **memory_correct**: the answer without documents is correct.
+
+With an expected span, a second table. The span is compared as runs of 5 words (fewer for a shorter span), without case, accents, markup or hyphenation; runs found more than once in the parsed document, such as a heading also in the table of contents, are left out. A chunk holds the span when it has at least half of its runs, or when at least half of the chunk's own runs are span runs: a long span is cut into chunks that each have little of it.
+
+- **parsed**: share of the span found in the parsed document. Below 0.5, the parser lost it or it is not quoted: the question gets no other span score. Neither does a span whose runs are all found elsewhere in the document too, such as a heading.
+- **span_recall@k**: share of the span's runs in the first k chunks of the first search, so a span split across two chunks gets partial credit.
+- **span_recall**: share of the span's runs in the chunks of any search.
+
+  This is span-level recall, as in [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k: that one counts whole relevant documents, and with one gold span is 0 or 1, like `hit@k`. It is named after the span, not a passage: in IR, a passage is a whole retrieval unit judged relevant or not (MS MARCO, DPR), so "passage recall@k" would read as that item-level recall. Here the partial credit is on a contiguous quoted excerpt, the granularity Chroma and the chunking papers call span- or token-level.
+- **span_mrr**: mean of 1 / rank of the first chunk holding the span in the first search (MRR@4). When a single chunk holds the span, it equals the RAGAS context precision.
+- **relevant_score**, **irrelevant_score**: Albert's score of the best chunk holding the span, and of the best other chunk, in the first search. Scores differ by search method: compare them within one method only. Each is a mean over the questions that have it, `relevant_score` only over those where a chunk holds the span: their gap is not a per-question margin.
+- **correct_without_span**: the answer is correct without the expected span retrieved (less than half of it): from memory or from another span. Compare with `memory_correct` and read the answers file to tell them apart.
 
 ### Outputs
 
 Everything is written to the dataset's `output/` folder:
 
 - `state/<index>.json`: the Albert collection and the id of each document. It belongs to the Albert account that indexed it: with another key, index under another `--index-name`.
-- `parsed/<index>/`: the parsed Markdown, to inspect parsing issues. Documents already parsed with the same `RAG_DOCUMENT_PARSER` are reused unless they changed; delete the folder to parse them again.
+- `parsed/<index>/`: the parsed Markdown, to inspect parsing issues and to find the expected spans in. Documents already parsed with the same `RAG_DOCUMENT_PARSER` are reused unless they changed; delete the folder to parse them again.
 - `answers/<model>/<date>.json`: the answers, search queries and refs, the judge's reasons, the models and the commit.
 - `runs/<run id>.json` (with `--save`): the scores, the settings and the commit, without any question or answer text.
 
