@@ -15,6 +15,7 @@ and this project adheres to
 - ✨(back) fail the deployment on a bad connector declaration
 - ✨(back) add member, admin and owner roles on projects
 - ✨(back) add, change and remove project accesses, leave a project
+- ✨(back) score the expected span in the RAG eval
 
 ### Changed
 

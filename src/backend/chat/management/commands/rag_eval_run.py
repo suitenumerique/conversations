@@ -19,6 +19,7 @@ from chat.rag_evals.agent_run import (
 from chat.rag_evals.dataset import EXAMPLE, DatasetError, load_dataset
 from chat.rag_evals.indexing import document_digests, load_state
 from chat.rag_evals.search import fetch_model_ids
+from chat.rag_evals.spans import load_spans
 
 RETRIEVAL_COLUMNS = (
     "n",
@@ -28,6 +29,16 @@ RETRIEVAL_COLUMNS = (
     "mrr",
     "empty_rate",
     "no_search",
+)
+SPAN_COLUMNS = (
+    "parsed",
+    "span_recall@1",
+    "span_recall@4",
+    "span_recall",
+    "span_mrr",
+    "relevant_score",
+    "irrelevant_score",
+    "correct_without_span",
 )
 NOT_COLUMNS = ("latency_p50_ms", "latency_p95_ms")
 
@@ -41,7 +52,8 @@ def _sample(questions: list, size: int | None) -> list:
 def _columns(metrics: dict) -> list[str]:
     """The retrieval columns, then the verdicts of the run's questions."""
     names = {name: None for group in metrics.values() for name in group}
-    verdicts = [name for name in names if name not in (*RETRIEVAL_COLUMNS, *NOT_COLUMNS)]
+    others = (*RETRIEVAL_COLUMNS, *SPAN_COLUMNS, *NOT_COLUMNS)
+    verdicts = [name for name in names if name not in others]
     return [*RETRIEVAL_COLUMNS, *verdicts]
 
 
@@ -73,8 +85,10 @@ class Command(BaseCommand):
         if dataset.unknown_fields:
             fields = ", ".join(sorted(dataset.unknown_fields))
             self.stdout.write(self.style.WARNING(f"Unknown question fields, ignored: {fields}"))
+        index_name = options["index_name"] or dataset.name
         try:
-            state = load_state(dataset, options["index_name"] or dataset.name)
+            state = load_state(dataset, index_name)
+            spans = load_spans(dataset.questions, dataset.output_dir / "parsed" / index_name)
         except FileNotFoundError as error:
             raise CommandError(f"{error}: run make rag-eval-index first") from error
         except ValueError as error:
@@ -103,7 +117,7 @@ class Command(BaseCommand):
             raise CommandError("Every question failed, nothing was saved")
 
         record = storage.build_run_record(
-            results=[to_question_result(run) for run in runs],
+            results=[to_question_result(run, spans.get(run.question_id)) for run in runs],
             state=state,
             dataset=dataset,
             albert_models=albert_models,
@@ -111,6 +125,9 @@ class Command(BaseCommand):
         )
         self._print_run(dataset.name, runs, save_answers(runs, dataset))
         self._print_metrics(_columns(record["metrics"]), record["metrics"])
+        if "parsed" in record["metrics"]["all"]:
+            self.stdout.write("\nExpected spans:")
+            self._print_metrics(SPAN_COLUMNS, record["metrics"], latency=False)
         if failures:
             # The run lacks questions, so its scores are not those of the dataset.
             raise CommandError(
@@ -133,13 +150,16 @@ class Command(BaseCommand):
         self.stdout.write(f"Agent tokens: {tokens[0]} in, {tokens[1]} out (judge not counted)")
         self.stdout.write(f"Answers saved to {answers_path}")
 
-    def _print_metrics(self, columns, metrics):
-        self.stdout.write(f"{'':15}" + "".join(f"{column:>15}" for column in columns))
+    def _print_metrics(self, columns, metrics, latency=True):
+        widths = [max(15, len(column) + 1) for column in columns]
+        header = "".join(f"{column:>{w}}" for column, w in zip(columns, widths, strict=True))
+        self.stdout.write(f"{'':15}{header}")
         for group, values in metrics.items():
-            cells = (values.get(column, "-") for column in columns)
-            row = "".join(f"{c:>15.3f}" if isinstance(c, float) else f"{c:>15}" for c in cells)
+            cells = zip((values.get(column, "-") for column in columns), widths, strict=True)
+            row = "".join(f"{c:>{w}.3f}" if isinstance(c, float) else f"{c:>{w}}" for c, w in cells)
             self.stdout.write(f"{group:15}{row}")
-        self.stdout.write(
-            f"Latency p50 {metrics['all']['latency_p50_ms']:.0f} ms, "
-            f"p95 {metrics['all']['latency_p95_ms']:.0f} ms"
-        )
+        if latency:
+            self.stdout.write(
+                f"Latency p50 {metrics['all']['latency_p50_ms']:.0f} ms, "
+                f"p95 {metrics['all']['latency_p95_ms']:.0f} ms"
+            )
