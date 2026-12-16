@@ -279,6 +279,12 @@ ul a:hover {
   margin: 0;
 }
 
+.mainContent-chat hr {
+  margin: 8px 0;
+  border: none;
+  border-top: 1px solid var(--c--contextuals--border--surface--primary);
+}
+
 .mainContent-chat {
   line-height: 1.35;
 }

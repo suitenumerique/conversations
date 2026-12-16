@@ -29,6 +29,7 @@ and this project adheres to
 - 🐛(front) render one-line display formulas after a list or a quote
 - 🐛(front) say an answer was interrupted as soon as it is stopped
 - ⬆️(front) dedupe vite in the lockfile
+- 🐛(front) show horizontal rules in answers as lines, not dots
 
 ## [0.0.32] - 2026-12-14
 
