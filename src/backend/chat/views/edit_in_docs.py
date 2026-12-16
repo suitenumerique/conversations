@@ -5,6 +5,7 @@ stored OIDC access token. The action lives in its own mixin so the main viewset
 stays readable.
 """
 
+import re
 from urllib.parse import urljoin
 
 from django.conf import settings
@@ -35,6 +36,86 @@ def _build_doc_title():
     """
     formatted_date = formats.date_format(timezone.now(), "SHORT_DATETIME_FORMAT")
     return _("[L'Assistant] New document %(date)s") % {"date": formatted_date}
+
+
+THEMATIC_BREAK = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:-+|=+)[ \t]*$")
+ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
+# Any indentation or list marker ("- ```"), so fences nested in list items are
+# protected too. A backtick fence cannot have a backtick after it, or it is
+# inline code ("```x```").
+OPENING_FENCE = re.compile(r"^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,}(?=[^`]*$)|~{3,})")
+CLOSING_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*$")
+
+
+def _closes_fence(line, fence, max_indent):
+    """Whether ``line`` closes a block opened by ``fence``.
+
+    ``max_indent`` is the deepest indentation a closing fence may have.
+    """
+    match = CLOSING_FENCE.match(line)
+    return bool(
+        match
+        and match.group(2)[0] == fence[0]
+        and len(match.group(2)) >= len(fence)
+        and len(match.group(1)) <= max_indent
+    )
+
+
+def _merge_consecutive_thematic_breaks(markdown):
+    """Collapse thematic breaks separated only by blank lines into the first one.
+
+    Models often repeat separators ("---\\n\\n---"), which Docs renders as two
+    dividers. Fenced code is left untouched, and a "---" right under a paragraph
+    line is a setext heading underline, not a break. HTML blocks are not
+    tracked: a break inside one, after a blank line, can still be merged.
+    """
+    output, pending_blanks = [], []
+    previous_is_break = in_paragraph = in_list = False
+    fence, max_close_indent = None, 3
+
+    for line in markdown.split("\n"):
+        text = line.removesuffix("\r")  # match CRLF lines, keep them as written
+        if fence:
+            output.extend(pending_blanks)
+            pending_blanks = []
+            output.append(line)
+            if _closes_fence(text, fence, max_close_indent):
+                fence = None
+            continue
+
+        if not text.strip():
+            pending_blanks.append(line)
+            in_paragraph = False
+            continue
+
+        is_setext = in_paragraph and bool(SETEXT_UNDERLINE.match(text))
+        is_break = bool(THEMATIC_BREAK.match(text)) and not is_setext
+
+        if is_break and previous_is_break:
+            pending_blanks = []
+            continue
+
+        output.extend(pending_blanks)
+        pending_blanks = []
+        output.append(line)
+        previous_is_break = is_break
+        in_paragraph = not (is_break or is_setext or ATX_HEADING.match(text))
+        # A list lasts while lines are list items or indented continuations.
+        if LIST_ITEM.match(text) and not is_break:
+            in_list = True
+        elif not text.startswith((" ", "\t")):
+            in_list = False
+        if fence_match := OPENING_FENCE.match(text):
+            fence = fence_match.group(2)
+            # Inside a list, a fence closes relative to the item's indentation;
+            # elsewhere, at most three spaces (CommonMark).
+            max_close_indent = len(fence_match.group(1)) + 3 if in_list else 3
+            in_paragraph = False
+
+    output.extend(pending_blanks)
+    return "\n".join(output)
 
 
 def _docs_http_error_response(exc):
@@ -155,7 +236,7 @@ class EditInDocsMixin:
         try:
             doc_data = docs_client.create_document(
                 title=title,
-                content=content,
+                content=_merge_consecutive_thematic_breaks(content),
                 session=request.session,  # for OIDC token
             )
         except httpx.HTTPStatusError as exc:

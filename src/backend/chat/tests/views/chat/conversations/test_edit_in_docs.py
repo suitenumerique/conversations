@@ -14,6 +14,7 @@ from chat.ai_sdk_types import TextUIPart, UIMessage
 from chat.factories import ChatConversationFactory
 from chat.views.edit_in_docs import (
     _build_doc_title,
+    _merge_consecutive_thematic_breaks,
     conditional_refresh_oidc_token,
 )
 
@@ -53,8 +54,8 @@ def assistant_message_with_multiple_text_parts_fixture():
         role="assistant",
         content="Assistant text",
         parts=[
-            TextUIPart(type="text", text="Assistant text part 1"),
-            TextUIPart(type="text", text="Assistant text part 2"),
+            TextUIPart(type="text", text="Assistant text part 1\n\n---"),
+            TextUIPart(type="text", text="---\n\nAssistant text part 2"),
         ],
     )
 
@@ -177,7 +178,7 @@ def test_edit_in_docs_success(api_client, settings, conversation_with_messages):
 def test_edit_in_docs_content_joins_text_parts(
     api_client, settings, assistant_message_with_multiple_text_parts
 ):
-    """Content passed to create_document must join all text parts with double newlines."""
+    """Text parts are joined with double newlines, then repeated separators merged."""
     settings.DOCS_BASE_URL = "http://docs.example.com/"
     settings.OIDC_STORE_ACCESS_TOKEN = True
 
@@ -198,7 +199,7 @@ def test_edit_in_docs_content_joins_text_parts(
 
     assert response.status_code == status.HTTP_201_CREATED
     call_kwargs = mock_create.call_args
-    assert call_kwargs.kwargs["content"] == "Assistant text part 1\n\nAssistant text part 2"
+    assert call_kwargs.kwargs["content"] == "Assistant text part 1\n\n---\n\nAssistant text part 2"
 
 
 def test_edit_in_docs_falls_back_to_message_content(api_client, settings):
@@ -483,3 +484,48 @@ def test_edit_in_docs_captures_an_unreachable_docs(
         "outcome": "docs_unreachable",
         "docs_status": None,
     }
+
+
+# ---------------------------------------------------------------------------
+# Markdown normalization (_merge_consecutive_thematic_breaks)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        ("A\n\n---\n\n***\n\nB", "A\n\n---\n\nB"),
+        ("# Title\n---\n\n---", "# Title\n---"),
+        ("Title\n===\n---\n\n---", "Title\n===\n---"),
+        ("Text\n- - -\n\n---", "Text\n- - -"),
+        ("```inline```\n***\n\n***", "```inline```\n***"),
+        ("```\nx\n```\n---\n\n---", "```\nx\n```\n---"),
+        ("---\r\n\r\n***\r\nB", "---\r\nB"),
+        # Kept as is: setext underline, table, code (even with an indented fence-like line)
+        ("Title\n---\n\n---", "Title\n---\n\n---"),
+        ("| a |\n|---|\n\n---", "| a |\n|---|\n\n---"),
+        ("```\n    ```\n***\n\n***\n```", "```\n    ```\n***\n\n***\n```"),
+        ("- ```\n  ***\n\n  ***\n  ```", "- ```\n  ***\n\n  ***\n  ```"),
+        (
+            "- a\n  - b\n\n    ```\n    x\n    ```\n\n---\n\n---",
+            "- a\n  - b\n\n    ```\n    x\n    ```\n\n---",
+        ),
+        ("  ```\n     ```\n***\n\n***\n  ```", "  ```\n     ```\n***\n\n***\n  ```"),
+    ],
+    ids=[
+        "repeated",
+        "after-atx",
+        "after-setext-equals",
+        "spaced-break",
+        "inline-code",
+        "after-code",
+        "crlf",
+        "setext",
+        "table",
+        "code",
+        "code-in-list",
+        "code-in-nested-list",
+        "indented-code-outside-list",
+    ],
+)
+def test_merge_consecutive_thematic_breaks(markdown, expected):
+    """Repeated separators collapse into one; code, tables and setext headings stay."""
+    assert _merge_consecutive_thematic_breaks(markdown) == expected

@@ -39,6 +39,7 @@ and this project adheres to
 - 🐛(front) show horizontal rules in answers as lines, not dots
 - ♿️(front) focus the model in use when the model selector opens
 - 🐛(front) keep the input in place while a conversation loads
+- 🐛(back) merge repeated separators when exporting to Docs
 
 ## [0.0.32] - 2026-12-14
 
