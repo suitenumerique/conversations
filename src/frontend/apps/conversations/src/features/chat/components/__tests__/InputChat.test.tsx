@@ -83,6 +83,7 @@ vi.mock('@/features/chat/api/useAssistantHealth', () => ({
 
 const defaultProps = {
   messagesLength: 0,
+  isNewChat: true,
   input: '',
   handleInputChange: vi.fn(),
   handleSubmit: vi.fn(),
@@ -119,16 +120,16 @@ describe('InputChat', () => {
     ).toBeInTheDocument();
   });
 
-  it('should render welcome message when messagesLength is 0', () => {
-    render(<InputChat {...defaultProps} messagesLength={0} />, {
+  it('should render welcome message in a new chat', () => {
+    render(<InputChat {...defaultProps} isNewChat={true} />, {
       wrapper: AppWrapper,
     });
 
     expect(screen.getByTestId('welcome-message')).toBeInTheDocument();
   });
 
-  it('should not render welcome message when messagesLength > 0', () => {
-    render(<InputChat {...defaultProps} messagesLength={1} />, {
+  it('should not render welcome message in an open conversation', () => {
+    render(<InputChat {...defaultProps} isNewChat={false} />, {
       wrapper: AppWrapper,
     });
 
