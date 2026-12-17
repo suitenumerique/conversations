@@ -334,3 +334,66 @@ class ChatProjectAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+
+class DocsImportItemInline(admin.TabularInline):
+    """Sub-pages of an import, read-only: their states belong to the import task."""
+
+    model = models.DocsImportItem
+    extra = 0
+    fields = (
+        "position",
+        "depth",
+        "title",
+        "docs_document_id",
+        "parent_docs_id",
+        "state",
+        "failure_reason",
+        "docs_updated_at",
+        "attachment",
+    )
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(models.DocsImport)
+class DocsImportAdmin(admin.ModelAdmin):
+    """Read-only admin for Docs sub-pages imports.
+
+    Editing an import or its items here would bypass the import task's state machine.
+    """
+
+    inlines = (DocsImportItemInline,)
+    search_fields = ("id", "conversation__id", "root_docs_id", "created_by__email")
+    ordering = ("-created_at",)
+    date_hierarchy = "created_at"
+    list_per_page = 50
+    show_full_result_count = False
+    list_display = (
+        "id",
+        "root_title",
+        "mode",
+        "status",
+        "conversation",
+        "created_by",
+        "created_at",
+    )
+    list_filter = ("mode", "status")
+    list_select_related = ("conversation", "created_by")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

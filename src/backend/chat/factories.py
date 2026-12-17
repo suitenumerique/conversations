@@ -70,3 +70,30 @@ class ChatProjectAttachmentFactory(factory.django.DjangoModelFactory):
 
     class Meta:
         model = models.ChatConversationAttachment
+
+
+class DocsImportFactory(factory.django.DjangoModelFactory):
+    """Factory for creating DocsImport instances."""
+
+    conversation = factory.SubFactory(ChatConversationFactory)
+    created_by = factory.SelfAttribute("conversation.owner")
+    root_docs_id = factory.LazyFunction(uuid4)
+    root_title = factory.Faker("sentence", nb_words=3)
+    mode = models.DocsImport.Mode.ALL
+
+    class Meta:
+        model = models.DocsImport
+
+
+class DocsImportItemFactory(factory.django.DjangoModelFactory):
+    """Factory for creating DocsImportItem instances."""
+
+    docs_import = factory.SubFactory(DocsImportFactory)
+    docs_document_id = factory.LazyFunction(uuid4)
+    parent_docs_id = factory.SelfAttribute("docs_import.root_docs_id")
+    depth = 1
+    position = factory.Sequence(lambda n: n)
+    title = factory.Faker("sentence", nb_words=3)
+
+    class Meta:
+        model = models.DocsImportItem

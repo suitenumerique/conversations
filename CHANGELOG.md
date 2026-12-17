@@ -42,6 +42,7 @@ and this project adheres to
 - ✨(back) build a ConnectorDefinition from a declaration
 - ✨(back) run several connectors in one turn
 - ✨(back) restrict sign-in to allowed email domains
+- ✨(back) add Docs sub-pages import models and settings
 
 ### Changed
 

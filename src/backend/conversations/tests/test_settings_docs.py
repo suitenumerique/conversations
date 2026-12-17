@@ -109,3 +109,35 @@ def test_docs_link_fetching_without_docs_base_url_raises(monkeypatch):
 
     assert "docs_link_fetching" in str(excinfo.value)
     assert "DOCS_BASE_URL" in str(excinfo.value)
+
+
+def test_docs_subpages_without_docs_link_fetching_raises(monkeypatch):
+    """Importing sub-pages builds on reading the pasted link, so it needs that flag."""
+    monkeypatch.setenv("FEATURE_FLAG_DOCS_SUBPAGES", "ENABLED")
+    monkeypatch.setenv("FEATURE_FLAG_DOCS_LINK_FETCHING", "DISABLED")
+
+    class TestSettings(Base):
+        """Fake test settings with sub-pages on but Docs link fetching off."""
+
+        DOCS_BASE_URL = "https://docs.example.com/"
+        OIDC_STORE_ACCESS_TOKEN = True
+
+    with pytest.raises(ValueError) as excinfo:
+        TestSettings().post_setup()
+
+    assert "docs_subpages" in str(excinfo.value)
+    assert "docs_link_fetching" in str(excinfo.value)
+
+
+def test_docs_subpages_with_docs_link_fetching_does_not_raise(monkeypatch):
+    """Both flags on, with a Docs instance, is a valid configuration."""
+    monkeypatch.setenv("FEATURE_FLAG_DOCS_SUBPAGES", "ENABLED")
+    monkeypatch.setenv("FEATURE_FLAG_DOCS_LINK_FETCHING", "DYNAMIC")
+
+    class TestSettings(Base):
+        """Fake test settings with both Docs flags on."""
+
+        DOCS_BASE_URL = "https://docs.example.com/"
+        OIDC_STORE_ACCESS_TOKEN = True
+
+    TestSettings().post_setup()

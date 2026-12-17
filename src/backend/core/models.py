@@ -511,3 +511,55 @@ class ChatCooldownSettings(SingletonModel):
 
     class Meta:  # pylint: disable=missing-class-docstring
         verbose_name = "Chat Cooldown Settings"
+
+
+class DocsSubpagesSettings(SingletonModel):
+    """Singleton holding the limits of a Docs sub-pages import.
+
+    Each import snapshots ``as_limits()`` when it starts, so editing these values
+    in the admin only affects the imports started afterwards.
+    """
+
+    max_depth = models.PositiveIntegerField(
+        default=5,
+        help_text="Deepest sub-page level imported below the pasted document.",
+    )
+    max_pages_per_import = models.PositiveIntegerField(
+        default=50,
+        help_text="Sub-pages imported at most per import; the rest are skipped.",
+    )
+    max_pages_per_conversation = models.PositiveIntegerField(
+        default=100,
+        help_text="Sub-pages imported at most across all imports of a conversation.",
+    )
+    max_page_size = models.PositiveIntegerField(
+        default=1_000_000,
+        help_text="Largest sub-page content imported, in bytes.",
+    )
+    max_import_size = models.PositiveIntegerField(
+        default=5_000_000,
+        help_text="Largest total content of an import, in bytes.",
+    )
+    docs_requests_per_minute = models.PositiveIntegerField(
+        default=40,
+        help_text="Docs API requests a user may make per minute for sub-pages.",
+    )
+    fetch_concurrency = models.PositiveIntegerField(
+        default=3,
+        help_text="Sub-pages fetched in parallel by an import.",
+    )
+    panel_page_size = models.PositiveIntegerField(
+        default=50,
+        help_text="Sub-pages listed per page in the selection panel.",
+    )
+
+    class Meta:  # pylint: disable=missing-class-docstring
+        verbose_name = "Docs Sub-pages Settings"
+
+    def as_limits(self) -> dict[str, int]:
+        """Return the limits as a plain dict, to snapshot on an import."""
+        return {
+            field.name: getattr(self, field.name)
+            for field in self._meta.concrete_fields
+            if not field.primary_key
+        }
