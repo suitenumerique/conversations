@@ -47,6 +47,8 @@ const INPUT_ENABLED_STATUSES = [
 
 interface InputChatProps {
   messagesLength: number;
+  // No conversation open: the input sits under the welcome message.
+  isNewChat: boolean;
   input: string | null;
   handleInputChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
@@ -147,6 +149,7 @@ const SCROLL_DOWN_WRAPPER_CSS = `
 `;
 const InputChatComponent = ({
   messagesLength,
+  isNewChat,
   input,
   handleInputChange,
   handleSubmit,
@@ -474,9 +477,7 @@ const InputChatComponent = ({
           </Box>
         )}
         {/* Message de bienvenue */}
-        {messagesLength === 0 && (
-          <ProjectWelcomeMessage fallback={<WelcomeMessage />} />
-        )}
+        {isNewChat && <ProjectWelcomeMessage fallback={<WelcomeMessage />} />}
 
         <form onSubmit={handleFormSubmit} style={STYLES.form}>
           <Box $padding={formPadding}>

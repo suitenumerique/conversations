@@ -1050,24 +1050,23 @@ export const Chat = ({
 
   const showImagesBanner = imagesSkipped && !imagesBannerDismissed;
 
-  useEffect(() => {
+  // An open conversation keeps its layout while its messages load: the welcome
+  // screen in between moved the input to the middle and back.
+  const isNewChat = !initialConversationId && messages.length === 0;
+
+  // Before the paint: a frame drawn first shows the top of the conversation.
+  useLayoutEffect(() => {
     if (
       hasInitialized &&
       conversationId &&
       messages.length > 0 &&
       !hasScrolledToBottomOnLoadRef.current
     ) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (chatContainerRef.current) {
-            chatContainerRef.current.scrollTo({
-              top: chatContainerRef.current.scrollHeight,
-              behavior: 'auto',
-            });
-          }
-          hasScrolledToBottomOnLoadRef.current = true;
-        });
+      chatContainerRef.current?.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior: 'auto',
       });
+      hasScrolledToBottomOnLoadRef.current = true;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasInitialized, messages.length]);
@@ -1274,7 +1273,7 @@ export const Chat = ({
           position: relative;
           margin-bottom: 0;
           padding-bottom: 20px;
-          max-height: ${messages.length > 0 ? 'calc(100vh - 75px)' : '0'};
+          max-height: ${isNewChat ? '0' : 'calc(100vh - 75px)'};
         `}
       >
         {messages.length > 0 && (
@@ -1351,6 +1350,7 @@ export const Chat = ({
         )}
         <InputChat
           messagesLength={messages.length}
+          isNewChat={isNewChat}
           input={input}
           handleInputChange={handleInputChange}
           handleSubmit={handleSubmitWrapper}

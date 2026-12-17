@@ -679,6 +679,29 @@ describe('Chat connector notices', () => {
   });
 });
 
+describe('opening a conversation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePendingChatStore.setState({ input: '', files: null });
+  });
+
+  it('does not show the welcome screen while its messages load', async () => {
+    getConversationMock.mockReturnValue(new Promise(() => {}));
+    renderChat('conv-1');
+
+    await screen.findByRole('textbox');
+    expect(screen.queryByText('What is on your mind?')).not.toBeInTheDocument();
+  });
+
+  it('shows the welcome screen in a new chat', async () => {
+    render(chatTree(undefined));
+
+    expect(
+      await screen.findByText('What is on your mind?'),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('a conversation that no longer exists', () => {
   const getConversationMock = vi.mocked(getConversation) as unknown as Mock;
 
