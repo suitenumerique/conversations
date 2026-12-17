@@ -1,0 +1,10 @@
+{{- if .Values.backend.mcpConnectors.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: conversations-mcp-connectors
+  namespace: {{ .Release.Namespace }}
+data:
+  default.json: |
+    {{ .Values.backend.mcpConnectors.file_content | toJson | indent 4 }}
+{{- end }}

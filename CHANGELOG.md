@@ -10,8 +10,9 @@ and this project adheres to
 
 ### Added
 
-- ✨(back) declare MCP connectors in MCP_CONNECTORS
+- ✨(back) declare MCP connectors in a JSON file (MCP_CONNECTORS_FILE_PATH)
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
+- ✨(back) fail the deployment on a bad connector declaration
 
 ### Changed
 
@@ -22,12 +23,14 @@ and this project adheres to
 
 ### Removed
 
-- 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in
-  MCP_CONNECTORS with the `datagouv` slug (see
+- 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in the
+  connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
 
 ### Fixed
 
+- 🐛(helm) show system check errors in the migrate job instead of
+  waiting forever for the database
 - 🐛(front) bring the first question sent after a reload to the top
 - 🐛(front) keep the loader under the question until the answer starts
 - 🐛(front) render one-line display formulas after a list or a quote

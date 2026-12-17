@@ -235,13 +235,13 @@ Everything above describes tools built in this repository. A **connector** is
 different: it is one remote MCP server a user has switched on for themselves,
 and it *contributes* tools to the assistant rather than being one.
 
-Connectors are declared by the deployment in `MCP_CONNECTORS` (see
+Connectors are declared by the deployment in its connectors file (see
 [Declaring a connector](#declaring-a-connector)). A connector reaches the agent
 only when all three of these hold:
 
 | Gate | Where |
 |------|-------|
-| The deployment declares it | `MCP_CONNECTORS` (empty by default — no connector is then built or contacted) |
+| The deployment declares it | the connectors file (`MCP_CONNECTORS_FILE_PATH`; the default declares data.gouv only, and an empty array builds or contacts nothing) |
 | The user is in its cohort | the declaration's `feature_flag`, `FEATURE_FLAG_DATAGOUV_CONNECTOR` for data.gouv |
 | The user allowed it | data.gouv: `User.allow_datagouv_connector` (off by default); other connectors have no opt-in yet (#985). **Or** the user forced the connector for that turn |
 
@@ -337,7 +337,11 @@ rest of the turn.
 
 ### Declaring a connector
 
-`MCP_CONNECTORS` is a JSON array, one object per connector. For data.gouv:
+A deployment declares its connectors in a JSON file, whose path
+`MCP_CONNECTORS_FILE_PATH` names, as `LLM_CONFIGURATION_FILE_PATH` does for the
+models. The file holds an array, one object per connector. The default,
+`conversations/configuration/mcp/default.json`, declares data.gouv, offered
+only to its cohort:
 
 ```json
 [
@@ -367,11 +371,35 @@ An invalid declaration is refused whole, logged as
 `connector_declaration_refused`, and left out; the others keep working. When
 two slugs are equal or their tool prefixes overlap, the first one wins.
 
+The file is read again on every turn, so an edited file applies without a
+restart. With the Helm chart, set `backend.mcpConnectors.enabled` and put the
+array in `backend.mcpConnectors.file_content`: the chart mounts it in place of
+the default, in the backend, the Celery workers and the jobs. Keep one file per
+environment, as for the LLM configuration, and read it from the values:
+
+```yaml
+backend:
+  mcpConnectors:
+    enabled: true
+    file_content: {{ readFile "./configuration/mcp/<environment>.json" }}
+```
+
+`src/helm/env.d/common/configuration/mcp/demo.json` is an example of such a
+file, every field written out.
+
+So that a bad declaration never ships unnoticed, `manage.py check` reports each
+one as a `chat.E101` error: a file that cannot be read, invalid JSON, anything
+but an array, an unknown or missing field (`tier` included), a bad or duplicate slug, overlapping prefixes,
+an unknown feature flag, or any value the definition refuses. The Helm migrate
+job runs the check before migrating, so the deployment fails and its log says
+why.
+
 #### Upgrading from `DATAGOUV_CONNECTOR_*`
 
-These settings are no longer read. Declare data.gouv in `MCP_CONNECTORS` as
+These settings are no longer read. Declare data.gouv in the connectors file as
 above, **keeping the `datagouv` slug** so opt-ins, forcing and analytics still
-apply. Until then the connector is off.
+apply. The default file already does, so a deployment that mounts no file of its
+own keeps data.gouv for its cohort.
 
 ### Forcing a connector
 

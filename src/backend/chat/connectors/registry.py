@@ -1,7 +1,8 @@
-"""The connectors a deployment declares in `MCP_CONNECTORS`, and one user's turn of them.
+"""The connectors a deployment declares in its connectors file, and one user's turn of them.
 
-The registry is the only reader of the declarations. It is read again on every
-turn, so a test or a settings override takes effect at once.
+The file is the one `MCP_CONNECTORS_FILE_PATH` names. The registry is its only
+reader, and reads it again on every turn, so an edited file or a settings
+override takes effect without a restart.
 
 A declaration it cannot use as written is refused whole, never offered with
 weaker settings (fail closed): it is logged and left out, so one typo never
@@ -30,28 +31,27 @@ logger = structlog.get_logger("chat.mcp_servers")
 
 @dataclass(frozen=True)
 class ConnectorDeclarations:
-    """What `MCP_CONNECTORS` holds: the usable definitions, and why the rest were refused."""
+    """What the connectors file holds: the usable definitions, and why the rest were refused."""
 
     definitions: list[ConnectorDefinition] = field(default_factory=list)
     # One message per refused declaration, or one for the whole setting.
     errors: list[str] = field(default_factory=list)
 
 
-def _raw_declarations() -> list:
-    """The declarations as written: a JSON array in the environment, or a list in tests.
+def _raw_declarations(path: str) -> list:
+    """The declarations as written in the connectors file.
 
-    Raises ValueError when the setting is not a JSON array.
+    Raises ValueError when the file cannot be read or does not hold a JSON array.
     """
-    raw = settings.MCP_CONNECTORS
-    if isinstance(raw, str):
-        if not raw.strip():
-            return []
-        try:
-            raw = json.loads(raw)
-        except json.JSONDecodeError as error:
-            raise ValueError(f"MCP_CONNECTORS is not valid JSON: {error}.") from error
+    try:
+        with open(path, encoding="utf-8") as file:
+            raw = json.load(file)
+    except OSError as error:
+        raise ValueError(f"{path} cannot be read: {error.strerror}.") from error
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ValueError(f"{path} is not valid JSON: {error}.") from error
     if not isinstance(raw, list):
-        raise ValueError("MCP_CONNECTORS must be a JSON array of connector declarations.")
+        raise ValueError(f"{path} must hold a JSON array of connector declarations.")
     return raw
 
 
@@ -67,13 +67,14 @@ def _check_feature_flag(definition: ConnectorDefinition) -> None:
 
 
 def read_declarations() -> ConnectorDeclarations:
-    """Every declaration in `MCP_CONNECTORS`, sorted into usable and refused.
+    """Every declaration in the connectors file, sorted into usable and refused.
 
     Order is the declaration order. When two slugs are equal, or their tool
     prefixes overlap, the first is kept and the later one refused.
     """
+    path = settings.MCP_CONNECTORS_FILE_PATH
     try:
-        raw = _raw_declarations()
+        raw = _raw_declarations(path)
     except ValueError as error:
         return ConnectorDeclarations(errors=[str(error)])
 
@@ -84,7 +85,7 @@ def read_declarations() -> ConnectorDeclarations:
             definition = ConnectorDefinition.from_dict(data)
             _check_feature_flag(definition)
         except ValueError as error:
-            errors.append(f"MCP_CONNECTORS[{index}]: {error}")
+            errors.append(f"{path}[{index}]: {error}")
             continue
         clash = next(
             (kept for kept in definitions if prefixes_overlap(definition.slug, kept.slug)),
@@ -93,7 +94,7 @@ def read_declarations() -> ConnectorDeclarations:
         if clash is not None:
             reason = "duplicates" if clash.slug == definition.slug else "overlaps the prefix of"
             errors.append(
-                f"MCP_CONNECTORS[{index}]: connector {definition.slug!r} {reason} "
+                f"{path}[{index}]: connector {definition.slug!r} {reason} "
                 f"{clash.slug!r}, declared first: tool calls could reach the wrong server."
             )
             continue

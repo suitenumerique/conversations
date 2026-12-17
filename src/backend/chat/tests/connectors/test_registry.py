@@ -1,6 +1,7 @@
-"""Connectors declared in `MCP_CONNECTORS`, read by the registry."""
+"""Connectors declared in the connectors file, read by the registry."""
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -32,58 +33,91 @@ def _slugs(definitions):
     return [definition.slug for definition in definitions]
 
 
-def _only_error(settings, value):
+def _only_error(declare_connectors, value):
     """Declare `value`; return the single error the registry reports, offering nothing."""
-    settings.MCP_CONNECTORS = value
+    declare_connectors(value)
     declarations = read_declarations()
     assert not declarations.definitions
     (error,) = declarations.errors
     return error
 
 
-# --- Reading the setting -----------------------------------------------------
+# --- Reading the file --------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", ["", "   ", "[]", []])
-def test_an_empty_setting_offers_no_connector(settings, value):
-    """The default: no connector is built or contacted, and nothing is wrong."""
-    settings.MCP_CONNECTORS = value
+def test_an_empty_array_offers_no_connector(declare_connectors):
+    """No connector is built or contacted, and nothing is wrong."""
+    declare_connectors([])
 
     assert not read_declarations().definitions
     assert not read_declarations().errors
 
 
-def test_the_setting_is_read_as_json(settings, datagouv_declaration):
-    """A deployment writes a JSON array in the environment."""
-    settings.MCP_CONNECTORS = json.dumps([datagouv_declaration(), OTHER])
+def test_the_file_is_read_as_json(declare_connectors, datagouv_declaration):
+    """A deployment writes a JSON array in its connectors file."""
+    declare_connectors([datagouv_declaration(), OTHER])
 
     assert _slugs(connector_definitions()) == [DATAGOUV_SLUG, "other"]
 
 
-def test_invalid_json_is_refused(settings):
-    """A malformed setting offers nothing, and says why."""
-    assert "not valid JSON" in _only_error(settings, '[{"slug": "datagouv",]')
+def test_the_file_is_read_again_on_every_turn(declare_connectors, datagouv_declaration):
+    """An edited file takes effect without a restart."""
+    path = declare_connectors([OTHER])
+    assert _slugs(connector_definitions()) == ["other"]
+
+    Path(path).write_text(json.dumps([datagouv_declaration()]), encoding="utf-8")
+
+    assert _slugs(connector_definitions()) == [DATAGOUV_SLUG]
+
+
+def test_a_missing_file_is_refused(settings, tmp_path):
+    """A path that names no file offers nothing, and says which path."""
+    settings.MCP_CONNECTORS_FILE_PATH = str(tmp_path / "missing.json")
+
+    (error,) = read_declarations().errors
+
+    assert error == f"{tmp_path / 'missing.json'} cannot be read: No such file or directory."
+
+
+@pytest.mark.parametrize("value", ["", "   ", '[{"slug": "datagouv",]'])
+def test_invalid_json_is_refused(declare_connectors, value):
+    """An empty or malformed file offers nothing, and says why."""
+    assert "is not valid JSON" in _only_error(declare_connectors, value)
 
 
 @pytest.mark.parametrize("value", ['{"slug": "datagouv"}', '"datagouv"', {"slug": "datagouv"}])
-def test_anything_but_an_array_is_refused(settings, value):
-    """The setting is a list of declarations, even for one connector."""
-    assert "must be a JSON array" in _only_error(settings, value)
+def test_anything_but_an_array_is_refused(declare_connectors, value):
+    """The file holds a list of declarations, even for one connector."""
+    assert "must hold a JSON array" in _only_error(declare_connectors, value)
+
+
+def test_the_tracked_default_file_declares_datagouv(settings):
+    """The file the image ships, read when no path is set: data.gouv, behind its cohort."""
+    settings.MCP_CONNECTORS_FILE_PATH = str(
+        Path(settings.BASE_DIR) / "conversations/configuration/mcp/default.json"
+    )
+
+    declarations = read_declarations()
+
+    assert not declarations.errors
+    (definition,) = declarations.definitions
+    assert definition.slug == DATAGOUV_SLUG
+    assert definition.feature_flag == "datagouv_connector"
 
 
 # --- Feature flag -------------------------------------------------------------
 
 
-def test_an_unknown_feature_flag_is_refused(settings):
+def test_an_unknown_feature_flag_is_refused(declare_connectors):
     """It would raise on every turn; it is refused with its declaration."""
-    error = _only_error(settings, [{**OTHER, "feature_flag": "other_connector"}])
+    error = _only_error(declare_connectors, [{**OTHER, "feature_flag": "other_connector"}])
 
     assert "unknown feature flag 'other_connector'" in error
 
 
-def test_an_existing_feature_flag_is_accepted(settings):
+def test_an_existing_feature_flag_is_accepted(declare_connectors):
     """A flag `FEATURE_FLAGS` knows gates the connector."""
-    settings.MCP_CONNECTORS = [{**OTHER, "feature_flag": "web_search"}]
+    declare_connectors([{**OTHER, "feature_flag": "web_search"}])
 
     assert _slugs(connector_definitions()) == ["other"]
 
@@ -91,21 +125,21 @@ def test_an_existing_feature_flag_is_accepted(settings):
 # --- Several declarations -----------------------------------------------------
 
 
-def test_a_duplicate_slug_keeps_the_first_declaration(settings):
+def test_a_duplicate_slug_keeps_the_first_declaration(declare_connectors):
     """The later declaration is refused, named by its position."""
-    settings.MCP_CONNECTORS = [OTHER, {**OTHER, "url": "https://elsewhere.example/mcp"}]
+    path = declare_connectors([OTHER, {**OTHER, "url": "https://elsewhere.example/mcp"}])
 
     declarations = read_declarations()
 
     assert [d.url for d in declarations.definitions] == [OTHER["url"]]
     (error,) = declarations.errors
-    assert error.startswith("MCP_CONNECTORS[1]: ")
+    assert error.startswith(f"{path}[1]: ")
     assert "'other' duplicates 'other'" in error
 
 
-def test_an_overlapping_tool_prefix_keeps_the_first_declaration(settings):
+def test_an_overlapping_tool_prefix_keeps_the_first_declaration(declare_connectors):
     """`data` and `data_gouv` both claim `data_gouv_search`."""
-    settings.MCP_CONNECTORS = [{**OTHER, "slug": "data"}, {**OTHER, "slug": "data_gouv"}]
+    declare_connectors([{**OTHER, "slug": "data"}, {**OTHER, "slug": "data_gouv"}])
 
     declarations = read_declarations()
 
@@ -114,20 +148,20 @@ def test_an_overlapping_tool_prefix_keeps_the_first_declaration(settings):
     assert "'data_gouv' overlaps the prefix of 'data'" in error
 
 
-def test_a_bad_declaration_never_costs_the_others(settings, datagouv_declaration):
+def test_a_bad_declaration_never_costs_the_others(declare_connectors, datagouv_declaration):
     """Each declaration is refused on its own, and named by its position."""
-    settings.MCP_CONNECTORS = [{**OTHER, "slug": "Broken"}, datagouv_declaration(), OTHER]
+    path = declare_connectors([{**OTHER, "slug": "Broken"}, datagouv_declaration(), OTHER])
 
     declarations = read_declarations()
 
     assert _slugs(declarations.definitions) == [DATAGOUV_SLUG, "other"]
     (error,) = declarations.errors
-    assert error.startswith("MCP_CONNECTORS[0]: ")
+    assert error.startswith(f"{path}[0]: ")
 
 
-def test_refusals_are_logged_at_runtime(settings, datagouv_declaration):
+def test_refusals_are_logged_at_runtime(declare_connectors, datagouv_declaration):
     """A refused declaration is logged; the valid ones are still offered."""
-    settings.MCP_CONNECTORS = [{**OTHER, "tier": "trusted"}, datagouv_declaration()]
+    declare_connectors([{**OTHER, "tier": "trusted"}, datagouv_declaration()])
 
     with patch("chat.connectors.registry.logger") as logger:
         definitions = connector_definitions()
@@ -141,11 +175,11 @@ def test_refusals_are_logged_at_runtime(settings, datagouv_declaration):
 
 
 def test_a_turn_holds_every_declared_connector_in_order(
-    settings, feature_flags, datagouv_declaration
+    declare_connectors, feature_flags, datagouv_declaration
 ):
     """A second connector needs no code change: declared, it is in the turn."""
     feature_flags.datagouv_connector = FeatureToggle.ENABLED
-    settings.MCP_CONNECTORS = [OTHER, datagouv_declaration()]
+    declare_connectors([OTHER, datagouv_declaration()])
     user = UserFactory(allow_datagouv_connector=True)
 
     connectors = turn_connectors(user, uuid4())
@@ -154,9 +188,9 @@ def test_a_turn_holds_every_declared_connector_in_order(
     assert all(c.enabled for c in connectors)
 
 
-def test_a_second_connector_is_built_under_its_own_prefix_when_forced(settings):
+def test_a_second_connector_is_built_under_its_own_prefix_when_forced(declare_connectors):
     """Its tools and wordings come from its own declaration."""
-    settings.MCP_CONNECTORS = [OTHER]
+    declare_connectors([OTHER])
     connectors = turn_connectors(UserFactory(), uuid4())
 
     connectors.force(["other"])
@@ -168,9 +202,9 @@ def test_a_second_connector_is_built_under_its_own_prefix_when_forced(settings):
     )
 
 
-def test_only_datagouv_has_a_standing_opt_in(settings):
+def test_only_datagouv_has_a_standing_opt_in(declare_connectors):
     """Other connectors wait for a generic opt-in (#985); until then, only a force reaches them."""
-    settings.MCP_CONNECTORS = [OTHER]
+    declare_connectors([OTHER])
     user = UserFactory(allow_datagouv_connector=True)
 
     other = declared_connector(user, uuid4(), "other")
@@ -180,10 +214,12 @@ def test_only_datagouv_has_a_standing_opt_in(settings):
     assert not other.toolsets()
 
 
-def test_the_cohort_flag_gates_a_declared_connector(settings, feature_flags, datagouv_declaration):
+def test_the_cohort_flag_gates_a_declared_connector(
+    declare_connectors, feature_flags, datagouv_declaration
+):
     """A declared connector outside its cohort is never enabled."""
     feature_flags.datagouv_connector = FeatureToggle.DISABLED
-    settings.MCP_CONNECTORS = [datagouv_declaration()]
+    declare_connectors([datagouv_declaration()])
 
     connector = declared_connector(UserFactory(allow_datagouv_connector=True), uuid4(), "datagouv")
 
@@ -191,9 +227,9 @@ def test_the_cohort_flag_gates_a_declared_connector(settings, feature_flags, dat
     assert not connector.enabled
 
 
-def test_an_undeclared_slug_is_never_enabled(settings):
+def test_an_undeclared_slug_is_never_enabled(declare_connectors):
     """A slug the deployment does not declare is never built or contacted."""
-    settings.MCP_CONNECTORS = [OTHER]
+    declare_connectors([OTHER])
 
     connector = declared_connector(UserFactory(allow_datagouv_connector=True), uuid4(), "datagouv")
 

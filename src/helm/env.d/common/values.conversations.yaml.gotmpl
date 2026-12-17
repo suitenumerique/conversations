@@ -94,12 +94,15 @@ backend:
     FEATURE_FLAG_WEB_SEARCH: ENABLED
     AI_AGENT_TOOLS: web_search_staan
     FEATURE_FLAG_DOCUMENT_UPLOAD: ENABLED
+    FEATURE_FLAG_DATAGOUV_CONNECTOR: ENABLED
   migrate:
     command:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        # Wait for the database only, so that a failing system check stops the
+        # job and shows why instead of looping forever.
+        until python manage.py shell -c "from django.db import connection; connection.ensure_connection()" > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
@@ -107,6 +110,7 @@ backend:
 
         echo "Database is ready"
 
+        python manage.py check --database default &&
         python manage.py migrate --no-input &&
         python manage.py create_demo --force
     restartPolicy: Never
@@ -123,7 +127,9 @@ backend:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        # Wait for the database only, so that a failing system check stops the
+        # job and shows why instead of looping forever.
+        until python manage.py shell -c "from django.db import connection; connection.ensure_connection()" > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
@@ -138,6 +144,13 @@ backend:
     file_content: {{ readFile "./configuration/theme/demo.json" }}
 
   llmConfiguration:
+    enabled: false
+
+  # Read from the image, as the LLM configuration is: live update syncs an
+  # edited src/backend/conversations/configuration/mcp/default.json, where a
+  # read-only mount over it would make the sync fail. A deployment mounts its
+  # own file instead, see ./configuration/mcp/demo.json.
+  mcpConnectors:
     enabled: false
 
   # Extra volume mounts to manage our local custom CA and avoid to set ssl_verify: false

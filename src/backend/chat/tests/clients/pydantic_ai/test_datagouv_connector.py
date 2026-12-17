@@ -76,9 +76,9 @@ def _connector_for(user):
     return declared_connector(user, uuid4(), DATAGOUV_SLUG)
 
 
-def test_connector_disabled_when_not_configured(settings):
+def test_connector_disabled_when_not_configured(declare_connectors):
     """With no endpoint configured the connector does not exist."""
-    settings.MCP_CONNECTORS = []
+    declare_connectors([])
     user = UserFactory(allow_datagouv_connector=True)
 
     assert _connector_for(user).enabled is False

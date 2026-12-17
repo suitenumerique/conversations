@@ -76,6 +76,12 @@ AI_API_KEY=password
 # FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED
 # FEATURE_FLAG_DATAGOUV_CONNECTOR=ENABLED
 
+# MCP connectors: a JSON file, see docs/tools.md#declaring-a-connector. The default,
+# src/backend/conversations/configuration/mcp/default.json, declares data.gouv,
+# offered only to its cohort: FEATURE_FLAG_DATAGOUV_CONNECTOR above. To declare
+# others, copy it to mcp/dev.json (ignored by git) and point at the copy:
+# MCP_CONNECTORS_FILE_PATH=/app/conversations/configuration/mcp/dev.json
+
 # Staan web search — required by the web_search_staan tool
 # STAAN_API_KEY=changeme
 

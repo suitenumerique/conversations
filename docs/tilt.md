@@ -45,7 +45,16 @@ Then edit `env.d/development/kube-secret`:
 | `ALBERT_API_URL` | No | Albert API URL (if using Albert provider) |
 | `ALBERT_API_KEY` | No | Albert API key |
 | `BRAVE_API_KEY` | No | Brave Search API key (web search tool) |
+| `OIDC_STORE_REFRESH_TOKEN_KEY` | Yes | Fernet key encrypting the stored refresh tokens. `changeme` is not one: the backend refuses to start, see below |
 | `STAAN_API_KEY` | No | Staan API key (web search tool, enabled by default in Tilt) |
+
+Generate `OIDC_STORE_REFRESH_TOKEN_KEY` once, and paste the output:
+
+```bash
+openssl rand -base64 32 | tr '+/' '-_'
+```
+
+With an invalid key, every `manage.py` command fails while loading the settings, so the migrate job keeps printing `Database not ready`: its log hides the error. Run `kubectl -n conversations exec <migrate pod> -- python manage.py check` to see it.
 
 The backend uses the tracked `default.json` LLM configuration: one model, `AI_MODEL` (set in `src/helm/env.d/common/values.conversations.yaml.gotmpl`), served at `AI_BASE_URL`.
 
@@ -80,6 +89,14 @@ The Tilt dashboard exposes two buttons on the `conversations-backend` resource:
 
 - **Run makemigration** — runs `python manage.py makemigrations`
 - **Run database migration** — runs `python manage.py migrate --no-input`
+
+## Testing MCP connectors
+
+The stack offers the connectors declared in `src/backend/conversations/configuration/mcp/default.json` (see [Declaring a connector](tools.md#declaring-a-connector)). As with the LLM configuration, Tilt mounts no file of its own: the backend reads the one in the image. Tilt enables `FEATURE_FLAG_DATAGOUV_CONNECTOR`, so the `datagouv` declaration is offered to every user.
+
+When you edit the file, Tilt syncs it into the running backend and Celery pods, which read it on their next turn, without a restart. It also runs the migrate job again on a rebuilt image. The job runs `manage.py check` first: a declaration the registry refuses fails the job, and its log shows `chat.E101` and the reason, as a deployment would. The createsuperuser job runs the checks too, and fails the same way. To run the check again by hand: `tilt trigger conversations-backend-migrate`.
+
+`default.json` is the file the image ships: restore it (`git checkout -- src/backend/conversations/configuration/mcp/default.json`) before you commit.
 
 ## Stopping
 

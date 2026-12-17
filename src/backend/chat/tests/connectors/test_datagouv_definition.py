@@ -1,4 +1,4 @@
-"""data.gouv built as a `ConnectorDefinition` from its `MCP_CONNECTORS` declaration."""
+"""data.gouv built as a `ConnectorDefinition` from its declaration in the connectors file."""
 
 from unittest.mock import patch
 from uuid import uuid4
@@ -25,9 +25,9 @@ def _datagouv_connector(user):
     return declared_connector(user, uuid4(), DATAGOUV_SLUG)
 
 
-def test_no_declaration_means_no_definition(settings):
+def test_no_declaration_means_no_definition(declare_connectors):
     """A deployment that does not declare data.gouv never builds it."""
-    settings.MCP_CONNECTORS = []
+    declare_connectors([])
 
     assert _datagouv_definition() is None
 
@@ -49,12 +49,12 @@ def test_the_definition_is_built_from_the_declaration(declare_datagouv, datagouv
     )
 
 
-def test_a_malformed_url_is_refused(settings, declare_datagouv):
+def test_a_malformed_url_is_refused(declare_datagouv, datagouv_declaration):
     """A bad deployment value never reaches the MCP client."""
     declare_datagouv(url="mcp.data.gouv.fr/mcp")
 
     with pytest.raises(ValueError, match="malformed URL"):
-        ConnectorDefinition.from_dict(settings.MCP_CONNECTORS[0])
+        ConnectorDefinition.from_dict(datagouv_declaration(url="mcp.data.gouv.fr/mcp"))
     assert _datagouv_definition() is None
 
 

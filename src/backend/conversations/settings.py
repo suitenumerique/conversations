@@ -743,11 +743,15 @@ class Base(
         environ_prefix=None,
     )
 
-    # MCP connectors, as a JSON array with one object per connector (see
-    # docs/tools.md). Kept as the raw string: chat.connectors.registry parses it,
-    # so a bad value is reported by the registry instead of failing the
-    # settings import. Empty: no connector is offered or contacted.
-    MCP_CONNECTORS = values.Value("", environ_name="MCP_CONNECTORS", environ_prefix=None)
+    # MCP connectors: a JSON file holding an array with one object per connector
+    # (see docs/tools.md), mounted like the LLM configuration. Only its path is a
+    # setting: chat.connectors.registry reads and parses the file, so a bad file
+    # is reported by the registry instead of failing the settings import.
+    MCP_CONNECTORS_FILE_PATH = values.Value(
+        os.path.join(BASE_DIR, "conversations/configuration/mcp/default.json"),
+        environ_name="MCP_CONNECTORS_FILE_PATH",
+        environ_prefix=None,
+    )
 
     # Uploaded files
     RAG_FILES_ACCEPTED_FORMATS = values.ListValue(

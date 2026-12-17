@@ -3,7 +3,7 @@
 A definition describes one remote MCP server — who it is, where it is, how far
 we trust it, which cohort may use it and what the model is told about it — and
 nothing else. It holds no per-turn state, no secret and does no I/O, so it can
-be built from any source (a `MCP_CONNECTORS` declaration, see `from_dict`) and
+be built from any source (a connectors file declaration, see `from_dict`) and
 shared freely.
 """
 

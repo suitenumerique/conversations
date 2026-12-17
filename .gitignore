@@ -46,6 +46,7 @@ env.d/terraform
 
 # Configuration
 **/conversations/configuration/llm/dev.json
+**/conversations/configuration/mcp/dev.json
 
 # npm
 node_modules

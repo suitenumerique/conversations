@@ -4,6 +4,8 @@ import io
 import json
 import logging
 
+from django.conf import settings as django_settings
+
 import freezegun
 import posthog
 import pytest
@@ -97,6 +99,37 @@ def sentry_events_fixture():
 def api_client():
     """Fixture to provide an API client for testing."""
     return APIClient()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def no_connectors_by_default(tmp_path_factory):
+    """Declare no connector, so no test depends on the tracked default file.
+
+    Set once on the settings, not through the `settings` fixture: pytest-django
+    sets `monkeypatch` up first, so a per-test override would be torn down
+    before it, and a test monkeypatching a setting Django lacks would then fail
+    to delete it. `settings` and `declare_connectors` still override it.
+    """
+    path = tmp_path_factory.mktemp("mcp") / "empty.json"
+    path.write_text("[]", encoding="utf-8")
+    django_settings.MCP_CONNECTORS_FILE_PATH = str(path)
+
+
+@pytest.fixture(name="declare_connectors")
+def declare_connectors_fixture(settings, tmp_path):
+    """Write a connectors file and point `MCP_CONNECTORS_FILE_PATH` at it; return its path.
+
+    A list is written as JSON, a string as is (to write a broken file).
+    """
+
+    def _declare(declarations) -> str:
+        path = tmp_path / "mcp_connectors.json"
+        content = declarations if isinstance(declarations, str) else json.dumps(declarations)
+        path.write_text(content, encoding="utf-8")
+        settings.MCP_CONNECTORS_FILE_PATH = str(path)
+        return str(path)
+
+    return _declare
 
 
 @pytest.fixture(autouse=True)

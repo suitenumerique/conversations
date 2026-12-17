@@ -78,6 +78,11 @@ spec:
               mountPath: {{ .Values.backend.llmConfiguration.mount_path }}
               readOnly: true
             {{- end }}
+            {{- if .Values.backend.mcpConnectors.enabled }}
+            - name: mcp-connectors
+              mountPath: {{ .Values.backend.mcpConnectors.mount_path }}
+              readOnly: true
+            {{- end }}
       {{- with .Values.backend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -131,4 +136,9 @@ spec:
         - name: llm-configuration
           configMap:
             name: conversations-llm-configuration
+        {{- end }}
+        {{- if .Values.backend.mcpConnectors.enabled }}
+        - name: mcp-connectors
+          configMap:
+            name: conversations-mcp-connectors
         {{- end }}

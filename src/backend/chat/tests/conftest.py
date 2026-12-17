@@ -165,7 +165,7 @@ _DATAGOUV_INSTRUCTIONS = (
 
 @pytest.fixture(name="datagouv_declaration")
 def datagouv_declaration_fixture():
-    """Build data.gouv's `MCP_CONNECTORS` declaration, with any field overridden."""
+    """Build data.gouv's declaration, with any field overridden."""
 
     def _declaration(**overrides) -> dict:
         return {
@@ -182,10 +182,10 @@ def datagouv_declaration_fixture():
 
 
 @pytest.fixture(name="declare_datagouv")
-def declare_datagouv_fixture(settings, datagouv_declaration):
-    """Declare data.gouv, alone, in `settings.MCP_CONNECTORS`, with any field overridden."""
+def declare_datagouv_fixture(declare_connectors, datagouv_declaration):
+    """Declare data.gouv, alone, in the connectors file, with any field overridden."""
 
     def _declare(**overrides) -> None:
-        settings.MCP_CONNECTORS = [datagouv_declaration(**overrides)]
+        declare_connectors([datagouv_declaration(**overrides)])
 
     return _declare

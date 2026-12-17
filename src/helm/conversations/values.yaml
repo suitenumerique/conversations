@@ -198,7 +198,9 @@ backend:
       - /bin/sh
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        # Wait for the database only, so that a failing system check stops the
+        # job and shows why instead of looping forever.
+        until python manage.py shell -c "from django.db import connection; connection.ensure_connection()" > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
@@ -206,6 +208,7 @@ backend:
 
         echo "Database is ready"
 
+        python manage.py check --database default &&
         python manage.py migrate --no-input
     restartPolicy: Never
 
@@ -216,7 +219,9 @@ backend:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        # Wait for the database only, so that a failing system check stops the
+        # job and shows why instead of looping forever.
+        until python manage.py shell -c "from django.db import connection; connection.ensure_connection()" > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
@@ -303,6 +308,14 @@ backend:
     enabled: false
     file_content: ""
     mount_path: /app/conversations/configuration/llm
+
+  ## @param backend.mcpConnectors.enabled Enable MCP connector declarations from JSON file
+  ## @param backend.mcpConnectors.file_content Content of the MCP connectors file. Must be a json array, see docs/tools.md.
+  ## @param backend.mcpConnectors.mount_path Path where the MCP connectors file will be mounted in the backend deployment.
+  mcpConnectors:
+    enabled: false
+    file_content: ""
+    mount_path: /app/conversations/configuration/mcp
 
   ## @param backend.celeryWorkers List of celery worker definitions
   ## Each worker entry supports: name, replicas, command, args, resources, probes

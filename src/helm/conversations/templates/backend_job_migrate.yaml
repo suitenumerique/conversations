@@ -22,6 +22,15 @@ spec:
         {{- with .Values.backend.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+        {{- if .Values.backend.mcpConnectors.enabled }}
+        {{- /*
+          The job carries its own copy of the connectors file: run as a
+          pre-sync or pre-upgrade hook, it starts before the configMap is
+          applied, and would check the previous file, or wait for a missing
+          one.
+        */}}
+        conversations/mcp-connectors: {{ .Values.backend.mcpConnectors.file_content | toJson | quote }}
+        {{- end }}
       labels:
         {{- include "conversations.common.selectorLabels" (list . $component) | nindent 8 }}
     spec:
@@ -78,6 +87,11 @@ spec:
               mountPath: {{ .Values.backend.llmConfiguration.mount_path }}
               readOnly: true
             {{- end }}
+            {{- if .Values.backend.mcpConnectors.enabled }}
+            - name: mcp-connectors
+              mountPath: {{ .Values.backend.mcpConnectors.mount_path }}
+              readOnly: true
+            {{- end }}
       {{- with .Values.backend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -131,4 +145,12 @@ spec:
         - name: llm-configuration
           configMap:
             name: conversations-llm-configuration
+        {{- end }}
+        {{- if .Values.backend.mcpConnectors.enabled }}
+        - name: mcp-connectors
+          downwardAPI:
+            items:
+              - path: default.json
+                fieldRef:
+                  fieldPath: metadata.annotations['conversations/mcp-connectors']
         {{- end }}

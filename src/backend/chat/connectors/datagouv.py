@@ -1,6 +1,6 @@
 """The data.gouv.fr connector's slug.
 
-data.gouv is declared in `MCP_CONNECTORS` like any other connector (see
+data.gouv is declared in the connectors file like any other connector (see
 `chat.connectors.registry`). Only its slug is known to the code, because the
 user's opt-in (`allow_datagouv_connector`), the chat box's force button and the
 frontend still name it until consent covers every connector (#985).
