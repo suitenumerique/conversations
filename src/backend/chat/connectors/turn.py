@@ -148,9 +148,10 @@ class UserConnector:  # pylint: disable=too-many-instance-attributes
                     # explicitly rather than left to the library default: see
                     # docs/tools.md.
                     include_instructions=False,
-                    # Two separate bounds: init_timeout covers connect and the
-                    # initialize handshake, read_timeout each tool call
-                    # afterwards. The library's read_timeout default is five
+                    # Two bounds: init_timeout covers connect and the
+                    # initialize handshake, read_timeout every request of the
+                    # session, the handshake and the tool listing included,
+                    # not only tool calls. The library's read_timeout default is five
                     # minutes, long enough for a stalled server to cost the user
                     # their turn. None means no limit.
                     init_timeout=definition.init_timeout,
@@ -182,7 +183,8 @@ class UserConnector:  # pylint: disable=too-many-instance-attributes
 
         Handed to `ConnectorToolset` by `toolsets`, so it runs at the tool-call
         boundary rather than in the event stream: the notice itself waits for
-        the tool result the model is about to be shown.
+        the tool result the model is about to be shown. Listing the tools
+        failing counts too, reported with `tool_name` "list_tools".
         """
         logger.warning(
             "connector_tool_call_unreachable",
