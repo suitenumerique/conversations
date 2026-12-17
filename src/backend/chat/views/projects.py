@@ -13,7 +13,6 @@ from core.api.viewsets import Pagination
 from chat import models, serializers
 from chat.rate_limiting import ProjectCreateDailyThrottle, ProjectCreateHourlyThrottle
 from chat.views.filters import TitleSearchFilter
-from chat.views.helpers import _bulk_delete_s3_blobs
 
 logger = structlog.get_logger(__name__)
 
@@ -73,7 +72,7 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         self._capture("project_updated", project)
 
     def perform_destroy(self, instance):
-        """Delete a project, its conversations, RAG collections, and S3 blobs.
+        """Delete a project, its conversations and their RAG collections.
 
         ChatConversation.project uses on_delete=SET_NULL (to avoid accidental
         cascade), so we explicitly delete conversations here.
@@ -84,11 +83,8 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
         but do not block the user-facing delete - a dangling collection is
         preferable to a project the user cannot remove.
 
-        S3 blobs for both project-level and child-conversation attachments are
-        cleaned up before the DB cascade runs, since Django CASCADE drops
-        attachment rows without touching object storage. Markdown companions
-        have their own `.md` key; unique keys are deduplicated for historical
-        companions that still share their key with the original.
+        Stored files of the project and of each conversation are deleted
+        after the commit by `chat.signals`.
         """
         # Same NULL-or-empty handling as ChatProjectAttachmentViewSet.get_queryset:
         # collection_id is CharField(null=True, blank=True), so both states exist.
@@ -108,13 +104,6 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
                     conversation_id=conv.pk,
                 )
 
-        # Collect all S3 keys (project + child conversations) before any DB
-        # cascade so the queries still resolve to live rows.
-        attachment_keys = set(instance.attachments.values_list("key", flat=True)) | set(
-            models.ChatConversationAttachment.objects.filter(
-                conversation__project=instance
-            ).values_list("key", flat=True)
-        )
         instance.conversations.all().delete()
         if instance.collection_id:
             try:
@@ -128,7 +117,6 @@ class ChatProjectViewSet(viewsets.ModelViewSet):  # pylint: disable=too-many-anc
                     collection_id=instance.collection_id,
                     project_id=instance.pk,
                 )
-        _bulk_delete_s3_blobs(attachment_keys)
         # Snapshotted first because `instance.delete()` clears `instance.pk`, but
         # only reported once the delete succeeded, so a failed one stays silent.
         properties = self._event_properties(instance)

@@ -273,7 +273,7 @@ What writes it:
 - **Conversation attachments**: created lazily by `_parse_input_documents` on the first chat turn that needs RAG context, after the parser runs.
 - **Project attachments**: created at index time inside `index_project_attachment`, so the companion is in place before the very first chat turn that asks about the file.
 
-Cleanup is set-based: the per-attachment delete path collects every key scheduled for removal (original + companion) into a `set` and hands it to `_bulk_delete_s3_blobs`, which issues one `DELETE` per unique blob. For project attachments this means **two** `DELETE` calls (original + `<original.key>.md`); for conversation attachments where the companion shares the original's key, set semantics dedup it down to one. The companion DB row is dropped explicitly on per-attachment delete (filter on `conversion_from = original.key`); on conversation/project cascade delete, both rows are dropped by the same DB cascade.
+Cleanup is set-based: the per-attachment delete path collects every key scheduled for removal (original + companion) into a `set` and hands it to `_bulk_delete_s3_blobs`, which issues one `DELETE` per unique blob. For project attachments this means **two** `DELETE` calls (original + `<original.key>.md`); for conversation attachments where the companion shares the original's key, set semantics dedup it down to one. The companion DB row is dropped explicitly on per-attachment delete (filter on `conversion_from = original.key`); on conversation/project cascade delete, both rows are dropped by the same DB cascade and their blobs go with the holder's folder (below).
 
 ### Deletion lifecycle
 
@@ -282,10 +282,12 @@ Three paths drop project attachments and each one cleans up the side effects in 
 | Path | Order | Notes |
 |---|---|---|
 | Per-attachment delete (`DELETE /projects/{p}/attachments/{a}/`) | RAG document → S3 blob → companion row → original row | Each step is best-effort; failures are logged but never block the user-facing delete. Companion is matched by `(project_id, conversion_from = original.key)`. |
-| Conversation delete (`DELETE /chats/{c}/`) | RAG collection → S3 blobs (deduped) → DB cascade | Collection drop covers all per-doc state in one call, so per-attachment `delete_document` is not iterated. S3 keys are collected before cascade since CASCADE drops attachment rows but never touches storage. |
-| Project delete (`DELETE /projects/{p}/`) | Child-conversation RAG collections → collect S3 keys → bulk conversation delete → project RAG collection → S3 blobs (deduped) → DB cascade | `ChatConversation.project` uses `on_delete=SET_NULL`, so child conversations are explicitly deleted here. Bulk `QuerySet.delete()` bypasses `ChatViewSet.perform_destroy`, which is why child collections are dropped above before the bulk delete fires. The S3-key set must be assembled **before** the bulk conversation delete so the queries still resolve to live attachment rows. |
+| Conversation delete (`DELETE /chats/{c}/`) | RAG collection → DB cascade → stored files (after commit) | Collection drop covers all per-doc state in one call, so per-attachment `delete_document` is not iterated. |
+| Project delete (`DELETE /projects/{p}/`) | Child-conversation RAG collections → bulk conversation delete → project RAG collection → DB cascade → stored files (after commit) | `ChatConversation.project` uses `on_delete=SET_NULL`, so child conversations are explicitly deleted here. Bulk `QuerySet.delete()` bypasses `ChatViewSet.perform_destroy`, which is why child collections are dropped above before the bulk delete fires. |
 
-The trade-off accepted on every path: a transient backend hiccup may strand orphaned RAG/S3 storage rather than strand a DB row the user cannot remove. Cleanup deduplicates S3 keys into a `set` before calling `default_storage.delete`, so conversation companions (which share the original's key) cost one `DELETE` while project companions (distinct `<original.key>.md`) cost two.
+Stored files are not deleted by the views: a `post_delete` receiver on `ChatConversation` and `ChatProject` (`chat/signals.py`) queues `delete_holder_files_task` once the delete is committed, which lists and deletes everything under `<holder id>/` (attachments, their companions, generated decks). Every delete path is covered this way, the API, the admin and a user's cascade alike; RAG collections are only dropped by the API paths. Folders left by older deletes are found by `python manage.py delete_orphan_files` (counts only; `--delete` deletes).
+
+The trade-off accepted on every path: a transient backend hiccup may strand orphaned RAG/S3 storage rather than strand a DB row the user cannot remove. A failed folder cleanup is logged; `delete_orphan_files` catches it up.
 
 ---
 

@@ -63,6 +63,7 @@ and this project adheres to
 - 🐛(front) fix when the scroll-down button shows and how fast it scrolls
 - 📝(back) document the variables local uploads and feature flags need #1024
 - 🔧(helm) use the tracked LLM configuration in the local Tilt stack
+- 🐛(back) delete decks and files with their conversation on every delete path
 
 ### Security
 
