@@ -31,6 +31,29 @@ class ChatProjectFactory(factory.django.DjangoModelFactory):
             raise TypeError("number_of_conversations must be an integer")
         ChatConversationFactory.create_batch(extracted, project=self, owner=self.owner)
 
+    @factory.post_generation
+    def owner_access(self, create, extracted, **kwargs):
+        """Give the owner an owner access, as project creation does.
+
+        A project without a creator (its account was deleted) gets none.
+        """
+        if not create or extracted is False or self.owner_id is None:
+            return
+        models.ChatProjectAccess.objects.create(
+            project=self, user=self.owner, role=models.ProjectRoleChoices.OWNER
+        )
+
+
+class ChatProjectAccessFactory(factory.django.DjangoModelFactory):
+    """Factory for creating ChatProjectAccess instances."""
+
+    project = factory.SubFactory(ChatProjectFactory)
+    user = factory.SubFactory(UserFactory)
+    role = models.ProjectRoleChoices.MEMBER
+
+    class Meta:
+        model = models.ChatProjectAccess
+
 
 class ChatConversationFactory(factory.django.DjangoModelFactory):
     """Factory for creating ChatConversation instances."""

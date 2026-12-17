@@ -24,3 +24,14 @@ def test_project_factory_number_of_conversations():
 
     assert project.conversations.count() == 3
     assert all(c.owner == project.owner for c in project.conversations.all())
+
+
+def test_project_factory_owner_access():
+    """The creator gets an owner access, unless opted out or there is no creator."""
+    project = ChatProjectFactory()
+    without_access = ChatProjectFactory(owner_access=False)
+    without_creator = ChatProjectFactory(owner=None)
+
+    assert list(project.accesses.values_list("user", "role")) == [(project.owner.pk, "owner")]
+    assert without_access.accesses.exists() is False
+    assert without_creator.accesses.exists() is False
