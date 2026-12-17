@@ -45,7 +45,17 @@ Then edit `env.d/development/kube-secret`:
 | `ALBERT_API_URL` | No | Albert API URL (if using Albert provider) |
 | `ALBERT_API_KEY` | No | Albert API key |
 | `BRAVE_API_KEY` | No | Brave Search API key (web search tool) |
+| `OIDC_STORE_REFRESH_TOKEN_KEY` | Yes | Fernet key encrypting the stored refresh tokens. `changeme` is not one: the backend refuses to start, see below |
 | `STAAN_API_KEY` | No | Staan API key (web search tool, enabled by default in Tilt) |
+| `MCP_CONNECTORS` | No | MCP connectors to offer, see [Testing MCP connectors](#testing-mcp-connectors) |
+
+Generate `OIDC_STORE_REFRESH_TOKEN_KEY` once, and paste the output:
+
+```bash
+openssl rand -base64 32 | tr '+/' '-_'
+```
+
+With an invalid key, every `manage.py` command fails while loading the settings, so the migrate job keeps printing `Database not ready`: its log hides the error. Run `kubectl -n conversations exec <migrate pod> -- python manage.py check` to see it.
 
 The backend uses the tracked `default.json` LLM configuration: one model, `AI_MODEL` (set in `src/helm/env.d/common/values.conversations.yaml.gotmpl`), served at `AI_BASE_URL`.
 
@@ -80,6 +90,16 @@ The Tilt dashboard exposes two buttons on the `conversations-backend` resource:
 
 - **Run makemigration** — runs `python manage.py makemigrations`
 - **Run database migration** — runs `python manage.py migrate --no-input`
+
+## Testing MCP connectors
+
+The stack offers the connectors declared in `MCP_CONNECTORS` (see [Declaring a connector](tools.md#declaring-a-connector)), read from `env.d/development/kube-secret` as one JSON array on a single line. Tilt enables `FEATURE_FLAG_DATAGOUV_CONNECTOR`, so a `datagouv` declaration is offered to every user.
+
+After changing `MCP_CONNECTORS`:
+
+1. Reload the `(Tiltfile)` resource, to rebuild the `secret-dev` secret: `tilt trigger "(Tiltfile)"`.
+2. Run the migrate job again: `tilt trigger conversations-backend-migrate`. It runs `manage.py check` first: a declaration the registry refuses fails the job, its log showing `chat.E101` and the reason, as it would fail a deployment.
+3. Restart the backend, which reads the secret only when it starts: `kubectl -n conversations rollout restart deployment/conversations-backend`.
 
 ## Stopping
 

@@ -367,6 +367,13 @@ An invalid declaration is refused whole, logged as
 `connector_declaration_refused`, and left out; the others keep working. When
 two slugs are equal or their tool prefixes overlap, the first one wins.
 
+So that a bad declaration never ships unnoticed, `manage.py check` reports each
+one as a `chat.E101` error: invalid JSON, anything but an array, an unknown or
+missing field (`tier` included), a bad or duplicate slug, overlapping prefixes,
+an unknown feature flag, or any value the definition refuses. The Helm migrate
+job runs the check before migrating, so the deployment fails and its log says
+why.
+
 #### Upgrading from `DATAGOUV_CONNECTOR_*`
 
 These settings are no longer read. Declare data.gouv in `MCP_CONNECTORS` as
