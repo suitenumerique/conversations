@@ -14,6 +14,7 @@ from chat.ai_sdk_types import TextUIPart, UIMessage
 from chat.factories import ChatConversationFactory
 from chat.views.edit_in_docs import (
     _build_doc_title,
+    _merge_consecutive_thematic_breaks,
     conditional_refresh_oidc_token,
 )
 
@@ -483,3 +484,48 @@ def test_edit_in_docs_captures_an_unreachable_docs(
         "outcome": "docs_unreachable",
         "docs_status": None,
     }
+
+
+# ---------------------------------------------------------------------------
+# Markdown normalization (_merge_consecutive_thematic_breaks)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        ("A\n\n---\n\n***\n\nB", "A\n\n---\n\nB"),
+        ("# Title\n---\n\n---", "# Title\n---"),
+        ("Title\n===\n---\n\n---", "Title\n===\n---"),
+        ("Text\n- - -\n\n---", "Text\n- - -"),
+        ("```inline```\n***\n\n***", "```inline```\n***"),
+        ("```\nx\n```\n---\n\n---", "```\nx\n```\n---"),
+        ("---\r\n\r\n***\r\nB", "---\r\nB"),
+        # Kept as is: setext underline, table, code (even with an indented fence-like line)
+        ("Title\n---\n\n---", "Title\n---\n\n---"),
+        ("| a |\n|---|\n\n---", "| a |\n|---|\n\n---"),
+        ("```\n    ```\n***\n\n***\n```", "```\n    ```\n***\n\n***\n```"),
+        ("- ```\n  ***\n\n  ***\n  ```", "- ```\n  ***\n\n  ***\n  ```"),
+        (
+            "- a\n  - b\n\n    ```\n    x\n    ```\n\n---\n\n---",
+            "- a\n  - b\n\n    ```\n    x\n    ```\n\n---",
+        ),
+        ("  ```\n     ```\n***\n\n***\n  ```", "  ```\n     ```\n***\n\n***\n  ```"),
+    ],
+    ids=[
+        "repeated",
+        "after-atx",
+        "after-setext-equals",
+        "spaced-break",
+        "inline-code",
+        "after-code",
+        "crlf",
+        "setext",
+        "table",
+        "code",
+        "code-in-list",
+        "code-in-nested-list",
+        "indented-code-outside-list",
+    ],
+)
+def test_merge_consecutive_thematic_breaks(markdown, expected):
+    """Repeated separators collapse into one; code, tables and setext headings stay."""
+    assert _merge_consecutive_thematic_breaks(markdown) == expected
