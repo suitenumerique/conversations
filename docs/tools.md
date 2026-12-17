@@ -284,7 +284,11 @@ not the transport connect underneath it. `read_timeout`
 (default `30.0` seconds) then bounds each individual tool call, because a server
 can complete the handshake and still stall on the call itself — the library's
 own default there is five minutes. A call that times out reaches the model as a
-failed tool result, so the model answers without it.
+failed tool result, so the model answers without it. The MCP client applies
+`read_timeout` to every request of the session, not only tool calls: the
+handshake and the tool listing are held to it too. A handshake that exceeds it
+drops the connector like any failed connection, and a listing that exceeds it
+leaves the turn without the connector's tools, reported as an outage.
 
 Setting either to `0` disables that bound, the way `0` and `None` mean "no
 limit" elsewhere in Django and in the HTTP stack underneath.

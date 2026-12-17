@@ -99,7 +99,8 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
     instructions: str
     # Seconds; `0` means no limit and is stored as None.
     # `init_timeout` bounds connecting and the initialize handshake,
-    # `read_timeout` each tool call afterwards.
+    # `read_timeout` each request of the session: the handshake, the tool
+    # listing and each tool call.
     init_timeout: float | None = DEFAULT_INIT_TIMEOUT
     read_timeout: float | None = DEFAULT_READ_TIMEOUT
     # The `FEATURE_FLAGS` field gating the connector to a cohort, or None for
