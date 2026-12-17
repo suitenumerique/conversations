@@ -134,6 +134,27 @@ describe('ChatError', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
+  // Retrying would resend the same images: the user sends the message without them.
+  it('renders model_too_many_images without retry', () => {
+    render(
+      <ChatError
+        errorType="model_too_many_images"
+        hasLastSubmission={true}
+        onRetry={vi.fn()}
+      />,
+      { wrapper: AppWrapper },
+    );
+    expect(
+      screen.getByText(
+        'This message brings the conversation over the number of images the AI model accepts. Send it with fewer images or none, or start a new conversation.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /retry/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('renders provider error without status link when statusPageUrl is not configured', () => {
     mockStatusPageUrl = undefined;
     render(

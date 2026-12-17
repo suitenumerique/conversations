@@ -11,6 +11,8 @@ Keeping both in one module avoids drift between the two pipelines and gives the
 test suite a single place to lock down the status-code → kind mapping.
 """
 
+import re
+
 import httpx
 
 # LLM-side error codes (also used by the frontend ChatErrorType union).
@@ -18,6 +20,7 @@ MODEL_RATE_LIMITED = "model_rate_limited"
 MODEL_BUSY = "model_busy"
 MODEL_NOT_FOUND = "model_not_found"
 MODEL_WRONG_TYPE = "model_wrong_type"
+MODEL_TOO_MANY_IMAGES = "model_too_many_images"
 MODEL_UNAVAILABLE = "model_unavailable"
 
 # RAG-side error codes (also used by the frontend RagErrorKind union).
@@ -45,10 +48,21 @@ RAG_STATUS_TO_ERROR_CODE = {
 }
 
 
-def resolve_llm_error_code(status_code: int | None) -> str | None:
-    """Map an LLM provider HTTP status code to an error code, or None to re-raise."""
+# How providers word a request holding more images than they accept, e.g.
+# Albert's "Total number of images exceeds the maximum allowed of 8."
+_TOO_MANY_IMAGES = re.compile(r"number of images|too many images", re.IGNORECASE)
+
+
+def resolve_llm_error_code(status_code: int | None, body: object = None) -> str | None:
+    """Map an LLM provider HTTP error to an error code, or None to re-raise.
+
+    `body` is the provider's response body, read only to tell a rejection for
+    too many images from other client errors sharing its status code.
+    """
     if status_code is None:
         return None
+    if status_code == 400 and _TOO_MANY_IMAGES.search(str(body or "")):
+        return MODEL_TOO_MANY_IMAGES
     if status_code in LLM_STATUS_TO_ERROR_CODE:
         return LLM_STATUS_TO_ERROR_CODE[status_code]
     if status_code >= 500:

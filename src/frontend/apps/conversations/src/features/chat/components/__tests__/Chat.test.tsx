@@ -489,6 +489,26 @@ describe('Chat message ownership', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('gives the text of a message refused for its images back to the input', async () => {
+    // The error asks to send the message again with fewer images: its text
+    // comes back so it need not be typed again.
+    await renderHistory();
+    mockFetchAPI(() => ({
+      ok: true,
+      body: streamOf(
+        'data: {"type":"start"}\n\ndata: {"type":"error","errorText":"model_too_many_images"}\n\n',
+      ),
+    }));
+
+    await act(async () => {
+      await ask('Describe these images');
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('textbox')).toHaveValue('Describe these images'),
+    );
+  });
+
   it('does not send a message refused as too large again', async () => {
     // Every request carries the whole list: left in it, the refused message
     // got the next one refused too, however short.
