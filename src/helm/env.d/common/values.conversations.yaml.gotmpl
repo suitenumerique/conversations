@@ -36,6 +36,11 @@ backend:
         name: secret-dev
         key: STAAN_API_KEY
         optional: true
+    MCP_CONNECTORS:
+      secretKeyRef:
+        name: secret-dev
+        key: MCP_CONNECTORS
+        optional: true
     OIDC_STORE_REFRESH_TOKEN_KEY:
       secretKeyRef:
         name: secret-dev
@@ -94,12 +99,15 @@ backend:
     FEATURE_FLAG_WEB_SEARCH: ENABLED
     AI_AGENT_TOOLS: web_search_staan
     FEATURE_FLAG_DOCUMENT_UPLOAD: ENABLED
+    FEATURE_FLAG_DATAGOUV_CONNECTOR: ENABLED
   migrate:
     command:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        # Wait for the database only, so that a failing system check stops the
+        # job and shows why instead of looping forever.
+        until python manage.py shell -c "from django.db import connection; connection.ensure_connection()" > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2
@@ -107,6 +115,7 @@ backend:
 
         echo "Database is ready"
 
+        python manage.py check --database default &&
         python manage.py migrate --no-input &&
         python manage.py create_demo --force
     restartPolicy: Never
@@ -123,7 +132,9 @@ backend:
       - "/bin/sh"
       - "-c"
       - |
-        while ! python manage.py check --database default > /dev/null 2>&1
+        # Wait for the database only, so that a failing system check stops the
+        # job and shows why instead of looping forever.
+        until python manage.py shell -c "from django.db import connection; connection.ensure_connection()" > /dev/null 2>&1
         do
           echo "Database not ready"
           sleep 2

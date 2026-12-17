@@ -76,6 +76,11 @@ AI_API_KEY=password
 # FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED
 # FEATURE_FLAG_DATAGOUV_CONNECTOR=ENABLED
 
+# MCP connectors: a JSON array on a single line, see docs/tools.md#declaring-a-connector.
+# A declaration with a feature_flag is offered only to that flag's cohort, e.g.
+# FEATURE_FLAG_DATAGOUV_CONNECTOR above for data.gouv.
+# MCP_CONNECTORS=[{"slug":"datagouv","name":"data.gouv.fr","url":"https://mcp.data.gouv.fr/mcp","tier":"partner","feature_flag":"datagouv_connector","instructions":"Use the data.gouv.fr tools for official French public data."}]
+
 # Staan web search — required by the web_search_staan tool
 # STAAN_API_KEY=changeme
 
