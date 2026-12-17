@@ -5,6 +5,7 @@ import re
 from django.conf import settings
 from django.core.exceptions import SuspiciousOperation, ValidationError
 from django.core.validators import validate_email
+from django.db import transaction
 
 import structlog
 from lasuite.oidc_login.backends import (
@@ -169,14 +170,19 @@ class OIDCAuthenticationBackend(LaSuiteOIDCAuthenticationBackend):
         for allow_conversation_analytics here.
         This allows to enable analytics by default during the alpha version and get
         more information about the usage of the application.
+
+        Atomic: saving the user converts its project invitations (see
+        `chat.signals`), and a failed conversion must not leave an account that
+        would never convert them again.
         """
-        return super().create_user(
-            claims
-            | {
-                "allow_conversation_analytics": settings.DEFAULT_ALLOW_CONVERSATION_ANALYTICS,
-                "allow_smart_web_search": settings.DEFAULT_ALLOW_SMART_WEB_SEARCH,
-            }
-        )
+        with transaction.atomic():
+            return super().create_user(
+                claims
+                | {
+                    "allow_conversation_analytics": settings.DEFAULT_ALLOW_CONVERSATION_ANALYTICS,
+                    "allow_smart_web_search": settings.DEFAULT_ALLOW_SMART_WEB_SEARCH,
+                }
+            )
 
     def post_get_or_create_user(self, user, claims, is_new_user):
         """Add the user to the Brevo follow-up list.

@@ -12,7 +12,10 @@ from chat.clients.exceptions import StreamCancelException
 from chat.clients.pydantic_ai import AIAgentService
 from chat.factories import ChatConversationFactory
 
-pytestmark = pytest.mark.django_db()
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 STREAM_DURATION = "conversations_chat_stream_duration_seconds_count"
 USER_MESSAGE = UIMessage(id="msg-1", role="user", content="Hello", parts=[])

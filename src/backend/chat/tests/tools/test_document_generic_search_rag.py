@@ -19,7 +19,10 @@ from chat.tools.document_generic_search_rag import (
     get_specific_rag_search_tool_config,
 )
 
-pytestmark = pytest.mark.django_db()
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def test_get_specific_rag_search_tool_config_with_disabled_features(settings):

@@ -3,11 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
 
 import { DropdownMenu, DropdownMenuOption, Icon } from '@/components';
+import { useFeatureEnabled } from '@/core';
 import { ChatProject } from '@/features/chat/types';
 import { useOwnModal } from '@/features/left-panel/hooks/useModalHook';
 
-import { ModalProjectForm } from './ModalProjectForm';
 import { ModalRemoveProject } from './ModalRemoveProject';
+import { ProjectShareModal } from './ProjectShareModal';
+import { getProjectAbilities } from './projectAbilities';
+import { ProjectSettingsModal } from './settings/ProjectSettingsModal';
 
 interface ProjectItemActionsProps {
   project: ChatProject;
@@ -18,9 +21,27 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
 
   const deleteModal = useOwnModal();
   const settingsModal = useOwnModal();
+  const shareModal = useOwnModal();
+
+  const abilities = getProjectAbilities(project);
+  const canDelete = abilities.destroy;
+  // Members only see the access count: the share modal is for admins and owners
+  const canShare =
+    useFeatureEnabled('project-sharing') && abilities.accesses_view;
 
   const options: DropdownMenuOption[] = useMemo(
     () => [
+      ...(canShare
+        ? [
+            {
+              label: t('Share'),
+              icon: 'person_add',
+              callback: shareModal.open,
+              disabled: false,
+              testId: `project-item-actions-share-${project.id}`,
+            },
+          ]
+        : []),
       {
         label: t('Project settings'),
         icon: 'settings',
@@ -28,15 +49,27 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
         disabled: false,
         testId: `project-item-actions-settings-${project.id}`,
       },
-      {
-        label: t('Delete project'),
-        icon: 'delete',
-        callback: deleteModal.open,
-        disabled: false,
-        testId: `project-item-actions-remove-${project.id}`,
-      },
+      ...(canDelete
+        ? [
+            {
+              label: t('Delete project'),
+              icon: 'delete',
+              callback: deleteModal.open,
+              disabled: false,
+              testId: `project-item-actions-remove-${project.id}`,
+            },
+          ]
+        : []),
     ],
-    [t, project.id, settingsModal.open, deleteModal.open],
+    [
+      t,
+      project.id,
+      settingsModal.open,
+      deleteModal.open,
+      shareModal.open,
+      canDelete,
+      canShare,
+    ],
   );
   const dropdownLabel = useMemo(
     () =>
@@ -82,8 +115,11 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
       {deleteModal.isOpen && (
         <ModalRemoveProject onClose={deleteModal.close} project={project} />
       )}
+      {shareModal.isOpen && (
+        <ProjectShareModal onClose={shareModal.close} project={project} />
+      )}
       {settingsModal.isOpen && (
-        <ModalProjectForm onClose={settingsModal.close} project={project} />
+        <ProjectSettingsModal onClose={settingsModal.close} project={project} />
       )}
     </>
   );
