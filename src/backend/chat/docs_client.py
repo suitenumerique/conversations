@@ -3,12 +3,14 @@
 import dataclasses
 import re
 import uuid
+from datetime import datetime
 from enum import StrEnum
 from io import BytesIO
 from urllib.parse import urljoin, urlparse
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
+from django.utils.dateparse import parse_datetime
 
 import httpx
 import structlog
@@ -25,6 +27,9 @@ logger = structlog.get_logger(__name__)
 _URL_CANDIDATE_RE = re.compile(r"https?://[^\s<>\"'`\[\](),]+", re.IGNORECASE)
 _URL_TRAILING_PUNCTUATION = ".,;:!?)]}*_"
 
+# Wait applied when Docs throttles without a usable Retry-After header.
+DEFAULT_RETRY_AFTER_SECONDS = 60
+
 
 class DocsFetchFailure(StrEnum):
     """Coarse reason a Docs document could not be read."""
@@ -37,14 +42,19 @@ class DocsFetchFailure(StrEnum):
     EMPTY = "empty"
     STORAGE_FAILED = "storage_failed"
     OVER_LIMIT = "over_limit"
+    RATE_LIMITED = "rate_limited"
 
 
 class DocsFetchError(Exception):
-    """Raised when a Docs document cannot be read, carrying the coarse reason."""
+    """Raised when a Docs document cannot be read, carrying the coarse reason.
 
-    def __init__(self, reason: DocsFetchFailure):
+    ``retry_after`` is the wait in seconds Docs asked for, set on RATE_LIMITED only.
+    """
+
+    def __init__(self, reason: DocsFetchFailure, retry_after: int | None = None):
         super().__init__(reason)
         self.reason = reason
+        self.retry_after = retry_after
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,6 +63,48 @@ class DocsDocument:
 
     title: str
     content: str
+
+
+@dataclasses.dataclass(frozen=True)
+class DocsChild:
+    """A direct child of a Docs document, as listed by Docs."""
+
+    id: uuid.UUID
+    title: str
+    numchild: int
+    depth: int
+    excerpt: str
+    updated_at: datetime | None
+
+
+@dataclasses.dataclass(frozen=True)
+class DocsChildrenPage:
+    """One page of the children of a Docs document."""
+
+    count: int
+    next_page: int | None
+    results: list[DocsChild]
+
+
+def _parse_child(data: dict) -> DocsChild:
+    """Build a DocsChild from one listed row, reading only the fields used."""
+    updated_at = data.get("updated_at")
+    return DocsChild(
+        id=uuid.UUID(data["id"]),
+        title=str(data.get("title") or ""),
+        numchild=int(data.get("numchild") or 0),
+        depth=int(data["depth"]),
+        excerpt=str(data.get("excerpt") or ""),
+        updated_at=parse_datetime(updated_at) if updated_at else None,
+    )
+
+
+def _retry_after_seconds(response: httpx.Response) -> int:
+    """Return the Retry-After of a throttled response, in whole seconds."""
+    try:
+        return max(0, int(response.headers["Retry-After"]))
+    except KeyError, ValueError:
+        return DEFAULT_RETRY_AFTER_SECONDS
 
 
 def safe_file_stem(title: str) -> str:
@@ -171,6 +223,45 @@ class DocsClient:
             response.raise_for_status()
         return response.json()
 
+    async def _get_json(self, path: str, params: dict, session, operation: str):
+        """GET ``path`` on the Docs API as the user and return the decoded JSON.
+
+        Raises:
+            PermissionDenied: the session holds no OIDC access token.
+            DocsFetchError: Docs refused the request, throttled it, could not be
+                reached or did not answer JSON.
+        """
+        # The session may be lazily loaded from the database.
+        access_token = await sync_to_async(self.get_access_token)(session)
+        try:
+            with instrumentation.outgoing_request("docs", operation) as observed:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.get(
+                        urljoin(self.api_url, path),
+                        params=params,
+                        headers={"Authorization": f"Bearer {access_token}"},
+                    )
+                observed.status = response.status_code
+                response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+                logger.warning("docs_fetch_rate_limited", operation=operation)
+                raise DocsFetchError(
+                    DocsFetchFailure.RATE_LIMITED, retry_after=_retry_after_seconds(exc.response)
+                ) from exc
+            raise DocsFetchError(_fetch_failure_from_status(exc.response.status_code)) from exc
+        except httpx.RequestError as exc:
+            logger.warning("docs_fetch_unreachable", **safe_error_fields(exc))
+            raise DocsFetchError(DocsFetchFailure.UNAVAILABLE) from exc
+
+        # A proxy in front of Docs may answer 200 with a login page instead of JSON.
+        try:
+            return response.json()
+        except ValueError as exc:
+            # No traceback: the error text can quote the response, i.e. document content.
+            logger.error("docs_fetch_unexpected_response", **safe_error_fields(exc))
+            raise DocsFetchError(DocsFetchFailure.UNAVAILABLE) from None
+
     async def fetch_document_markdown(self, document_id: uuid.UUID, session) -> DocsDocument:
         """
         GET /external_api/v1.0/documents/{id}/formatted-content/?content_format=markdown.
@@ -179,33 +270,49 @@ class DocsClient:
             PermissionDenied: the session holds no OIDC access token.
             DocsFetchError: Docs refused the request or could not be reached.
         """
-        # The session may be lazily loaded from the database.
-        access_token = await sync_to_async(self.get_access_token)(session)
+        data = await self._get_json(
+            f"documents/{document_id}/formatted-content/",
+            {"content_format": "markdown"},
+            session,
+            "fetch_document",
+        )
         try:
-            with instrumentation.outgoing_request("docs", "fetch_document") as observed:
-                async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    response = await client.get(
-                        urljoin(self.api_url, f"documents/{document_id}/formatted-content/"),
-                        params={"content_format": "markdown"},
-                        headers={"Authorization": f"Bearer {access_token}"},
-                    )
-                observed.status = response.status_code
-                response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise DocsFetchError(_fetch_failure_from_status(exc.response.status_code)) from exc
-        except httpx.RequestError as exc:
-            logger.warning("docs_fetch_unreachable", **safe_error_fields(exc))
-            raise DocsFetchError(DocsFetchFailure.UNAVAILABLE) from exc
-
-        # A proxy in front of Docs may answer 200 with a login page instead of JSON.
-        try:
-            data = response.json()
             title = data.get("title") or ""
             content = data.get("content") or ""
             if not isinstance(title, str) or not isinstance(content, str):
                 raise TypeError("Docs document title and content must be strings")
             return DocsDocument(title=title, content=content)
-        except (ValueError, TypeError, AttributeError) as exc:
+        except (TypeError, AttributeError) as exc:
             # No traceback: the error text can quote the response, i.e. document content.
+            logger.error("docs_fetch_unexpected_response", **safe_error_fields(exc))
+            raise DocsFetchError(DocsFetchFailure.UNAVAILABLE) from None
+
+    async def list_children(
+        self, document_id: uuid.UUID, session, *, page: int = 1, page_size: int = 50
+    ) -> DocsChildrenPage:
+        """
+        GET /external_api/v1.0/documents/{id}/children/?page=&page_size=.
+
+        Docs lists the direct children in ``path`` order. ``session`` is anything
+        holding ``oidc_access_token``: a request session or a session store.
+
+        Raises:
+            PermissionDenied: the session holds no OIDC access token.
+            DocsFetchError: Docs refused the request or could not be reached.
+        """
+        data = await self._get_json(
+            f"documents/{document_id}/children/",
+            {"page": page, "page_size": page_size},
+            session,
+            "list_children",
+        )
+        try:
+            return DocsChildrenPage(
+                count=int(data["count"]),
+                next_page=page + 1 if data.get("next") else None,
+                results=[_parse_child(row) for row in data["results"]],
+            )
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            # No traceback: the error text can quote the response, i.e. document titles.
             logger.error("docs_fetch_unexpected_response", **safe_error_fields(exc))
             raise DocsFetchError(DocsFetchFailure.UNAVAILABLE) from None

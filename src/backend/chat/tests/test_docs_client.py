@@ -1,6 +1,7 @@
 """Tests for the DocsClient."""
 
 import uuid
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 from django.core.exceptions import PermissionDenied
@@ -10,6 +11,8 @@ import pytest
 import respx
 
 from chat.docs_client import (
+    DocsChild,
+    DocsChildrenPage,
     DocsClient,
     DocsDocument,
     DocsFetchError,
@@ -399,3 +402,109 @@ async def test_fetch_document_markdown_raises_when_no_oidc_token(docs_client):
         await docs_client.fetch_document_markdown(DOCUMENT_ID, {})
 
     assert not route.called
+
+
+# ---------------------------------------------------------------------------
+# list_children
+# ---------------------------------------------------------------------------
+
+CHILDREN_URL = f"http://docs.example.com/external_api/v1.0/documents/{DOCUMENT_ID}/children/"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_list_children_parses_page(docs_client):
+    """A page of children is parsed and the next page number derived from ``next``."""
+    child_ids = [uuid.uuid4(), uuid.uuid4()]
+    route = respx.get(CHILDREN_URL, params={"page": "1", "page_size": "2"}).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "count": 3,
+                "next": f"{CHILDREN_URL}?page=2&page_size=2",
+                "previous": None,
+                "results": [
+                    {
+                        "id": str(child_ids[0]),
+                        "title": "Onboarding",
+                        "numchild": 3,
+                        "depth": 2,
+                        "excerpt": "Welcome",
+                        "updated_at": "2026-11-02T10:00:00Z",
+                        "path": "00010001",
+                    },
+                    {
+                        "id": str(child_ids[1]),
+                        "title": None,
+                        "numchild": 0,
+                        "depth": 2,
+                        "excerpt": None,
+                        "updated_at": None,
+                    },
+                ],
+            },
+        )
+    )
+
+    page = await docs_client.list_children(
+        DOCUMENT_ID, {"oidc_access_token": "tok123"}, page=1, page_size=2
+    )
+
+    assert route.calls[0].request.headers["Authorization"] == "Bearer tok123"
+    assert page == DocsChildrenPage(
+        count=3,
+        next_page=2,
+        results=[
+            DocsChild(
+                id=child_ids[0],
+                title="Onboarding",
+                numchild=3,
+                depth=2,
+                excerpt="Welcome",
+                updated_at=datetime(2026, 11, 2, 10, tzinfo=UTC),
+            ),
+            DocsChild(id=child_ids[1], title="", numchild=0, depth=2, excerpt="", updated_at=None),
+        ],
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    ("headers", "retry_after"),
+    [({"Retry-After": "7"}, 7), ({}, 60), ({"Retry-After": "soon"}, 60)],
+)
+async def test_docs_429_carries_retry_after(docs_client, headers, retry_after):
+    """Docs throttling is RATE_LIMITED with its Retry-After (60 s when missing or unparsable)."""
+    respx.get(CHILDREN_URL).mock(return_value=httpx.Response(429, headers=headers))
+    respx.get(FORMATTED_CONTENT_URL).mock(return_value=httpx.Response(429, headers=headers))
+
+    for call in (docs_client.list_children, docs_client.fetch_document_markdown):
+        with pytest.raises(DocsFetchError) as excinfo:
+            await call(DOCUMENT_ID, {"oidc_access_token": "tok"})
+        assert excinfo.value.reason == DocsFetchFailure.RATE_LIMITED
+        assert excinfo.value.retry_after == retry_after
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, text="<html>Sign in</html>"),
+        httpx.Response(200, json={"count": 1, "results": [{"id": "not-a-uuid"}]}),
+        httpx.Response(404),
+    ],
+)
+async def test_list_children_unexpected_response_or_error(docs_client, response, json_logs):
+    """A login page or a malformed listing is UNAVAILABLE; HTTP errors map as for content."""
+    respx.get(CHILDREN_URL).mock(return_value=response)
+
+    with pytest.raises(DocsFetchError) as excinfo:
+        await docs_client.list_children(DOCUMENT_ID, {"oidc_access_token": "tok"})
+
+    expected = (
+        DocsFetchFailure.NOT_FOUND if response.status_code == 404 else DocsFetchFailure.UNAVAILABLE
+    )
+    assert excinfo.value.reason == expected
+    assert "Sign in" not in str(json_logs())

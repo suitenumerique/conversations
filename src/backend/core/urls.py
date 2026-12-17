@@ -17,6 +17,7 @@ from chat.views import (
     ChatProjectAttachmentViewSet,
     ChatProjectViewSet,
     ChatViewSet,
+    DocsChildrenView,
     FileStreamView,
     LLMConfigurationView,
     ModelHealthView,
@@ -56,6 +57,11 @@ urlpatterns = [
                 path("model-health/", ModelHealthView.as_view(), name="model-health"),
                 path("assistant-health/", AssistantHealthView.as_view(), name="assistant-health"),
                 path("chat-cooldown/", ChatCooldownView.as_view(), name="chat-cooldown"),
+                path(
+                    "docs/<uuid:document_id>/children/",
+                    DocsChildrenView.as_view(),
+                    name="docs-children",
+                ),
                 path(
                     "chats/<uuid:conversation_pk>/",
                     include(conversation_router.urls),
