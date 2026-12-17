@@ -5,6 +5,7 @@ import json
 import random
 import re
 from datetime import timedelta
+from unittest import mock
 
 from django.core.exceptions import SuspiciousOperation
 from django.test.utils import override_settings
@@ -643,7 +644,10 @@ def test_authentication_session_tokens(django_assert_num_queries, monkeypatch, r
         status=200,
     )
 
-    with django_assert_num_queries(5):
+    # The account is created in a transaction (2 savepoint queries) that also
+    # converts its project invitations: a savepoint (2), the email lock and the
+    # look-up of invitations
+    with django_assert_num_queries(11):
         user = klass.authenticate(
             request,
             code="test-code",
@@ -1230,3 +1234,21 @@ def test_new_user_outside_allowed_domains_is_not_created(monkeypatch):
         klass.get_or_create_user(access_token="test-token", id_token=None, payload=None)
 
     assert not models.User.objects.filter(email="someone@example.com").exists()
+
+
+def test_create_user_rolls_back_when_invitations_fail_to_convert(monkeypatch):
+    """A new account and the conversion of its invitations are kept or lost together."""
+    klass = OIDCAuthenticationBackend()
+    monkeypatch.setattr(
+        OIDCAuthenticationBackend,
+        "get_userinfo",
+        lambda *args: {"sub": "new-sub", "email": "new@example.com"},
+    )
+
+    with (
+        mock.patch("chat.signals.convert_invitations", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        klass.get_or_create_user(access_token="test-token", id_token=None, payload=None)
+
+    assert not models.User.objects.filter(sub="new-sub").exists()

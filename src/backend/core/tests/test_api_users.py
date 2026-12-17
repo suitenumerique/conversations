@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from core import factories, models
 from core.api import serializers
+from core.feature_flags.flags import FeatureToggle
 
 pytestmark = pytest.mark.django_db
 
@@ -18,22 +19,25 @@ def reset_user_model():
 
 
 def test_api_users_list_anonymous():
-    """The user list URL no longer exists — returns 404."""
+    """Anonymous users cannot list users (searching is covered in test_api_users_search)."""
     factories.UserFactory()
     client = APIClient()
     response = client.get("/api/v1.0/users/")
-    assert response.status_code == 404
+    assert response.status_code == 401
 
 
-def test_api_users_list_authenticated():
-    """The user list URL no longer exists — returns 404."""
+def test_api_users_list_authenticated_without_query(feature_flags):
+    """Listing users without a search query returns nobody."""
+    feature_flags.project_sharing = FeatureToggle.ENABLED
     user = factories.UserFactory()
+    factories.UserFactory()
 
     client = APIClient()
     client.force_login(user)
 
     response = client.get("/api/v1.0/users/")
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.json() == []
 
 
 def test_api_users_retrieve_me_anonymous():
@@ -118,7 +122,7 @@ def test_api_users_retrieve_authenticated_other():
 
 
 def test_api_users_create_anonymous():
-    """The user list URL no longer exists — POST returns 404."""
+    """Anonymous users are refused before the method is checked."""
     response = APIClient().post(
         "/api/v1.0/users/",
         {
@@ -126,12 +130,12 @@ def test_api_users_create_anonymous():
             "password": "mypassword",
         },
     )
-    assert response.status_code == 404
+    assert response.status_code == 401
     assert models.User.objects.exists() is False
 
 
 def test_api_users_create_authenticated():
-    """The user list URL no longer exists — POST returns 404."""
+    """The user list URL only allows searching: POST is not allowed."""
     user = factories.UserFactory()
 
     client = APIClient()
@@ -145,7 +149,7 @@ def test_api_users_create_authenticated():
         },
         format="json",
     )
-    assert response.status_code == 404
+    assert response.status_code == 405
     assert models.User.objects.exclude(id=user.id).exists() is False
 
 
@@ -330,18 +334,18 @@ def test_api_users_patch_authenticated_other():
 
 
 def test_api_users_delete_list_anonymous():
-    """The user list URL no longer exists — DELETE returns 404."""
+    """Anonymous users are refused before the method is checked."""
     factories.UserFactory.create_batch(2)
 
     client = APIClient()
     response = client.delete("/api/v1.0/users/")
 
-    assert response.status_code == 404
+    assert response.status_code == 401
     assert models.User.objects.count() == 2
 
 
 def test_api_users_delete_list_authenticated():
-    """The user list URL no longer exists — DELETE returns 404."""
+    """The user list URL only allows searching: DELETE is not allowed."""
     factories.UserFactory.create_batch(2)
     user = factories.UserFactory()
 
@@ -352,7 +356,7 @@ def test_api_users_delete_list_authenticated():
         "/api/v1.0/users/",
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 405
     assert models.User.objects.count() == 3
 
 
