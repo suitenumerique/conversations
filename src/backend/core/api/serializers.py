@@ -5,6 +5,15 @@ from rest_framework import serializers
 from core import models
 
 
+class UserLightSerializer(serializers.ModelSerializer):
+    """What other users may see of a user, e.g. in search results."""
+
+    class Meta:
+        model = models.User
+        fields = ["id", "email", "full_name", "short_name"]
+        read_only_fields = fields
+
+
 class UserSerializer(serializers.ModelSerializer):
     """Serialize users."""
 

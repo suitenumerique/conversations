@@ -12,6 +12,11 @@ and this project adheres to
 
 - ✨(back) declare MCP connectors in MCP_CONNECTORS
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
+- ✨(back) add member, admin and owner roles on projects
+- ✨(back) add, change and remove project accesses, leave a project
+- ✨(back) search users and invite people to a project by email
+- ✨(front) add project settings modal with tabs and per-role views
+- ✨(front) share a project with people, with roles and invitations
 
 ### Changed
 
@@ -24,6 +29,7 @@ and this project adheres to
 - 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in
   MCP_CONNECTORS with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
+- 🚸(back) keep conversations when their project is deleted
 
 ### Fixed
 
