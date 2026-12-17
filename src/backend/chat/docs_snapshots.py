@@ -119,7 +119,7 @@ async def _delete_snapshot(
         logger.exception("docs_snapshot_file_delete_failed", attachment_id=attachment.pk)
 
 
-async def _store_snapshot(
+async def store_snapshot(
     conversation: models.ChatConversation,
     user,
     document_id: uuid.UUID,
@@ -146,6 +146,23 @@ async def _store_snapshot(
     except DatabaseError:
         await asyncio.to_thread(default_storage.delete, key)
         raise
+
+
+def snapshot_failure(exc: Exception, document_id: uuid.UUID) -> DocsFetchFailure:
+    """Map an error met while reading or storing a Docs document to its failure.
+
+    Call it from the ``except`` block that caught ``exc``: storage errors are
+    logged with their traceback, others without (their text can quote the document).
+    """
+    if isinstance(exc, PermissionDenied):
+        return DocsFetchFailure.UNAUTHENTICATED
+    if isinstance(exc, DocsFetchError):
+        return exc.reason
+    if isinstance(exc, (BotoCoreError, ClientError, OSError, DatabaseError)):
+        logger.exception("docs_snapshot_store_failed", document_id=document_id)
+        return DocsFetchFailure.STORAGE_FAILED
+    logger.error("docs_snapshot_failed", document_id=document_id, **safe_error_fields(exc))
+    return DocsFetchFailure.UNAVAILABLE
 
 
 async def store_docs_snapshots(
@@ -184,18 +201,9 @@ async def store_docs_snapshots(
             content = document.content.encode("utf-8")
             if len(content) > settings.ATTACHMENT_MAX_SIZE:
                 raise DocsFetchError(DocsFetchFailure.TOO_LARGE)
-            snapshot = await _store_snapshot(conversation, user, document_id, document, content)
-        except PermissionDenied:
-            failure = DocsFetchFailure.UNAUTHENTICATED
-        except DocsFetchError as exc:
-            failure = exc.reason
-        except BotoCoreError, ClientError, OSError, DatabaseError:
-            logger.exception("docs_snapshot_store_failed", document_id=document_id)
-            failure = DocsFetchFailure.STORAGE_FAILED
+            snapshot = await store_snapshot(conversation, user, document_id, document, content)
         except Exception as exc:  # pylint: disable=broad-except #noqa: BLE001
-            # No traceback: the error text can quote the document.
-            logger.error("docs_snapshot_failed", document_id=document_id, **safe_error_fields(exc))
-            failure = DocsFetchFailure.UNAVAILABLE
+            failure = snapshot_failure(exc, document_id)
         else:
             snapshots.append(snapshot)
             notes.append(docs_read_note(document_id, snapshot.file_name))
