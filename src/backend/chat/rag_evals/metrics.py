@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 
 # The production search returns at most 4 chunks.
 KS: tuple[int, ...] = (1, 4)
+# Below this share of its expected span, a chunk does not hold it.
+MIN_SHARE = 0.5
 
 
 @dataclass
@@ -16,7 +18,8 @@ class QuestionResult:  # pylint: disable=too-many-instance-attributes
     chunk positions the agent sees. The first `first_search` of them are its first
     search's, which the ranks are taken from. A question without a gold document has no
     rank scores. `agent_searched` is False when the agent answered without searching.
-    `verdicts` are the answer's, those that apply to the question.
+    `verdicts` are the answer's, those that apply to the question. `span` holds the
+    scores of its expected span, if any.
     """
 
     question_id: str
@@ -27,12 +30,20 @@ class QuestionResult:  # pylint: disable=too-many-instance-attributes
     latency_ms: float
     agent_searched: bool = True
     verdicts: dict[str, bool] = field(default_factory=dict)
+    span: dict[str, float] = field(default_factory=dict)
 
 
 def question_scores(result: QuestionResult) -> dict[str, float]:
     """hit@k for each k and the reciprocal rank of the first gold chunk in the first search,
-    whether any search found the gold document, and the verdicts that apply."""
+    whether any search found the gold document, the span scores and the verdicts that
+    apply. A correct answer whose span the searches did not return is
+    `correct_without_span`: from memory or from another span."""
     verdicts = {name: float(verdict) for name, verdict in result.verdicts.items()}
+    verdicts |= result.span
+    if "span_recall" in result.span and "correct" in result.verdicts:
+        verdicts["correct_without_span"] = float(
+            result.verdicts["correct"] and result.span["span_recall"] < MIN_SHARE
+        )
     if not result.gold_ref:
         return verdicts
     first = result.ranked_refs[: result.first_search]

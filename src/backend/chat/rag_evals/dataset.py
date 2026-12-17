@@ -10,7 +10,8 @@
 
 Only `id` and `question` are required. The optional fields each serve one eval, which
 scores only the questions that have them: `document` (the gold file name in
-`documents/`), `expected_answer` and `type`. New evals add optional fields, so
+`documents/`), `expected_answer`, `expected_span` (quoted from the gold document)
+and `type`. New evals add optional fields, so
 `format_version` changes only when a dataset must be rewritten.
 """
 
@@ -20,7 +21,7 @@ from pathlib import Path
 
 FORMAT_VERSION = 1
 EXAMPLE = Path(__file__).parent / "example"
-_FIELDS = ("id", "question", "document", "expected_answer", "type")
+_FIELDS = ("id", "question", "document", "expected_answer", "expected_span", "type")
 
 
 class DatasetError(ValueError):
@@ -40,6 +41,7 @@ class Question:
     question: str
     document: str | None = None
     expected_answer: str | None = None
+    expected_span: str | None = None
     type: str | None = None
 
 
@@ -94,6 +96,15 @@ def _read_metadata(path: Path) -> dict:
     return metadata | {"name": name}
 
 
+def _check_document(fields: dict, number: int, documents: list[str]) -> None:
+    document = fields.get("document")
+    if document is not None and document not in documents:
+        raise DatasetError(f"questions.jsonl line {number}: {document} is not a file of documents/")
+    # It is looked up in the parsed gold document.
+    if fields.get("expected_span") and document is None:
+        raise DatasetError(f"questions.jsonl line {number}: expected_span needs a document")
+
+
 def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], set[str]]:
     questions, unknown, ids = [], set(), set()
     questions_path = path / "questions.jsonl"
@@ -121,11 +132,7 @@ def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], s
         if fields["id"] in ids:
             raise DatasetError(f"questions.jsonl line {number}: duplicate id {fields['id']}")
         ids.add(fields["id"])
-        document = fields.get("document")
-        if document is not None and document not in documents:
-            raise DatasetError(
-                f"questions.jsonl line {number}: {document} is not a file of documents/"
-            )
+        _check_document(fields, number, documents)
         unknown |= fields.keys() - set(_FIELDS)
         questions.append(Question(**{key: fields.get(key) for key in _FIELDS}))
     return questions, unknown

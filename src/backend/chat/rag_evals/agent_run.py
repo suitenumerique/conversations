@@ -38,6 +38,7 @@ from chat.models import ChatConversationAttachment
 from chat.rag_evals.dataset import Dataset, Question
 from chat.rag_evals.indexing import IndexState
 from chat.rag_evals.metrics import QuestionResult
+from chat.rag_evals.spans import Span, span_scores
 from chat.rag_evals.storage import git_meta
 from chat.tools.descriptions import DOCUMENT_SUMMARIZE_SYSTEM_PROMPT
 from chat.tools.document_search_rag import add_document_rag_search_tool
@@ -74,12 +75,14 @@ class _EvalAgent(ConversationAgent):
 
 @dataclass(frozen=True)
 class Search:
-    """One call of the agent to the search tool, and the chunks it got, none if it was retried."""
+    """One call of the agent to the search tool, and the chunks it got, none if it was retried:
+    the document, text and Albert score of each."""
 
     query: str
     document_id: str | None
     refs: list[str]
     contents: list[str]
+    scores: list[float]
 
 
 @dataclass(frozen=True)
@@ -208,6 +211,7 @@ def _searches(run) -> list[Search]:
                     document_id=arguments.get("document_id"),
                     refs=[chunk.url for chunk in chunks],
                     contents=[chunk.content for chunk in chunks],
+                    scores=[chunk.score for chunk in chunks],
                 )
             )
     return searches
@@ -326,8 +330,9 @@ async def run_questions(
     return runs, failures
 
 
-def to_question_result(run: QuestionRun) -> QuestionResult:
-    """The run's retrieval as the eval scores it, and its verdicts, without any text."""
+def to_question_result(run: QuestionRun, span: Span | None = None) -> QuestionResult:
+    """The run's retrieval as the eval scores it, its expected span's scores, and its
+    verdicts, without any text."""
     refs = [ref for search in run.searches for ref in search.refs]
     first_search = len(run.searches[0].refs) if run.searches else 0
     return QuestionResult(
@@ -339,6 +344,7 @@ def to_question_result(run: QuestionRun) -> QuestionResult:
         agent_searched=bool(run.searches),
         verdicts=run.verdicts,
         first_search=first_search,
+        span=span_scores(span, run.searches) if span else {},
     )
 
 
@@ -356,7 +362,7 @@ def save_answers(runs: list[QuestionRun], dataset: Dataset) -> Path:
         asdict(run)
         | {
             "searches": [
-                {"query": s.query, "document_id": s.document_id, "refs": s.refs}
+                {"query": s.query, "document_id": s.document_id, "refs": s.refs, "scores": s.scores}
                 for s in run.searches
             ]
         }
