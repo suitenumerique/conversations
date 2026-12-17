@@ -742,6 +742,13 @@ class Base(
         environ_name="AI_AGENT_TOOLS",
         environ_prefix=None,
     )
+    # Dotted path of the web search for the default model, e.g.
+    # "chat.tools.web_search_staan.web_search_staan". Empty: no web search.
+    AI_AGENT_WEB_SEARCH = values.Value(
+        "",
+        environ_name="AI_AGENT_WEB_SEARCH",
+        environ_prefix=None,
+    )
 
     # MCP connectors, as a JSON array with one object per connector (see
     # docs/tools.md). Kept as the raw string: chat.connectors.registry parses it,

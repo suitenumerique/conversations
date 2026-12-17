@@ -1,6 +1,7 @@
 """Tests for llm_configuration module."""
 
 import json
+import os
 
 import django.conf
 
@@ -167,6 +168,19 @@ def test_load_llm_configuration(tmp_path, monkeypatch):
     assert "gpt-4" in model_map
     assert model_map["gpt-4"].provider.base_url == "env_value"
     assert model_map["gpt-4"].provider.api_key == "setting_value"
+
+
+def test_default_llm_configuration_web_search(settings):
+    """The default config leaves web search off until AI_AGENT_WEB_SEARCH is set."""
+    path = os.path.join(settings.BASE_DIR, "conversations/configuration/llm/default.json")
+    settings.AI_AGENT_WEB_SEARCH = ""
+    assert not load_llm_configuration(path)["default-model"].web_search
+
+    settings.AI_AGENT_WEB_SEARCH = "chat.tools.web_search_staan.web_search_staan"
+    assert (
+        load_llm_configuration(path)["default-model"].web_search
+        == "chat.tools.web_search_staan.web_search_staan"
+    )
 
 
 def test_llmodel_is_custom_property():
