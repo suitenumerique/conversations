@@ -142,7 +142,7 @@ You can find more information about configuring LLM providers in the [LLM Config
 
 **Enable optional features**
 
-Features such as document upload or web search are off by default. Turn them on with the `FEATURE_FLAG_*` variables in `env.d/development/common` (`ENABLED`, `DISABLED`, or `DYNAMIC` to let PostHog decide per user). Document upload also needs an `ALBERT_API_KEY`; web search needs the `web_search_staan` tool in `AI_AGENT_TOOLS` and a `STAAN_API_KEY`. See the commented examples in `env.d/development/common.dist` and the full list in [Environment variables](docs/env.md).
+Features such as document upload or web search are off by default. Turn them on with the `FEATURE_FLAG_*` variables in `env.d/development/common` (`ENABLED`, `DISABLED`, or `DYNAMIC` to let PostHog decide per user). Document upload also needs an `ALBERT_API_KEY`; web search needs a `STAAN_API_KEY`. See the commented examples in `env.d/development/common.dist` and the full list in [Environment variables](docs/env.md).
 
 `make bootstrap` copies `common.dist` to `common` only when `common` does not exist yet: after pulling, compare both files to pick up new variables.
 

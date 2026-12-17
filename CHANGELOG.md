@@ -39,6 +39,7 @@ and this project adheres to
 
 ### Fixed
 
+- 🐛(back) give the default model Staan web search, fixing chat on Tilt
 - 🐛(helm) show system check errors in the migrate job instead of
   waiting forever for the database
 - 🐛(front) bring the first question sent after a reload to the top

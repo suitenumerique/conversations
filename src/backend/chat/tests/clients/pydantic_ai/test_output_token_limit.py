@@ -334,7 +334,7 @@ async def test_truncation_mid_tool_call_keeps_text_and_drops_tool_call(user_mess
 
     async def _model(_messages: list[ModelMessage], _info: AgentInfo):
         yield "Let me look that up."
-        yield {1: DeltaToolCall(name="web_search", json_args='{"query": "unfinish')}
+        yield {1: DeltaToolCall(name="unregistered_tool", json_args='{"query": "unfinish')}
 
     chunks = []
     with service.conversation_agent.override(model=_length_stream_model(_model)):
