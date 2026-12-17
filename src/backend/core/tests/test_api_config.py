@@ -17,7 +17,10 @@ from rest_framework.test import APIClient
 
 from core import factories, models
 
-pytestmark = pytest.mark.django_db
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @override_settings(
@@ -56,6 +59,7 @@ def test_api_config(is_authenticated):
             "docs-link-fetching": "enabled",
             "document-upload": "enabled",
             "presentation-generation": "enabled",
+            "project-sharing": "enabled",
             "web-search": "enabled",
         },
         "FILE_UPLOAD_MODE": "presigned_url",
@@ -244,6 +248,7 @@ async def test_api_config_async(is_authenticated):
             "docs-link-fetching": "enabled",
             "document-upload": "enabled",
             "presentation-generation": "enabled",
+            "project-sharing": "enabled",
             "web-search": "enabled",
         },
         "FILE_UPLOAD_MODE": "presigned_url",

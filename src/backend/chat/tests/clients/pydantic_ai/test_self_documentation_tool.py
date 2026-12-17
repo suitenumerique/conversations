@@ -12,7 +12,10 @@ from chat.clients.pydantic_ai import AIAgentService
 from chat.factories import ChatConversationFactory, UserFactory
 from chat.llm_configuration import LLModel, LLMProvider, LLMSettings
 
-pytestmark = pytest.mark.django_db()
+# The async tests create their objects through sync_to_async, on another thread
+# whose connection commits outside the test transaction: flush the tables after
+# each test so that nothing is left for the tests that run next.
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture(autouse=True, name="mock_self_documentation_loader")

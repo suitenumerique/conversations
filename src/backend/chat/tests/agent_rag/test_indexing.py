@@ -155,6 +155,25 @@ def test_index_reuses_existing_project_collection(project_text_attachment):
 
 
 @respx.mock
+def test_index_attachment_whose_uploader_was_deleted(project_text_attachment):
+    """A project file outlives its uploader's account and can still be indexed."""
+    project_text_attachment.project.collection_id = "999"
+    project_text_attachment.project.save(update_fields=["collection_id"])
+    project_text_attachment.uploaded_by.delete()
+    project_text_attachment.refresh_from_db()
+    documents_mock = respx.post("https://albert.api.etalab.gouv.fr/v1/documents").mock(
+        return_value=httpx.Response(status.HTTP_201_CREATED, json={"id": 1})
+    )
+
+    index_project_attachment(project_text_attachment)
+
+    project_text_attachment.refresh_from_db()
+    assert project_text_attachment.uploaded_by is None
+    assert project_text_attachment.index_state == AttachmentIndexState.INDEXED
+    assert documents_mock.call_count == 1
+
+
+@respx.mock
 def test_index_swallows_backend_errors(project_text_attachment, settings, caplog):
     """Backend failures must be logged but never raised."""
     settings.RAG_STORE_RETRY_DELAY_SECONDS = 0  # 500 triggers a retry; don't sleep

@@ -11,6 +11,7 @@ export const CONFIG = {
     'docs-link-fetching': 'disabled',
     'document-upload': 'enabled',
     'presentation-generation': 'disabled',
+    'project-sharing': 'disabled',
     'web-search': 'enabled',
   },
   FILE_UPLOAD_MODE: 'presigned_url',
