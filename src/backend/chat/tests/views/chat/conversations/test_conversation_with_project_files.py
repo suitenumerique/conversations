@@ -27,10 +27,12 @@ from chat.enums import AttachmentIndexState
 from chat.factories import (
     ChatConversationAttachmentFactory,
     ChatConversationFactory,
+    ChatProjectAccessFactory,
     ChatProjectAttachmentFactory,
     ChatProjectFactory,
 )
 from chat.llm_configuration import LLModel, LLMProvider
+from chat.services.project_accesses import revoke_access
 
 # transaction=True: same setup as test_conversation_with_document_upload.py
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -125,6 +127,45 @@ def test_post_conversation_searches_project_collection(
     payload = json.loads(search_mock.calls[0].request.content)
     assert payload["collection_ids"] == [22]
     assert payload["query"] == "What does the project doc say?"
+
+
+@freeze_time("2025-07-25T10:36:35.297675Z")
+@pytest.mark.parametrize("access_lost", [False, True])
+def test_post_conversation_after_access_loss_has_no_project_context(
+    api_client, mock_ai_agent_service, access_lost
+):
+    """A member removed from a project keeps chatting, without its instructions or files."""
+    project = ChatProjectFactory(collection_id="22", llm_instructions="Answer like a pirate.")
+    ChatProjectAttachmentFactory(
+        project=project,
+        upload_state=AttachmentStatus.READY,
+        content_type="text/plain",
+        rag_document_id="42",
+    )
+    access = ChatProjectAccessFactory(project=project)
+    conversation = ChatConversationFactory(owner=access.user, project=project)
+    if access_lost:
+        revoke_access(access)
+    api_client.force_authenticate(user=access.user)
+    seen = {}
+
+    async def agent_model(messages: list[ModelMessage], info: AgentInfo):
+        seen["tools"] = {tool.name for tool in info.function_tools}
+        seen["prompt"] = repr(messages)
+        yield "Hello."
+
+    with mock_ai_agent_service(FunctionModel(stream_function=agent_model)):
+        response = api_client.post(
+            f"/api/v1.0/chats/{conversation.pk}/conversation/",
+            data={"messages": [ASK_DOC_MESSAGE]},
+            format="json",
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "Hello." in b"".join(response.streaming_content).decode("utf-8")
+    project_tools = {"document_search_rag", "summarize_project"} & seen["tools"]
+    assert project_tools == (set() if access_lost else {"document_search_rag", "summarize_project"})
+    assert ("Answer like a pirate." in seen["prompt"]) is not access_lost
 
 
 @respx.mock
