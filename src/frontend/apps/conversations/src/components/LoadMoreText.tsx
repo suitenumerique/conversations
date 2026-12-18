@@ -1,3 +1,4 @@
+import { ArrowDown } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 
 import { Box } from './Box';
@@ -22,12 +23,7 @@ export const LoadMoreText = ({
       $padding={{ horizontal: '2xs', vertical: 'sm' }}
       className="--docs--load-more"
     >
-      <Icon
-        $theme="primary"
-        $variation="800"
-        iconName="arrow_downward"
-        $size="md"
-      />
+      <Icon $theme="primary" $variation="800" icon={ArrowDown} $size="md" />
       <Text $theme="primary" $variation="800">
         {t('Load more')}
       </Text>

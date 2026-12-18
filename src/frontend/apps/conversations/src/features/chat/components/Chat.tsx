@@ -1,4 +1,5 @@
 import { Button, Modal, ModalSize } from '@gouvfr-lasuite/ui-components';
+import { Info, XMark } from '@gouvfr-lasuite/ui-components/icons';
 import { InfiniteData, useQueryClient } from '@tanstack/react-query';
 import {
   FileUIPart,
@@ -475,7 +476,7 @@ export const Chat = ({
   // arrives, and says so — this only makes the degradation visible while the
   // user is looking at it.
   const onConnectorUnavailable = () => {
-    showToast('error', t('DataGouv could not be reached'), 'error', 5000);
+    showToast('error', t('DataGouv could not be reached'), undefined, 5000);
   };
 
   const {
@@ -635,12 +636,7 @@ export const Chat = ({
           }}
           aria-label={t('Close sources panel')}
           icon={
-            <Icon
-              iconName="close"
-              $theme="neutral"
-              $variation="550"
-              $size="18px"
-            />
+            <Icon icon={XMark} $theme="neutral" $variation="550" $size="18px" />
           }
         />
       </Box>
@@ -728,7 +724,7 @@ export const Chat = ({
               rel="noopener noreferrer"
               aria-label={t('Check service status')}
             >
-              <Icon iconName="info" $size="1rem" $color="greyscale" />
+              <Icon icon={Info} $size="1rem" $color="greyscale" />
             </a>
           )}
         </Box>

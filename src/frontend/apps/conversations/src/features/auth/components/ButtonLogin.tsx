@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { Logout } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
 
@@ -33,7 +34,7 @@ export const ButtonLogin = () => {
       onClick={gotoLogout}
       color="brand"
       variant="tertiary"
-      icon={!isDesktop ? <Icon iconName="logout" $theme="primary" /> : ''}
+      icon={!isDesktop ? <Icon icon={Logout} $theme="primary" /> : ''}
       aria-label={t('Logout')}
       className="--docs--button-logout"
     >

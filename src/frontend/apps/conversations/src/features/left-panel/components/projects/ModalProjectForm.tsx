@@ -6,6 +6,7 @@ import {
   ModalSize,
   TextArea,
 } from '@gouvfr-lasuite/ui-components';
+import { Plus, XMark } from '@gouvfr-lasuite/ui-components/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -783,7 +784,7 @@ export const ModalProjectForm = ({
                       size="small"
                       onClick={handleAddFiles}
                       type="button"
-                      icon={<Icon iconName="add" $size="16px" />}
+                      icon={<Icon icon={Plus} $size="16px" />}
                     >
                       {t('Add files')}
                     </Button>
@@ -849,7 +850,7 @@ export const ModalProjectForm = ({
                               type="button"
                               onClick={() => deleteAttachment(att.id)}
                             >
-                              <Icon iconName="close" $size="18px" />
+                              <Icon icon={XMark} $size="18px" />
                             </Button>
                           </Box>
                         );
@@ -905,7 +906,7 @@ export const ModalProjectForm = ({
                                     })
                                   }
                                 >
-                                  <Icon iconName="close" $size="18px" />
+                                  <Icon icon={XMark} $size="18px" />
                                 </Button>
                               )}
                             </Box>

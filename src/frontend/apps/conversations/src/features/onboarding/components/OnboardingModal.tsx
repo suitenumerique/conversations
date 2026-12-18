@@ -3,6 +3,7 @@ import {
   type OnboardingModalProps,
   type OnboardingStep,
 } from '@gouvfr-lasuite/ui-components';
+import { Globe } from '@gouvfr-lasuite/ui-components/icons';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createGlobalStyle } from 'styled-components';
@@ -40,9 +41,7 @@ const OnBoardingStyle = createGlobalStyle`
   /* Uniform font for onboarding modal */
   .c__modal:has(.c__onboarding-modal__steps),
   .c__modal:has(.c__onboarding-modal__steps)
-    *:not(.material-icons):not(.material-icons-filled):not(
-      .material-symbols-outlined
-    ) {
+    *:not(.material-icons) {
     font-family: var(--c--globals--font--families--base);
   }
 
@@ -122,7 +121,7 @@ export const OnboardingWelcomeModal = (props: OnboardingWelcomeModalProps) => {
         content: stepImage(isFr ? step2Fr : step2En),
       },
       {
-        icon: <span className="material-icons">language</span>,
+        icon: <Globe />,
         title: t('Turn on internet search'),
         description: t(
           'Need external sources? Enable "Research on the web" to let the Assistant look things up online. You can also switch on Smart internet search in your settings.',

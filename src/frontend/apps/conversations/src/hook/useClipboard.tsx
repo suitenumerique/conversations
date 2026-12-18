@@ -1,3 +1,4 @@
+import { Copy } from '@gouvfr-lasuite/ui-components/icons';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,20 +13,10 @@ export const useClipboard = () => {
       navigator.clipboard
         .writeText(text)
         .then(() => {
-          showToast(
-            'success',
-            successMessage ?? t('Copied'),
-            'content_copy',
-            3000,
-          );
+          showToast('success', successMessage ?? t('Copied'), Copy, 3000);
         })
         .catch(() => {
-          showToast(
-            'error',
-            errorMessage ?? t('Failed to copy'),
-            'content_copy',
-            3000,
-          );
+          showToast('error', errorMessage ?? t('Failed to copy'), Copy, 3000);
         });
     },
     [t, showToast],

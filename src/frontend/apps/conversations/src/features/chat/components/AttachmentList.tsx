@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { XMark } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 
 import { Box, Icon, Text } from '@/components';
@@ -132,7 +133,7 @@ export const AttachmentList = ({
                     }
                   }}
                 >
-                  <Icon iconName="close" $size="18px" />
+                  <Icon icon={XMark} $size="18px" />
                 </Button>
               )}
             </Box>

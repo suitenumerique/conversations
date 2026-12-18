@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { House, Logout } from '@gouvfr-lasuite/ui-components/icons';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -73,7 +74,7 @@ const Page = () => {
           <Box $direction="row" $gap="0.8rem" $wrap="wrap" $justify="center">
             <StyledButton
               onClick={gotoLogout}
-              icon={<Icon iconName="logout" $color="white" />}
+              icon={<Icon icon={Logout} $color="white" />}
             >
               {t('Logout')}
             </StyledButton>
@@ -81,7 +82,7 @@ const Page = () => {
               <StyledButton
                 color="brand"
                 variant="tertiary"
-                icon={<Icon iconName="house" $theme="primary" />}
+                icon={<Icon icon={House} $theme="primary" />}
               >
                 {t('Home')}
               </StyledButton>

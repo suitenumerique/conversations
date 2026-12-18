@@ -19,9 +19,7 @@ vi.mock('@/core/config/api/useConfig', () => ({
 }));
 
 vi.mock('@/components', () => ({
-  Icon: ({ iconName }: { iconName: string }) => (
-    <span data-testid={`icon-${iconName}`} />
-  ),
+  Icon: () => <span />,
 }));
 
 vi.mock('@/assets/icons/uikit-custom/question-mark-circle.svg?react', () => {

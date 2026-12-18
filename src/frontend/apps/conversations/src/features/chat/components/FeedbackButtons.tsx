@@ -104,7 +104,7 @@ export const FeedbackButtons = ({
     } catch (error) {
       setSelectedFeedback(value);
       console.error('Error sending feedback:', error);
-      showToast('error', t('Failed to send feedback'), 'error', 3000);
+      showToast('error', t('Failed to send feedback'), undefined, 3000);
     }
   };
 

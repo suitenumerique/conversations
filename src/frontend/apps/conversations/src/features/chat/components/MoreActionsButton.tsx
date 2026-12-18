@@ -1,3 +1,4 @@
+import { ArrowUpRight, More } from '@gouvfr-lasuite/ui-components/icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
@@ -44,7 +45,7 @@ export const MoreActionsButton = ({
     } catch (error) {
       console.error('Error editing in Docs:', error);
       docsTab?.close();
-      showToast('error', t('Failed to open in Docs'), 'error', 3000);
+      showToast('error', t('Failed to open in Docs'), undefined, 3000);
     } finally {
       setIsLoading(false);
     }
@@ -76,7 +77,7 @@ export const MoreActionsButton = ({
       `}
       button={
         <Icon
-          iconName="more_horiz"
+          icon={More}
           $theme="neutral"
           $variation="secondary"
           $size="16px"
@@ -129,10 +130,9 @@ export const MoreActionsButton = ({
             </Text>
           </Box>
           <Icon
-            iconName="arrow_outward"
+            icon={ArrowUpRight}
             $size="16px"
             $theme="neutral"
-            variant="outlined"
             $variation="tertiary"
             aria-hidden="true"
           />

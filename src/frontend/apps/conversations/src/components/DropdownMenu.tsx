@@ -1,11 +1,20 @@
+import { ArrowDropDown, Checkmark2 } from '@gouvfr-lasuite/ui-components/icons';
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { css } from 'styled-components';
 
-import { Box, BoxButton, BoxProps, DropButton, Icon, Text } from '@/components';
+import {
+  Box,
+  BoxButton,
+  BoxProps,
+  DropButton,
+  Icon,
+  IconComponent,
+  Text,
+} from '@/components';
 import { useCunninghamTheme } from '@/cunningham';
 
 export type DropdownMenuOption = {
-  icon?: string;
+  icon?: IconComponent;
   label: string;
   testId?: string;
   callback?: () => void | Promise<unknown>;
@@ -80,8 +89,9 @@ export const DropdownMenu = ({
                 color: var(
                   --c--contextuals--content--semantic--brand--tertiary
                 );
+                ${isOpen && 'transform: rotate(180deg);'}
               `}
-              iconName={isOpen ? 'arrow_drop_up' : 'arrow_drop_down'}
+              icon={ArrowDropDown}
             />
           </Box>
         ) : (
@@ -182,7 +192,7 @@ export const DropdownMenu = ({
                     $size="20px"
                     $theme="neutral"
                     $variation={isDisabled ? 'tertiary' : 'primary'}
-                    iconName={option.icon}
+                    icon={option.icon}
                     aria-hidden="true"
                   />
                 )}
@@ -191,7 +201,7 @@ export const DropdownMenu = ({
                 </Text>
               </Box>
               {option.isSelected && (
-                <Icon iconName="check" $size="20px" aria-hidden="true" />
+                <Icon icon={Checkmark2} $size="20px" aria-hidden="true" />
               )}
             </BoxButton>
           );

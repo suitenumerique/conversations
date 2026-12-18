@@ -1,3 +1,4 @@
+import { Copy } from '@gouvfr-lasuite/ui-components/icons';
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,12 +43,7 @@ const CopyCodeButton = ({ onCopy }: CopyCodeButtonProps) => {
         }
       `}
     >
-      <Icon
-        iconName="content_copy"
-        $size="14px"
-        $theme="greyscale"
-        $variation="200"
-      />
+      <Icon icon={Copy} $size="14px" $theme="greyscale" $variation="200" />
       <Text $size="xs" $theme="greyscale" $variation="200">
         {t('Copy code')}
       </Text>

@@ -1,4 +1,5 @@
 import { Loader } from '@gouvfr-lasuite/ui-components';
+import { Zoom } from '@gouvfr-lasuite/ui-components/icons';
 import { Command } from 'cmdk';
 import { ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -61,7 +62,7 @@ export const QuickSearchInput = ({
           </div>
         ) : (
           <Icon
-            iconName="search"
+            icon={Zoom}
             $theme="neutral"
             $variation="secondary"
             aria-hidden="true"

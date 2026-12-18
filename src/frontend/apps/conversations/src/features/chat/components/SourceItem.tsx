@@ -1,3 +1,4 @@
+import { Globe } from '@gouvfr-lasuite/ui-components/icons';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -216,7 +217,7 @@ export const SourceItem: React.FC<SourceItemProps> = ({
       return (
         <>
           <Icon
-            iconName="language"
+            icon={Globe}
             $theme="neutral"
             $variation="secondary"
             $size="md"

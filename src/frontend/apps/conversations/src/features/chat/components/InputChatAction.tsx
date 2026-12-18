@@ -3,6 +3,7 @@ import {
   DropdownMenu,
   type DropdownMenuItem,
 } from '@gouvfr-lasuite/ui-components';
+import { Globe, Plus, Upload } from '@gouvfr-lasuite/ui-components/icons';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -101,9 +102,7 @@ export const InputChatActions = memo(
       const items: DropdownMenuItem[] = [
         {
           label: t('Attach file'),
-          icon: (
-            <Icon iconName="upload" $theme="neutral" $variation="tertiary" />
-          ),
+          icon: <Icon icon={Upload} $theme="neutral" $variation="tertiary" />,
           isDisabled: !fileUploadEnabled || isUploadingFiles,
           callback: onAttachClick,
         },
@@ -114,13 +113,7 @@ export const InputChatActions = memo(
           { type: 'separator' },
           {
             label: t('Research on the web'),
-            icon: (
-              <Icon
-                iconName="language"
-                $theme="neutral"
-                $variation="tertiary"
-              />
-            ),
+            icon: <Icon icon={Globe} $theme="neutral" $variation="tertiary" />,
             isChecked: forceWebSearch,
             isDisabled: !webSearchEnabled || isUploadingFiles,
             callback: onWebSearchToggle,
@@ -202,7 +195,7 @@ export const InputChatActions = memo(
                 aria-haspopup="menu"
                 aria-expanded={isMenuOpen}
                 icon={
-                  <Icon $theme="neutral" $variation="tertiary" iconName="add" />
+                  <Icon $theme="neutral" $variation="tertiary" icon={Plus} />
                 }
               />
             </DropdownMenu>
@@ -221,11 +214,7 @@ export const InputChatActions = memo(
                 aria-pressed={true}
                 className="c__button--neutral research-web-chip"
                 icon={
-                  <Icon
-                    iconName="language"
-                    $theme="brand"
-                    $variation="tertiary"
-                  />
+                  <Icon icon={Globe} $theme="brand" $variation="tertiary" />
                 }
               >
                 <Text $theme="brand" $variation="tertiary">

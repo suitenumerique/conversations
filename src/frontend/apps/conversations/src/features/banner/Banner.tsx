@@ -1,4 +1,5 @@
 import { Button, Modal, ModalSize } from '@gouvfr-lasuite/ui-components';
+import { Info } from '@gouvfr-lasuite/ui-components/icons';
 import React, { ComponentType, SVGProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -111,7 +112,7 @@ export const Banner = ({ level, title, content, action }: BannerProps) => {
         )}
         {hasContent && (
           <Icon
-            iconName="info"
+            icon={Info}
             $css={`color: ${style.foreground}; display: block; line-height: 1;`}
             $size="20px"
           />
