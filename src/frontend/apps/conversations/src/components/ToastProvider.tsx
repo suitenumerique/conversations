@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Box } from '@/components';
+import { Box, IconComponent } from '@/components';
 
 import { Toast, ToastType } from './CustomToast';
 
@@ -16,7 +16,7 @@ interface ToastItem {
   id: string;
   message: string;
   type: ToastType;
-  icon?: string;
+  icon?: IconComponent;
   duration?: number;
   actionLabel?: string;
   actionHref?: string;
@@ -26,7 +26,7 @@ interface ToastContextType {
   showToast: (
     type: ToastType,
     message: string,
-    icon?: string,
+    icon?: IconComponent,
     duration?: number,
     options?: { actionLabel?: string; actionHref?: string },
   ) => void;
@@ -58,7 +58,7 @@ export const ToastProvider = ({ children }: ToastProviderProps) => {
     (
       type: ToastType,
       message: string,
-      icon?: string,
+      icon?: IconComponent,
       duration = 4000,
       options?: { actionLabel?: string; actionHref?: string },
     ) => {

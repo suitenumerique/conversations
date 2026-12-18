@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { ArrowDown } from '@gouvfr-lasuite/ui-components/icons';
 import React, { useEffect, useState } from 'react';
 
 import { Box, Icon } from '@/components';
@@ -81,7 +82,7 @@ export const ScrollDown: React.FC<ScrollDownProps> = ({
         color="brand"
         variant="bordered"
         onClick={onClick}
-        icon={<Icon $theme="inherit" iconName="arrow_downward" />}
+        icon={<Icon $theme="inherit" icon={ArrowDown} />}
       />
     </Box>
   );

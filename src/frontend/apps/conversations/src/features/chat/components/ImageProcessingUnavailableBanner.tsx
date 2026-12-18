@@ -1,4 +1,5 @@
 import { Modal, ModalSize } from '@gouvfr-lasuite/ui-components';
+import { Info, XMark } from '@gouvfr-lasuite/ui-components/icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -63,7 +64,7 @@ export const ImageProcessingUnavailableBanner = ({
           onClick={() => setDetailsOpen(true)}
           style={ACTION_BUTTON_STYLE}
         >
-          <Icon iconName="info" $size="1rem" $color={warningColor} />
+          <Icon icon={Info} $size="1rem" $color={warningColor} />
           {t('More info')}
         </button>
         <button
@@ -72,7 +73,7 @@ export const ImageProcessingUnavailableBanner = ({
           onClick={onDismiss}
           style={{ ...ACTION_BUTTON_STYLE, padding: '2px 4px' }}
         >
-          <Icon iconName="close" $size="1rem" $color={warningColor} />
+          <Icon icon={XMark} $size="1rem" $color={warningColor} />
         </button>
       </Box>
       <Modal

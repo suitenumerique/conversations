@@ -18,6 +18,7 @@ and this project adheres to
 - 🚸(front) enhance Markdown response display
 - 🔧(back) set document search method, threshold and result count by env
 - ⬆️(front) move to the La Suite ui-components library
+- ⚡️(front) icons now use SVGs from La Suite
 
 ### Removed
 

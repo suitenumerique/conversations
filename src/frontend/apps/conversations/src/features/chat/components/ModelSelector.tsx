@@ -1,4 +1,5 @@
 import { Button, ButtonElement } from '@gouvfr-lasuite/ui-components';
+import { ChevronDown, ChevronUp } from '@gouvfr-lasuite/ui-components/icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -133,7 +134,7 @@ export const ModelSelector = ({
           }
         >
           <Icon
-            iconName={isOpen ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}
+            icon={isOpen ? ChevronUp : ChevronDown}
             $theme="greyscale"
             $variation="600"
             $size="18px"

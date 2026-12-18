@@ -1,3 +1,4 @@
+import { Info } from '@gouvfr-lasuite/ui-components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,7 +44,7 @@ export const DocumentParsingErrorBox: React.FC<
           rel="noopener noreferrer"
           aria-label={t('Check service status')}
         >
-          <Icon iconName="info" $size="1rem" $color="greyscale" />
+          <Icon icon={Info} $size="1rem" $color="greyscale" />
         </a>
       )}
     </Box>

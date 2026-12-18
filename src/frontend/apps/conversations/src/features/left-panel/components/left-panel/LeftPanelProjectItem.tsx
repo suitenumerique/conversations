@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from '@gouvfr-lasuite/ui-components/icons';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -155,10 +156,10 @@ export const LeftPanelProjectItem = memo(function LeftPanelProjectItem({
             $css={arrowButtonStyles}
           >
             <Icon
-              iconName={
+              icon={
                 isOpen && project.conversations.length > 0
-                  ? 'expand_more'
-                  : 'chevron_right'
+                  ? ChevronDown
+                  : ChevronRight
               }
               $theme="neutral"
               $variation="tertiary"

@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { ArrowUp } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 
 import { Icon, Text } from '@/components';
@@ -48,7 +49,7 @@ export const SendButton = ({
           aria-label={t('Send')}
           disabled={disabled || (status === 'error' && !canSendAfterError)}
           variant="primary"
-          icon={<Icon $theme="primary-text" iconName="arrow_upward" />}
+          icon={<Icon $theme="primary-text" icon={ArrowUp} />}
         />
       ) : (
         <Button

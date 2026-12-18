@@ -3,6 +3,12 @@ import {
   DropdownMenu,
   type DropdownMenuItem,
 } from '@gouvfr-lasuite/ui-components';
+import {
+  Doc,
+  History,
+  Onboarding,
+  Thread,
+} from '@gouvfr-lasuite/ui-components/icons';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -46,13 +52,13 @@ export const OnboardingButton = () => {
     if (documentationUrl) {
       helpGroup.push({
         label: t('Documentation'),
-        icon: <Icon iconName="description" />,
+        icon: <Icon icon={Doc} />,
         callback: () => openUrl(documentationUrl),
       });
     }
     helpGroup.push({
       label: t('Onboarding'),
-      icon: <Icon iconName="school" />,
+      icon: <Icon icon={Onboarding} />,
       callback: () => setIsOnboardingOpen(true),
     });
     groups.push(helpGroup);
@@ -61,7 +67,7 @@ export const OnboardingButton = () => {
       groups.push([
         {
           label: t('Contact us'),
-          icon: <Icon iconName="forum" />,
+          icon: <Icon icon={Thread} />,
           callback: () => openUrl(`mailto:${contactEmail}`),
         },
       ]);
@@ -71,7 +77,7 @@ export const OnboardingButton = () => {
       {
         label: t('Latest release'),
         subText: packageJson.version,
-        icon: <Icon iconName="history" />,
+        icon: <Icon icon={History} />,
         isDisabled: true,
       },
     ]);

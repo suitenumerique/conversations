@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { Info, Plus } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -69,7 +70,7 @@ export const ChatError = ({
                 textDecoration: 'none',
               }}
             >
-              <Icon iconName="info" $size="1em" $withThemeInherited />
+              <Icon icon={Info} $size="1em" $withThemeInherited />
             </a>
           )}
         </Box>
@@ -93,7 +94,7 @@ export const ChatError = ({
             onClick={() => {
               void navigate('/');
             }}
-            icon={<Icon iconName="add" $color="greyscale" />}
+            icon={<Icon icon={Plus} $color="greyscale" />}
           >
             {t('Start a new conversation')}
           </Button>
