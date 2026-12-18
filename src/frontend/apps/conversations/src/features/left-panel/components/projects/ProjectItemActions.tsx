@@ -1,3 +1,4 @@
+import { GearRounded, More, Trash } from '@gouvfr-lasuite/ui-components/icons';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
@@ -23,14 +24,14 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
     () => [
       {
         label: t('Project settings'),
-        icon: 'settings',
+        icon: GearRounded,
         callback: settingsModal.open,
         disabled: false,
         testId: `project-item-actions-settings-${project.id}`,
       },
       {
         label: t('Delete project'),
-        icon: 'delete',
+        icon: Trash,
         callback: deleteModal.open,
         disabled: false,
         testId: `project-item-actions-remove-${project.id}`,
@@ -73,7 +74,7 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
       >
         <Icon
           data-testid={`project-item-actions-button-${project.id}`}
-          iconName="more_horiz"
+          icon={More}
           $theme="brand"
           $variation="tertiary"
         />

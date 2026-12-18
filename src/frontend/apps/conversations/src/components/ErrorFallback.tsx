@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { Retry } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components';
 
@@ -26,7 +27,7 @@ export const ErrorFallback = () => {
       </Text>
 
       <StyledButton
-        icon={<Icon iconName="refresh" $color="white" />}
+        icon={<Icon icon={Retry} $color="white" />}
         onClick={() => window.location.reload()}
       >
         {t('Reload the page')}

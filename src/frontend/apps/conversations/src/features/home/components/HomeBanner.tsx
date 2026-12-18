@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { Bolt } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
 
@@ -89,7 +90,7 @@ export default function HomeBanner() {
             ) : (
               <Button
                 onClick={() => gotoLogin()}
-                icon={<Icon iconName="bolt" $color="white" />}
+                icon={<Icon icon={Bolt} $color="white" />}
               >
                 {t('Start conversation')}
               </Button>

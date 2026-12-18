@@ -1,8 +1,14 @@
+import {
+  CircleCheck,
+  Error as ErrorIcon,
+  Info,
+  Warning,
+} from '@gouvfr-lasuite/ui-components/icons';
 import { useEffect, useState } from 'react';
 import { css } from 'styled-components';
 
 import { Box, Text } from '@/components';
-import { Icon } from '@/components/Icon';
+import { Icon, IconComponent } from '@/components/Icon';
 import { useResponsiveStore } from '@/stores';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
@@ -11,7 +17,7 @@ export interface ToastProps {
   id: string;
   message: string;
   type: ToastType;
-  icon?: string;
+  icon?: IconComponent;
   duration?: number;
   onClose: (id: string) => void;
   actionLabel?: string;
@@ -22,35 +28,35 @@ const getToastConfig = (type: ToastType) => {
   switch (type) {
     case 'success':
       return {
-        icon: 'check_circle',
+        icon: CircleCheck,
         color: '#223E9E',
         bgColor: '#EDF0FF',
         borderColor: '#C8D3FF',
       };
     case 'error':
       return {
-        icon: 'error',
+        icon: ErrorIcon,
         color: '#EF4444',
         bgColor: '#FEF2F2',
         borderColor: '#FECACA',
       };
     case 'warning':
       return {
-        icon: 'warning',
+        icon: Warning,
         color: '#F59E0B',
         bgColor: '#FFFBEB',
         borderColor: '#FED7AA',
       };
     case 'info':
       return {
-        icon: 'info',
+        icon: Info,
         color: '#3B82F6',
         bgColor: '#EFF6FF',
         borderColor: '#BFDBFE',
       };
     default:
       return {
-        icon: 'info',
+        icon: Info,
         color: '#6B7280',
         bgColor: '#F9FAFB',
         borderColor: '#E5E7EB',
@@ -115,7 +121,7 @@ export const Toast = ({
         $justify="space-between"
       >
         <Icon
-          iconName={iconToUse}
+          icon={iconToUse}
           $variation="600"
           $size="20px"
           $css={css`

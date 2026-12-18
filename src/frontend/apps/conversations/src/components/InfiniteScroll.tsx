@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { ArrowDown } from '@gouvfr-lasuite/ui-components/icons';
 import { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InView } from 'react-intersection-observer';
@@ -40,7 +41,7 @@ export const InfiniteScroll = ({
           <Button
             onClick={() => void next()}
             color="neutral"
-            icon={<Icon iconName="arrow_downward" />}
+            icon={<Icon icon={ArrowDown} />}
           >
             {buttonLabel ?? t('Load more')}
           </Button>

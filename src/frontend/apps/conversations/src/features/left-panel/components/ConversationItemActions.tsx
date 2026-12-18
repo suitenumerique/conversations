@@ -1,3 +1,4 @@
+import { Edit, More, Trash } from '@gouvfr-lasuite/ui-components/icons';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
@@ -23,14 +24,14 @@ export const ConversationItemActions = ({
   const options: DropdownMenuOption[] = [
     {
       label: t('Rename chat'),
-      icon: 'edit',
+      icon: Edit,
       callback: renameModal.open,
       disabled: false,
       testId: `conversation-item-actions-rename-${conversation.id}`,
     },
     {
       label: t('Delete chat'),
-      icon: 'delete',
+      icon: Trash,
       callback: deleteModal.open,
       disabled: false,
       testId: `conversation-item-actions-remove-${conversation.id}`,
@@ -71,7 +72,7 @@ export const ConversationItemActions = ({
       >
         <Icon
           data-testid={`conversation-item-actions-button-${conversation.id}`}
-          iconName="more_horiz"
+          icon={More}
           $theme="brand"
           $variation="tertiary"
         />

@@ -1,3 +1,4 @@
+import { Zoom } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
 
@@ -11,10 +12,6 @@ const iconWrapperCss = css`
   color: var(--c--contextuals--content--semantic--neutral--secondary);
   & svg {
     fill: currentColor;
-  }
-  .material-symbols-outlined,
-  .material-symbols {
-    color: inherit;
   }
 `;
 
@@ -53,10 +50,8 @@ export const LeftPanelHeaderActions = ({
         icon={
           <Box $css={iconWrapperCss} $display="flex" $align="center">
             <Icon
-              iconName="search"
+              icon={Zoom}
               $theme="neutral"
-              $height="24px"
-              $margin={{ top: '-6px' }}
               $variation="secondary"
               aria-hidden="true"
             />

@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { XMark } from '@gouvfr-lasuite/ui-components/icons';
 import { PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -64,9 +65,7 @@ export const LeftPanelHeader = ({ children }: PropsWithChildren) => {
             onClick={() => setPanelOpen(false)}
             color="neutral"
             variant="tertiary"
-            icon={
-              <Icon iconName="close" $theme="neutral" $variation="neutral" />
-            }
+            icon={<Icon icon={XMark} $theme="neutral" $variation="neutral" />}
           />
         )}
       </Box>

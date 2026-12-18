@@ -1,3 +1,5 @@
+import { Checkmark2 } from '@gouvfr-lasuite/ui-components/icons';
+
 import { Box } from './Box';
 import { Icon } from './Icon';
 
@@ -58,12 +60,14 @@ export const ToggleSwitch = ({
             justify-content: center;
           `}
         >
-          <Icon
-            iconName={checked ? 'check' : ''}
-            $size="12px"
-            $theme="brand"
-            $variation="tertiary"
-          />
+          {checked && (
+            <Icon
+              icon={Checkmark2}
+              $size="12px"
+              $theme="brand"
+              $variation="tertiary"
+            />
+          )}
         </Box>
       </Box>
     </Box>

@@ -44,13 +44,7 @@ vi.mock('@/components', () => ({
       </ul>
     </div>
   ),
-  Icon: ({
-    iconName,
-
-    ...props
-  }: {
-    iconName: string;
-  }) => <span data-icon={iconName} {...props} />,
+  Icon: ({ icon: _icon, ...props }: { icon: unknown }) => <span {...props} />,
 }));
 
 vi.mock('../ModalRenameConversation', () => ({

@@ -1,4 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
+import { House } from '@gouvfr-lasuite/ui-components/icons';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components';
 
@@ -43,7 +44,7 @@ const Page = () => {
           </Text>
 
           <StyledLink href="/">
-            <StyledButton icon={<Icon iconName="house" $color="white" />}>
+            <StyledButton icon={<Icon icon={House} $color="white" />}>
               {t('Home')}
             </StyledButton>
           </StyledLink>

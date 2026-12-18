@@ -1,16 +1,19 @@
+import { IconSvgProps } from '@gouvfr-lasuite/ui-components/icons';
 import clsx from 'clsx';
-import { css } from 'styled-components';
+import { ComponentType } from 'react';
 
 import { Text, TextType } from '@/components';
 
+// An icon of '@gouvfr-lasuite/ui-components/icons'.
+export type IconComponent = ComponentType<IconSvgProps>;
+
 type IconProps = TextType & {
-  iconName: string;
-  variant?: 'filled' | 'outlined';
+  icon: IconComponent;
 };
 export const Icon = ({
-  iconName,
-  variant = 'outlined',
+  icon: Svg,
   $theme = 'neutral',
+  $size = '24px',
   ...textProps
 }: IconProps) => {
   return (
@@ -18,30 +21,11 @@ export const Icon = ({
       {...textProps}
       aria-hidden="true"
       $theme={$theme}
-      className={clsx('--docs--icon-bg', textProps.className, {
-        'material-icons': variant === 'filled',
-        'material-symbols-outlined': variant === 'outlined',
-      })}
+      $size={$size}
+      className={clsx('--docs--icon-bg', textProps.className)}
     >
-      {iconName}
+      {/* Sized by the font size, as the icon font was. */}
+      <Svg width="1em" height="1em" />
     </Text>
-  );
-};
-
-type IconOptionsProps = TextType & {
-  isHorizontal?: boolean;
-};
-
-export const IconOptions = ({ isHorizontal, ...props }: IconOptionsProps) => {
-  return (
-    <Icon
-      {...props}
-      aria-hidden="true"
-      iconName={isHorizontal ? 'more_horiz' : 'more_vert'}
-      $css={css`
-        user-select: none;
-        ${props.$css}
-      `}
-    />
   );
 };
