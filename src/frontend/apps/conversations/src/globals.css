@@ -82,11 +82,6 @@ nextjs-portal {
   box-shadow: 0 6px 18px 0 rgb(0 0 0 / 16%);
 }
 
-.c__modal__close .c__button,
-.c__modal__close .c__button__icon {
-  font-family: 'Material Icons', sans-serif !important;
-}
-
 .c__modal--tab .c__modal__tab-sidebar {
   padding: var(--c--globals--spacings--md) var(--c--globals--spacings--base);
 }
