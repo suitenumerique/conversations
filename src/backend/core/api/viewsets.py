@@ -14,9 +14,10 @@ from rest_framework.permissions import AllowAny
 
 from core import models, permissions
 from core.analytics import capture_event
+from core.feature_flags.helpers import frontend_feature_name
 from core.middleware import is_maintenance_active
 
-from chat.connectors.datagouv import DATAGOUV_SLUG
+from chat.connectors.registry import connector_definitions
 
 from . import serializers
 
@@ -117,17 +118,15 @@ class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
     pagination_class = None
 
     def perform_update(self, serializer):
-        """Save, then report a connector opt-in that actually changed."""
-        was_enabled = serializer.instance.allow_datagouv_connector
+        """Save, then report each connector opt-in that changed."""
+        before = set(serializer.instance.allowed_connectors or [])
         user = serializer.save()
-        if user.allow_datagouv_connector != was_enabled:
+        after = set(user.allowed_connectors or [])
+        for slug in sorted(before ^ after):
             capture_event(
                 "connector_toggled",
                 user.pk,
-                properties={
-                    "connector_id": DATAGOUV_SLUG,
-                    "enabled": user.allow_datagouv_connector,
-                },
+                properties={"connector_id": slug, "enabled": slug in after},
             )
 
     @drf.decorators.action(
@@ -195,7 +194,31 @@ class ConfigView(drf.views.APIView):
         # Expose Docs integration URL so the frontend can show/hide the "Edit in Docs" button
         dict_settings["DOCS_BASE_URL"] = settings.DOCS_BASE_URL
 
+        dict_settings["connectors"] = self._get_connectors()
+
         return drf.response.Response(dict_settings)
+
+    @staticmethod
+    def _get_connectors():
+        """The declared connectors, as the UI shows them: never the URL.
+
+        The endpoint is anonymous, so the cohort is left to the frontend, which
+        reads `feature_flag` like the other flags.
+        """
+        return [
+            {
+                "slug": definition.slug,
+                "name": definition.name,
+                "description": dict(definition.description) if definition.description else None,
+                "icon": definition.icon,
+                "feature_flag": (
+                    frontend_feature_name(definition.feature_flag)
+                    if definition.feature_flag
+                    else None
+                ),
+            }
+            for definition in connector_definitions()
+        ]
 
     def _load_theme_customization(self):
         if not settings.THEME_CUSTOMIZATION_FILE_PATH:

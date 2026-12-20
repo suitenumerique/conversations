@@ -50,6 +50,7 @@ def test_api_config(is_authenticated):
     assert response.json() == {
         "STATUS_PAGE_URL": "https://status.example.com",
         "DOCS_BASE_URL": None,
+        "connectors": [],
         "ENVIRONMENT": "test",
         "FEATURE_FLAGS": {
             "datagouv-connector": "enabled",
@@ -238,6 +239,7 @@ async def test_api_config_async(is_authenticated):
     assert response.json() == {
         "STATUS_PAGE_URL": "https://status.example.com",
         "DOCS_BASE_URL": None,
+        "connectors": [],
         "ENVIRONMENT": "test",
         "FEATURE_FLAGS": {
             "datagouv-connector": "enabled",
@@ -427,3 +429,47 @@ def test_api_config_status_banner_window(now_offset_hours, expected_visible):
         assert response.json()["status_banner"] is not None
     else:
         assert response.json()["status_banner"] is None
+
+
+def test_api_config_lists_the_declared_connectors_without_their_url(declare_connectors):
+    """The UI gets what it shows, and the cohort flag under its frontend name."""
+    declare_connectors(
+        [
+            {
+                "slug": "datagouv",
+                "name": "data.gouv.fr",
+                "url": "https://mcp.data.gouv.fr/mcp",
+                "tier": "partner",
+                "instructions": "Use the data.gouv.fr tools for French open data.",
+                "feature_flag": "datagouv_connector",
+                "description": {"en": "French open data.", "fr": "Données publiques."},
+                "icon": "/assets/connectors/datagouv.svg",
+            },
+            {
+                "slug": "other",
+                "name": "Other",
+                "url": "https://other.example/mcp",
+                "tier": "partner",
+                "instructions": "Use the Other tools.",
+            },
+        ]
+    )
+
+    response = APIClient().get("/api/v1.0/config/")
+
+    assert response.json()["connectors"] == [
+        {
+            "slug": "datagouv",
+            "name": "data.gouv.fr",
+            "description": {"en": "French open data.", "fr": "Données publiques."},
+            "icon": "/assets/connectors/datagouv.svg",
+            "feature_flag": "datagouv-connector",
+        },
+        {
+            "slug": "other",
+            "name": "Other",
+            "description": None,
+            "icon": None,
+            "feature_flag": None,
+        },
+    ]

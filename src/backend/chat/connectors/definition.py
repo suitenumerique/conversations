@@ -11,7 +11,8 @@ import enum
 import ipaddress
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -23,6 +24,9 @@ SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,19}$")
 # names such as `mcp_server`, underscores; never starting or ending with a hyphen.
 # `urlsplit` lowercases the host and does not check its syntax.
 HOST_LABEL_PATTERN = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
+
+# A language code as the frontend names it: `en`, or a regional `fr-fr`.
+LANGUAGE_CODE_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]{2})?$")
 
 
 def _is_valid_host(host: str) -> bool:
@@ -76,7 +80,34 @@ DEFAULT_READ_TIMEOUT = 30.0
 
 # The fields a declaration must give, and those it may.
 REQUIRED_FIELDS = ("slug", "name", "url", "tier", "instructions")
-OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag")
+OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag", "description", "icon")
+
+
+def _is_description(description: Any) -> bool:
+    """At least one non-empty text, each keyed by a language code."""
+    return (
+        isinstance(description, (dict, MappingProxyType))
+        and bool(description)
+        and all(
+            isinstance(code, str)
+            and LANGUAGE_CODE_PATTERN.fullmatch(code)
+            and isinstance(text, str)
+            and text.strip()
+            for code, text in description.items()
+        )
+    )
+
+
+def _is_icon(icon: Any) -> bool:
+    """An http(s) URL, or a local path; never another scheme or `//host`."""
+    if not isinstance(icon, str) or not icon:
+        return False
+    if any(char.isspace() or not char.isprintable() for char in icon):
+        return False
+    if icon.startswith("/"):
+        return not icon.startswith("//")
+    parts = urlsplit(icon)
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +136,10 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
     # The `FEATURE_FLAGS` field gating the connector to a cohort, or None for
     # everyone the deployment serves.
     feature_flag: str | None = None
+    # Shown to the user, never to the model: one text per language code.
+    description: MappingProxyType | None = field(default=None, hash=False)
+    # An http(s) URL, or a path the frontend serves.
+    icon: str | None = None
 
     def __post_init__(self):
         """Refuse a definition the rest of the code could not use safely."""
@@ -129,6 +164,18 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
         # Frozen: normalising `0` to None goes through object.__setattr__.
         for name in ("init_timeout", "read_timeout"):
             object.__setattr__(self, name, _timeout(self.slug, name, getattr(self, name)))
+        if self.description is not None:
+            if not _is_description(self.description):
+                raise ValueError(
+                    f"Connector {self.slug!r}: description must map language codes "
+                    "(en, fr-fr...) to non-empty texts."
+                )
+            object.__setattr__(self, "description", MappingProxyType(dict(self.description)))
+        if self.icon is not None and not _is_icon(self.icon):
+            raise ValueError(
+                f"Connector {self.slug!r}: icon must be an http(s) URL or a path "
+                "starting with a single /."
+            )
 
     @classmethod
     def from_dict(cls, data: Any) -> "ConnectorDefinition":

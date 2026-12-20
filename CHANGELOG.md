@@ -13,6 +13,8 @@ and this project adheres to
 - ✨(back) declare MCP connectors in a JSON file (MCP_CONNECTORS_FILE_PATH)
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 - ✨(back) fail the deployment on a bad connector declaration
+- ✨(back) opt in to and force any declared connector, by slug
+- ✨(front) show every declared connector in the chat and the settings
 
 ### Changed
 
@@ -23,6 +25,9 @@ and this project adheres to
 
 ### Removed
 
+- 🔥(back) `User.allow_datagouv_connector` and the `force_datagouv` parameter:
+  use `allowed_connectors` and `force_connectors`. The migration carries opt-ins
+  over as `datagouv`
 - 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in the
   connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)

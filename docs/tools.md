@@ -243,11 +243,10 @@ only when all three of these hold:
 |------|-------|
 | The deployment declares it | the connectors file (`MCP_CONNECTORS_FILE_PATH`; the default declares data.gouv only, and an empty array builds or contacts nothing) |
 | The user is in its cohort | the declaration's `feature_flag`, `FEATURE_FLAG_DATAGOUV_CONNECTOR` for data.gouv |
-| The user allowed it | data.gouv: `User.allow_datagouv_connector` (off by default); other connectors have no opt-in yet (#985). **Or** the user forced the connector for that turn |
+| The user allowed it | its slug in `User.allowed_connectors` (empty by default). **Or** the user forced the connector for that turn |
 
 `UserConnector` in `chat/connectors/turn.py` holds all three, for any connector;
-`chat/connectors/registry.py` builds one per declaration, with
-`allow_datagouv_connector` as data.gouv's opt-in. The first two are
+`chat/connectors/registry.py` builds one per declaration. The first two are
 turn-independent and answered once per request as `enabled`; adding the third
 gives `available`: a connector the user has actually consented to. The third
 depends on the turn, because forcing stands in for the opt-in — which is why
@@ -362,10 +361,16 @@ only to its cohort:
 | `name` | yes | Shown to the user and the model |
 | `url` | yes | Streamable-HTTP endpoint, `http` or `https` |
 | `tier` | yes | `internal`, `partner` or `untrusted`. Recorded, not enforced yet |
-| `instructions` | yes | When the model should use the tools. Never taken from the server |
+| `instructions` | yes | When the model should use the tools, in English. Never taken from the server |
 | `init_timeout` | no | Seconds to connect, default `5.0`, `0` for no limit |
 | `read_timeout` | no | Seconds per tool call, default `30.0`, `0` for no limit |
 | `feature_flag` | no | A `FEATURE_FLAGS` field gating the connector; absent for everyone |
+| `description` | no | Shown in Settings, one text per language: `{"en": "…", "fr": "…"}`. Falls back to `en` |
+| `icon` | no | A path served by the frontend (`/assets/connectors/…`) or an http(s) URL |
+
+Write `instructions` in English, like the rest of the system prompt they join.
+They are one string, sent to the model whatever the user's language. Only
+`description`, shown to the user, is given per language.
 
 An invalid declaration is refused whole, logged as
 `connector_declaration_refused`, and left out; the others keep working. When
@@ -398,16 +403,26 @@ why.
 
 These settings are no longer read. Declare data.gouv in the connectors file as
 above, **keeping the `datagouv` slug** so opt-ins, forcing and analytics still
-apply. The default file already does, so a deployment that mounts no file of its
+apply. Migration `core.0017` moves `allow_datagouv_connector` into
+`allowed_connectors` under that slug. The default file already does, so a deployment that mounts no file of its
 own keeps data.gouv for its cohort.
+
+### Opting in
+
+`GET /config/` lists the declared connectors for the UI (slug, name,
+description, icon, frontend flag name), never their URL. The frontend shows
+those whose flag is on.
+
+A user switches connectors on through `allowed_connectors` on `/users/{id}/`.
+Only slugs offered to them (declared, and in the cohort) are accepted. A slug
+they already hold is kept even when no longer offered, so a connector taken
+offline for a while keeps its opt-ins.
 
 ### Forcing a connector
 
-`POST /chats/{id}/conversation/` takes a `force_datagouv` query parameter (boolean,
-default `false`), alongside the existing `force_web_search`. It applies to that
-turn only, and stands in for `User.allow_datagouv_connector`. The view turns it
-into a list of slugs (`["datagouv"]`), which is all the agent knows; #985 makes
-the request itself carry the list.
+`POST /chats/{id}/conversation/` takes one `force_connectors` query parameter per
+slug (`?force_connectors=datagouv&force_connectors=other`), alongside
+`force_web_search`. It applies to that turn only and stands in for the opt-in.
 
 The request is per turn; the UI control is not reset by sending. A force the
 user switches on stays on until they switch it off, surviving a reload, as
@@ -415,9 +430,9 @@ user switches on stays on until they switch it off, surviving a reload, as
 
 A force the gates deny — the deployment does not declare the connector, or
 the user is outside its cohort — contacts nothing, so the user is told nothing
-and no `connector_forced` event is recorded. It is logged instead: the chat
-button is shown on the cohort flag alone, so a deployment that sets the flag
-without declaring data.gouv has no other symptom. A force on a slug the turn
+and no `connector_forced` event is recorded. It is logged instead, since the
+UI only offers declared connectors and a denied force means a stale or
+misbehaving client. A force on a slug the turn
 does not hold is dropped too, and logged as `connector_forced_but_undeclared`,
 so a slug the client got wrong is not invisible.
 

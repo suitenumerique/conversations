@@ -146,6 +146,54 @@ def test_a_blank_feature_flag_is_refused():
         _definition(feature_flag="")
 
 
+# -- Description and icon
+
+
+def test_a_description_is_held_read_only():
+    """One text per language code, never changed after it is built."""
+    definition = _definition(description={"en": "Search things.", "fr-fr": "Chercher."})
+
+    assert dict(definition.description) == {"en": "Search things.", "fr-fr": "Chercher."}
+    with pytest.raises(TypeError):
+        definition.description["en"] = "Other"
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        {},
+        {"en": ""},
+        {"en": "   "},
+        {"english": "Search."},
+        {"EN": "Search."},
+        "Search.",
+        ["Search."],
+    ],
+)
+def test_bad_descriptions_are_refused(description):
+    """A description maps language codes to non-empty texts."""
+    with pytest.raises(ValueError, match="description"):
+        _definition(description=description)
+
+
+@pytest.mark.parametrize(
+    "icon", ["/assets/connectors/example.svg", "https://cdn.example.org/example.svg"]
+)
+def test_good_icons_are_accepted(icon):
+    """A local path, or an http(s) URL."""
+    assert _definition(icon=icon).icon == icon
+
+
+@pytest.mark.parametrize(
+    "icon",
+    ["", "javascript:alert(1)", "data:image/svg+xml,<svg/>", "//evil.example/x.svg", "/a b.svg"],
+)
+def test_bad_icons_are_refused(icon):
+    """No other scheme, and no protocol-relative URL the browser would fetch elsewhere."""
+    with pytest.raises(ValueError, match="icon"):
+        _definition(icon=icon)
+
+
 # -- Wordings
 
 

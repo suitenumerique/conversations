@@ -2,6 +2,12 @@
   {
     "slug": "datagouv",
     "name": "data.gouv.fr",
+    "description": {
+      "en": "Let the Assistant search French public open data published on data.gouv.fr.",
+      "fr": "Autoriser l'Assistant à rechercher dans les données publiques françaises publiées sur data.gouv.fr.",
+      "nl": "Laat de Assistant zoeken naar Franse openbare gegevens die zijn gepubliceerd op data.gouv.fr."
+    },
+    "icon": "/assets/connectors/datagouv.svg",
     "url": "https://mcp.data.gouv.fr/mcp",
     "tier": "partner",
     "feature_flag": "datagouv_connector",
