@@ -14,6 +14,7 @@ from chat.connectors.registry import (
     declared_connector,
     offered_connectors,
     read_declarations,
+    retired_slugs,
     turn_connectors,
 )
 from chat.factories import UserFactory
@@ -256,3 +257,39 @@ def test_an_undeclared_slug_is_never_enabled(declare_connectors):
     assert connector.definition is None
     assert not connector.enabled
     assert not connector.toolsets()
+
+
+# --- A retired connector ------------------------------------------------------
+
+
+RETIRED = {**OTHER, "slug": "old", "name": "Old", "retired": True}
+
+
+def test_a_retired_connector_is_never_offered_or_used(declare_connectors):
+    """Not listed, not offered, and even an opted-in user's force reaches nothing."""
+    declare_connectors([RETIRED, OTHER])
+    user = UserFactory(allowed_connectors=["old"])
+
+    assert _slugs(connector_definitions()) == ["other"]
+    assert _slugs(offered_connectors(user)) == ["other"]
+    assert retired_slugs() == ["old"]
+
+    connectors = turn_connectors(user, uuid4())
+    connectors.force(["old"])
+
+    assert [c.connector_id for c in connectors] == ["other"]
+    retired = declared_connector(user, uuid4(), "old")
+    assert retired.definition is None
+    assert not retired.enabled
+    assert not retired.toolsets()
+
+
+def test_a_retired_slug_stays_reserved(declare_connectors):
+    """A new connector cannot take the slug back, so old opt-ins never reach it."""
+    declare_connectors([RETIRED, {**OTHER, "slug": "old"}])
+
+    declarations = read_declarations()
+
+    assert retired_slugs() == ["old"]
+    assert len(declarations.errors) == 1
+    assert "duplicates 'old'" in declarations.errors[0]

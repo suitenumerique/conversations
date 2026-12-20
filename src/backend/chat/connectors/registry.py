@@ -102,11 +102,19 @@ def read_declarations() -> ConnectorDeclarations:
 
 
 def connector_definitions() -> list[ConnectorDefinition]:
-    """The connectors this deployment offers, each refused declaration logged."""
+    """The connectors this deployment offers, each refused declaration logged.
+
+    Retired ones are left out: they only keep their slug reserved.
+    """
     declarations = read_declarations()
     for error in declarations.errors:
         logger.error("connector_declaration_refused", reason=error)
-    return declarations.definitions
+    return [d for d in declarations.definitions if not d.retired]
+
+
+def retired_slugs() -> list[str]:
+    """The slugs declared `retired`, in declaration order."""
+    return [d.slug for d in read_declarations().definitions if d.retired]
 
 
 def _opted_in(user: User, slug: str) -> bool:

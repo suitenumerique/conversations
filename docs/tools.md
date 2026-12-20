@@ -367,6 +367,7 @@ only to its cohort:
 | `feature_flag` | no | A `FEATURE_FLAGS` field gating the connector; absent for everyone |
 | `description` | no | Shown in Settings, one text per language: `{"en": "…", "fr": "…"}`. Falls back to `en` |
 | `icon` | no | A path served by the frontend (`/assets/connectors/…`) or an http(s) URL |
+| `retired` | no | `true` withdraws the connector for good. See [Retiring a connector](#retiring-a-connector) |
 
 An invalid declaration is refused whole, logged as
 `connector_declaration_refused`, and left out; the others keep working. When
@@ -394,6 +395,26 @@ but an array, an unknown or missing field (`tier` included), a bad or duplicate 
 an unknown feature flag, or any value the definition refuses. The Helm migrate
 job runs the check before migrating, so the deployment fails and its log says
 why.
+
+#### Retiring a connector
+
+Opt-ins hold slugs, with no key to the declarations.
+
+- **Taking a connector offline** (removing its declaration or closing its
+  cohort) keeps its opt-ins, so it comes back as it was.
+  `manage.py check --database default` warns about them (`chat.W102`).
+- **Retiring it for good:** set `"retired": true` in its declaration. It is no
+  longer listed, offered or used, and its slug stays reserved. Then run
+  `manage.py retire_connectors` (or the `retire_connectors_task` Celery task),
+  which removes the slug from every user and can be rerun safely. Until then,
+  the check warns (`chat.W103`).
+
+A new operator or URL means a new connector: give it a new slug and retire the
+old one, so users consent again.
+
+Per-user authentication will go through Menshen token exchange, which stores no
+per-user credential. If it ever keeps per-user state, it drops it on the
+`connector_retired` signal (`chat/connectors/lifecycle.py`).
 
 #### Upgrading from `DATAGOUV_CONNECTOR_*`
 

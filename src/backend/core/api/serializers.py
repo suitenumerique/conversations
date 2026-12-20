@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from core import models
 
-from chat.connectors.registry import offered_connectors
+from chat.connectors.registry import offered_connectors, retired_slugs
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -35,7 +35,10 @@ class UserSerializer(serializers.ModelSerializer):
         """Accept the connectors offered to the user, and keep those they already had.
 
         A kept slug lets a connector taken offline for a while keep its opt-ins.
+        Retired slugs are dropped: the client sends back all it holds.
         """
+        retired = set(retired_slugs())
+        slugs = [slug for slug in slugs if slug not in retired]
         offered = {definition.slug for definition in offered_connectors(self.instance)}
         already = set(self.instance.allowed_connectors or []) if self.instance else set()
         if refused := sorted(set(slugs) - offered - already):

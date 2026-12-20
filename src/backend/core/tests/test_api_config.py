@@ -432,7 +432,7 @@ def test_api_config_status_banner_window(now_offset_hours, expected_visible):
 
 
 def test_api_config_lists_the_declared_connectors_without_their_url(declare_connectors):
-    """The UI gets what it shows, and the cohort flag under its frontend name."""
+    """What the UI shows, and the flag under its frontend name; never a retired one."""
     declare_connectors(
         [
             {
@@ -451,6 +451,14 @@ def test_api_config_lists_the_declared_connectors_without_their_url(declare_conn
                 "url": "https://other.example/mcp",
                 "tier": "partner",
                 "instructions": "Use the Other tools.",
+            },
+            {
+                "slug": "old",
+                "name": "Old",
+                "url": "https://old.example/mcp",
+                "tier": "partner",
+                "instructions": "Use the Old tools.",
+                "retired": True,
             },
         ]
     )

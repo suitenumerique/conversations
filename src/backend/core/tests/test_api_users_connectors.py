@@ -26,7 +26,11 @@ def connectors_fixture(declare_connectors, feature_flags):
     """`open` is offered to everyone, `beta` only to its cohort, which is closed."""
     feature_flags.datagouv_connector = FeatureToggle.DISABLED
     declare_connectors(
-        [_declaration("open"), _declaration("beta", feature_flag="datagouv_connector")]
+        [
+            _declaration("open"),
+            _declaration("beta", feature_flag="datagouv_connector"),
+            _declaration("old", retired=True),
+        ]
     )
 
 
@@ -72,3 +76,14 @@ def test_a_held_slug_is_kept_while_the_connector_is_not_offered():
     assert response.status_code == 200
     user.refresh_from_db()
     assert user.allowed_connectors == ["gone", "open"]
+
+
+def test_a_retired_slug_is_dropped_on_save():
+    """The client sends back all the user holds; a retired slug is not refused, just gone."""
+    user = factories.UserFactory(allowed_connectors=["old", "open"])
+
+    response = _patch(user, ["old", "open"])
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.allowed_connectors == ["open"]

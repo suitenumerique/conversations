@@ -13,6 +13,7 @@
     "feature_flag": "datagouv_connector",
     "init_timeout": 5,
     "read_timeout": 30,
+    "retired": false,
     "instructions": "The data.gouv.fr tools search France's open-data catalogue: datasets, the organisations that publish them, and public APIs. Use them when the answer depends on official French public data (statistics, registries, local facilities, prices, figures for a commune or département), or when the user asks for a dataset, a file or an API. Prefer them over answering such figures from memory. Do not use them for questions about other countries, general knowledge, administrative procedures, writing or coding tasks, or questions about the user's attached documents."
   }
 ]

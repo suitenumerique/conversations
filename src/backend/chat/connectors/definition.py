@@ -80,7 +80,14 @@ DEFAULT_READ_TIMEOUT = 30.0
 
 # The fields a declaration must give, and those it may.
 REQUIRED_FIELDS = ("slug", "name", "url", "tier", "instructions")
-OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag", "description", "icon")
+OPTIONAL_FIELDS = (
+    "init_timeout",
+    "read_timeout",
+    "feature_flag",
+    "description",
+    "icon",
+    "retired",
+)
 
 
 def _is_description(description: Any) -> bool:
@@ -140,6 +147,8 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
     description: MappingProxyType | None = field(default=None, hash=False)
     # An http(s) URL, or a path the frontend serves.
     icon: str | None = None
+    # Withdrawn for good: never offered or used, its slug kept reserved.
+    retired: bool = False
 
     def __post_init__(self):
         """Refuse a definition the rest of the code could not use safely."""
@@ -171,6 +180,10 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
                     "(en, fr-fr...) to non-empty texts."
                 )
             object.__setattr__(self, "description", MappingProxyType(dict(self.description)))
+        if not isinstance(self.retired, bool):
+            raise ValueError(
+                f"Connector {self.slug!r}: retired must be true or false, not {self.retired!r}."
+            )
         if self.icon is not None and not _is_icon(self.icon):
             raise ValueError(
                 f"Connector {self.slug!r}: icon must be an http(s) URL or a path "

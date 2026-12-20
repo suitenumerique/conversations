@@ -41,6 +41,7 @@ def test_every_optional_field_reaches_the_definition():
             "feature_flag": "web_search",
             "description": {"en": "Other things.", "fr": "D'autres choses."},
             "icon": "/assets/connectors/other.svg",
+            "retired": True,
         }
     )
 
@@ -49,6 +50,7 @@ def test_every_optional_field_reaches_the_definition():
     assert definition.feature_flag == "web_search"
     assert dict(definition.description) == {"en": "Other things.", "fr": "D'autres choses."}
     assert definition.icon == "/assets/connectors/other.svg"
+    assert definition.retired is True
 
 
 def test_zero_timeouts_mean_no_limit():

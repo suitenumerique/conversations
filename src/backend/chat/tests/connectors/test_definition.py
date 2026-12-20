@@ -194,6 +194,22 @@ def test_bad_icons_are_refused(icon):
         _definition(icon=icon)
 
 
+# -- Retired
+
+
+def test_a_connector_is_not_retired_by_default():
+    """Only an explicit `true` retires it."""
+    assert _definition().retired is False
+    assert _definition(retired=True).retired is True
+
+
+@pytest.mark.parametrize("retired", [None, 1, "true", "yes"])
+def test_retired_must_be_a_boolean(retired):
+    """A truthy typo never retires a connector, nor keeps one by mistake."""
+    with pytest.raises(ValueError, match="retired"):
+        _definition(retired=retired)
+
+
 # -- Wordings
 
 

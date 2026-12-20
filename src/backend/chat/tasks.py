@@ -35,6 +35,7 @@ from chat.agents.history_processors import (
     safe_clean_tool_history,
     should_generate_conversation_summary,
 )
+from chat.connectors.lifecycle import retire_connectors
 from chat.constants import (
     DEINDEX_TASK_SOFT_TIME_LIMIT,
     DEINDEX_TASK_TIME_LIMIT,
@@ -310,6 +311,12 @@ def deindex_inactive_collections_task():
         call_command("deindex_inactive_collections")
     except CommandError:
         logger.exception("deindex_inactive_collections_failed")
+
+
+@app.task(ignore_result=True)
+def retire_connectors_task():
+    """Remove retired connectors' slugs from users' opt-ins. Safe to rerun."""
+    retire_connectors()
 
 
 def _tabular_output(conversation_id: str, query: dict | None) -> tuple[bool, str, dict | None]:

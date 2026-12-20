@@ -15,6 +15,7 @@ and this project adheres to
 - ✨(back) fail the deployment on a bad connector declaration
 - ✨(back) opt in to and force any declared connector, by slug
 - ✨(front) show every declared connector in the chat and the settings
+- ✨(back) retire a connector and remove its opt-ins (manage.py retire_connectors)
 
 ### Changed
 
