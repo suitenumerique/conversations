@@ -1,4 +1,4 @@
-"""The request's connector force reaches the agent as a list of slugs (#1010)."""
+"""The request's connector forces reach the agent as a list of slugs."""
 
 # pylint: disable=missing-function-docstring
 
@@ -8,21 +8,23 @@ import pytest
 from rest_framework import status
 
 from chat.clients.pydantic_ai import AIAgentService
-from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.factories import ChatConversationFactory
+from chat.tests.connectors import DATAGOUV_SLUG
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.mark.parametrize(
     "query, forced",
-    [("?force_datagouv=true", [DATAGOUV_SLUG]), ("", [])],
-    ids=["forced", "not forced"],
+    [
+        (f"?force_connectors={DATAGOUV_SLUG}", [DATAGOUV_SLUG]),
+        (f"?force_connectors={DATAGOUV_SLUG}&force_connectors=other", [DATAGOUV_SLUG, "other"]),
+        ("", []),
+    ],
+    ids=["one", "several", "none"],
 )
-def test_force_datagouv_is_passed_as_the_datagouv_slug(
-    api_client, hello_conversation_data, query, forced
-):
-    """The request still names data.gouv alone; the agent only knows slugs."""
+def test_forced_connectors_are_passed_as_slugs(api_client, hello_conversation_data, query, forced):
+    """Each `force_connectors` parameter names one slug; the turn drops the ones not allowed."""
     conversation = ChatConversationFactory(owner__language="en-us")
     api_client.force_login(conversation.owner)
 

@@ -6,11 +6,11 @@ from uuid import uuid4
 import pytest
 from pydantic_ai.mcp import MCPToolset
 
-from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.definition import ConnectorDefinition, Tier
 from chat.connectors.registry import connector_definitions, declared_connector
 from chat.connectors.runtime import ConnectorToolset
 from chat.factories import UserFactory
+from chat.tests.connectors import DATAGOUV_SLUG
 
 pytestmark = pytest.mark.django_db
 
@@ -63,7 +63,7 @@ def test_a_malformed_url_disables_the_connector(declare_datagouv):
     declare_datagouv(url="https://mcp.data.gouv.fr/mcp\n")
 
     with patch("chat.connectors.registry.logger") as logger:
-        connector = _datagouv_connector(UserFactory(allow_datagouv_connector=True))
+        connector = _datagouv_connector(UserFactory(allowed_connectors=["datagouv"]))
 
     assert connector.definition is None
     assert not connector.enabled
@@ -79,7 +79,7 @@ def test_the_connector_reads_its_definition(declare_datagouv):
     The derived wordings read exactly as they did when hard-coded.
     """
     declare_datagouv()
-    connector = _datagouv_connector(UserFactory(allow_datagouv_connector=True))
+    connector = _datagouv_connector(UserFactory(allowed_connectors=["datagouv"]))
     definition = connector.definition
 
     assert definition == _datagouv_definition()

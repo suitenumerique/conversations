@@ -18,7 +18,7 @@ import chat.views.conversations
 import conversations.urls
 from chat.agents.summarize import SummarizationAgent
 from chat.clients.pydantic_ai import AIAgentService
-from chat.connectors.datagouv import DATAGOUV_SLUG
+from chat.tests.connectors import DATAGOUV_SLUG
 
 logger = logging.getLogger(__name__)
 

@@ -20,9 +20,8 @@ import structlog
 from core.feature_flags.flags import FeatureFlags
 from core.models import User
 
-from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.definition import ConnectorDefinition
-from chat.connectors.turn import TurnConnectors, UserConnector, prefixes_overlap
+from chat.connectors.turn import TurnConnectors, UserConnector, in_cohort, prefixes_overlap
 
 # Named after the module the connector code came from, so log filters and
 # alerts keyed on it keep matching.
@@ -111,12 +110,16 @@ def connector_definitions() -> list[ConnectorDefinition]:
 
 
 def _opted_in(user: User, slug: str) -> bool:
-    """The user's standing consent to a connector.
+    """The user's standing consent to a connector, keyed on its slug alone."""
+    return slug in (user.allowed_connectors or [])
 
-    data.gouv keeps its own field. Any other connector has no opt-in until a
-    generic one exists (#985), so it is reached only when the turn forces it.
+
+def offered_connectors(user: User) -> list[ConnectorDefinition]:
+    """The connectors this user may switch on: declared, and in their cohort.
+
+    Blocks on a dynamic feature flag, like the turn does.
     """
-    return slug == DATAGOUV_SLUG and user.allow_datagouv_connector
+    return [d for d in connector_definitions() if in_cohort(user, d)]
 
 
 def user_connector(

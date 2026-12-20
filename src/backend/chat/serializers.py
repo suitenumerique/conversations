@@ -152,10 +152,12 @@ class ChatConversationRequestSerializer(serializers.Serializer):
         default=False,
         help_text="Force web search.",
     )
-    force_datagouv = serializers.BooleanField(
+    force_connectors = serializers.ListField(
+        child=serializers.CharField(max_length=20),
+        max_length=20,
         required=False,
-        default=False,
-        help_text="Force the DataGouv connector.",
+        default=list,
+        help_text="Slugs of the connectors to force for this turn; never stored.",
     )
     model_hrid = serializers.CharField(
         required=False,
