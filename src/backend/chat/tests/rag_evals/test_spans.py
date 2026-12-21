@@ -74,7 +74,8 @@ def test_a_span_is_scored_on_the_chunks_that_hold_it(tmp_path):
 
 def test_a_span_missing_from_the_parsed_document_is_only_scored_parsed(tmp_path):
     """A span the parser lost, or that is not quoted from the document, has nothing to
-    look for in the chunks. Without a search, nothing was retrieved."""
+    look for in the chunks. Without a search, the search settings were not tried: it is
+    not a retrieval miss either."""
     spans = _spans(
         tmp_path,
         lost="Le bulletin est délivré par le service du casier judiciaire national à Nantes.",
@@ -82,13 +83,18 @@ def test_a_span_missing_from_the_parsed_document_is_only_scored_parsed(tmp_path)
     )
 
     assert span_scores(spans["lost"], [_search(("Il est gratuit.", 0.5))]) == {"parsed": 0.0}
-    assert span_scores(spans["price"], []) == {
-        "parsed": 1.0,
-        "span_recall@1": 0.0,
-        "span_recall@4": 0.0,
-        "span_recall": 0.0,
-        "span_mrr": 0.0,
-    }
+    assert span_scores(spans["price"], []) == {"parsed": 1.0}
+
+
+def test_a_span_is_also_scored_on_every_chunk_a_search_returns(tmp_path, settings):
+    """With more than 4 chunks per search, span_recall@n scores them all."""
+    settings.RAG_SEARCH_RESULTS_COUNT = 5
+    spans = _spans(tmp_path, price="Il est gratuit.")
+    off_topic = ("## Sommaire", 0.9)
+
+    scores = span_scores(spans["price"], [_search(*[off_topic] * 4, ("Il est gratuit.", 0.5))])
+
+    assert (scores["span_recall@4"], scores["span_recall@5"]) == (0.0, 1.0)
 
 
 def test_a_long_span_is_held_by_the_chunks_it_is_cut_into(tmp_path):

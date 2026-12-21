@@ -104,7 +104,7 @@ Start with these:
 | `no_search` | How often did the agent answer without searching? |
 | `correct_without_span` | How often was the answer correct though no search returned the expected span? It came from memory or from another span: `memory_correct` and the answers file tell them apart. |
 
-The answers file has every answer, search query and judge's reason: read some before trusting the figures.
+The answers file has every answer, search query, chunk and judge's reason: read some before trusting the figures.
 
 ## Reference
 
@@ -121,10 +121,11 @@ Both commands take `--dataset <folder>` (`make` sets it from `RAG_EVAL_DATASET`;
 
 - The documents are listed in the system prompt as production lists attachments, under their file names, all marked as available through tools only: none is inlined, even if it would fit.
 - The agent has the production search tool and no other tool: not `summarize`, nor the tools of its model configuration (`tools` in the LLM configuration). The answer from memory has no tool at all.
-- Ranks (`hit@k`, `mrr`) are those of its first search; `found` looks at all of them. An answer without a search counts as a miss.
+- Ranks (`hit@k`, `mrr`) are those of its first search; `found` looks at all of them. An answer without a search counts in `no_search` only, not as a retrieval miss: whether the agent searches does not depend on the search settings.
+- The answer is all the text the agent wrote, as the user sees it, also before its searches.
 - The judge (`LLM_EVAL_JUDGE_MODEL_HRID`, as for `make eval`) grades the answers. For a question with an expected answer, the agent without documents answers it too.
 - A document added, removed or changed since indexing fails the run before any paid call: index the dataset again.
-- A question that fails is printed with its error. The run is then not saved, as its scores would not be those of the whole dataset, and the command fails: run it again.
+- A rate-limited or busy LLM (429, 503) and an unreachable LLM or Albert are retried with backoff. A question that still fails is printed with its error. The run is then not saved, as its scores would not be those of the whole dataset, and the command fails: run it again.
 
 Limits of measuring production as it is:
 
@@ -135,19 +136,19 @@ Limits of measuring production as it is:
 
 Each metric is a mean over the questions it applies to, overall and per question type. The latency (p50, p95) is that of a whole agent run, what the user waits for.
 
-- **hit@k**: share of questions with a chunk of the right document in the first k chunks of the first search (chunks, not distinct documents).
+- **hit@k**: share of questions with a chunk of the right document in the first k chunks of the first search (chunks, not distinct documents). k is 1, 4 and `RAG_SEARCH_RESULTS_COUNT`, to score every chunk a search returns.
 - **found**: share of questions where any search returned a chunk of the right document.
 - **mrr**: mean of 1 / rank of the first right chunk in the first search. It is MRR@n, n being `RAG_SEARCH_RESULTS_COUNT` (4 by default): a right chunk past those returned counts 0.
-- **empty_rate**: share of questions with no chunk at all (counted as misses).
+- **empty_rate**: share of questions that searched and got no chunk at all (counted as misses).
 - **no_search**: share of questions answered without a search.
 - **correct**: the answer gives the key facts of the expected answer.
-- **faithful**: every claim comes from the returned chunks. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is the share of fully faithful answers, not the RAGAS or DeepEval faithfulness, which is the share of supported claims of each answer.
+- **faithful**: every claim comes from the returned chunks; naming one of the listed documents as the source counts as sourced. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is the share of fully faithful answers, not the RAGAS or DeepEval faithfulness, which is the share of supported claims of each answer.
 - **memory_correct**: the answer without documents is correct.
 
 With an expected span, a second table. The span is compared as runs of 5 words (fewer for a shorter span), without case, accents, markup or hyphenation; runs found more than once in the parsed document, such as a heading also in the table of contents, are left out. A chunk holds the span when it has at least half of its runs, or when at least half of the chunk's own runs are span runs: a long span is cut into chunks that each have little of it.
 
-- **parsed**: share of the span found in the parsed document. Below 0.5, the parser lost it or it is not quoted: the question gets no other span score. Neither does a span whose runs are all found elsewhere in the document too, such as a heading.
-- **span_recall@k**: share of the span's runs in the first k chunks of the first search, so a span split across two chunks gets partial credit.
+- **parsed**: share of the span found in the parsed document. Below 0.5, the parser lost it or it is not quoted: the question gets no other span score. Neither does a span whose runs are all found elsewhere in the document too, such as a heading, nor a question answered without a search.
+- **span_recall@k**: share of the span's runs in the first k chunks of the first search (k as for `hit@k`), so a span split across two chunks gets partial credit.
 - **span_recall**: share of the span's runs in the chunks of any search.
 
   This is span-level recall, as in [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k: that one counts whole relevant documents, and with one gold span is 0 or 1, like `hit@k`. It is named after the span, not a passage: in IR, a passage is a whole retrieval unit judged relevant or not (MS MARCO, DPR), so "passage recall@k" would read as that item-level recall. Here the partial credit is on a contiguous quoted excerpt, the granularity Chroma and the chunking papers call span- or token-level.
@@ -161,7 +162,7 @@ Everything is written to the dataset's `output/` folder:
 
 - `state/<index>.json`: the Albert collection and the id of each document. It belongs to the Albert account that indexed it: with another key, index under another `--index-name`.
 - `parsed/<index>/`: the parsed Markdown, to inspect parsing issues and to find the expected spans in. Documents already parsed with the same `RAG_DOCUMENT_PARSER` are reused unless they changed; delete the folder to parse them again.
-- `answers/<model>/<date>.json`: the answers, search queries and refs, the judge's reasons, the models and the commit.
+- `answers/<model>/<date>.json`: the answers, search queries, chunks (document, text and Albert score), the judge's reasons, the models and the commit.
 - `runs/<run id>.json` (with `--save`): the scores, the settings and the commit, without any question or answer text.
 
 To index again, delete `state/<index>.json` or use another `--index-name`. The old Albert collection is not deleted. After a failure, the documents already stored are kept in `state/<index>.json.partial`, and indexing again resumes from there, unless one of them changed since. Indexing fails if Albert ends up with more documents than the dataset (an upload stored twice after a timeout): index again under another `--index-name`.

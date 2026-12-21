@@ -5,35 +5,29 @@ import pytest
 from chat.rag_evals.metrics import QuestionResult, compute_metrics
 
 
-def test_compute_metrics_uses_chunk_ranks_and_keeps_empty_results():
-    """Ranks count chunks, not distinct documents, empty results stay in the denominator,
-    and questions answered without a search are counted."""
+def test_compute_metrics_uses_chunk_ranks_and_keeps_empty_results(settings):
+    """Ranks count chunks, not distinct documents, up to every chunk a search returns, and
+    empty results stay in the denominator. A question answered without a search is counted
+    apart, not as a retrieval miss."""
+    settings.RAG_SEARCH_RESULTS_COUNT = 5
     results = [
         QuestionResult("q1", "Usuelle", "a.md", ["a.md", "b.md"], 2, 100.0),
         QuestionResult("q2", "Usuelle", "a.md", ["b.md"] * 4 + ["a.md"], 5, 200.0),
-        QuestionResult("q3", "Complexe", "b.md", [], 0, 300.0, agent_searched=False),
+        QuestionResult("q3", "Usuelle", "a.md", [], 0, 250.0),
+        QuestionResult("q4", "Complexe", "b.md", [], 0, 300.0, agent_searched=False),
     ]
     metrics = compute_metrics(results)
 
-    assert metrics["all"]["n"] == 3
+    assert metrics["all"]["n"] == 4
     assert metrics["all"]["hit@1"] == pytest.approx(1 / 3)
     assert metrics["all"]["hit@4"] == pytest.approx(1 / 3)
+    assert metrics["all"]["hit@5"] == pytest.approx(2 / 3)
     assert metrics["all"]["found"] == pytest.approx(2 / 3)
     assert metrics["all"]["mrr"] == pytest.approx((1 + 1 / 5 + 0) / 3)
     assert metrics["all"]["empty_rate"] == pytest.approx(1 / 3)
-    assert metrics["all"]["no_search"] == pytest.approx(1 / 3)
-    assert metrics["all"]["latency_p50_ms"] == 200.0
-    assert metrics["Complexe"] == pytest.approx(
-        {
-            "hit@1": 0,
-            "hit@4": 0,
-            "found": 0,
-            "mrr": 0,
-            "empty_rate": 1,
-            "no_search": 1,
-            "n": 1,
-        }
-    )
+    assert metrics["all"]["no_search"] == pytest.approx(1 / 4)
+    assert metrics["all"]["latency_p50_ms"] == 225.0
+    assert metrics["Complexe"] == {"no_search": 1, "n": 1}
 
 
 def test_scores_are_averaged_over_the_questions_that_have_them():

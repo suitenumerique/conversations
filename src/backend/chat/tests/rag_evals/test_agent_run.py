@@ -135,7 +135,8 @@ def models_fixture(settings, monkeypatch):
     monkeypatch.setattr(agent_run, "BACKOFF_SECONDS", 0)
     monkeypatch.setattr(f"{COMMAND}.fetch_model_ids", lambda: ["bge-m3"])
     prompts = []
-    busy = [ModelHTTPError(503, "agent")]
+    # Busy, then unreachable: both retried.
+    busy = [ModelHTTPError(503, "agent"), ConnectError("unreachable")]
 
     async def agent_model(messages, info):
         if busy:
@@ -148,7 +149,8 @@ def models_fixture(settings, monkeypatch):
             assert sorted(documents) == sorted(DOCUMENTS)
             query = messages[-1].parts[-1].content
             arguments = json.dumps({"query": query, "document_id": documents[B3]})
-            yield {0: DeltaToolCall("document_search_rag", arguments)}
+            yield "Je cherche."
+            yield {1: DeltaToolCall("document_search_rag", arguments)}
         else:
             yield "Selon la page"
 
@@ -167,8 +169,10 @@ def models_fixture(settings, monkeypatch):
 @respx.mock
 def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset, settings):
     """The agent searches a listed document with the production payload. Retrieval is scored
-    on the chunks it got, its answer judged correct and faithful, the one from memory correct.
-    The run records the settings and no answer text, which goes to the answers file."""
+    on the chunks it got. Its whole answer, also the text before its search, is judged
+    correct, and faithful to the chunks and listed documents; the one from memory correct.
+    The run records the settings and no text, which goes to the answers file with the
+    chunks."""
     search = _mock_search()
     out = StringIO()
 
@@ -195,9 +199,15 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     assert "Selon la page" not in json.dumps(run)
     answers = _saved_answers(dataset)
     assert (answers["model"], answers["judge"], answers["dataset"]) == ("agent", "judge", "example")
-    assert [answer["answer"] for answer in answers["results"]] == ["Selon la page"] * 5
+    assert [result["answer"] for result in answers["results"]] == [
+        "Je cherche.\n\nSelon la page"
+    ] * 5
     assert answers["results"][0]["memory_answer"] == "De mémoire"
-    assert answers["results"][0]["searches"][0]["scores"] == [0.8]
+    search = answers["results"][0]["searches"][0]
+    assert (search["contents"], search["scores"]) == (["Texte de la page"], [0.8])
+    faithful = [prompt for prompt in models["prompts"] if "passages" in prompt]
+    assert len(faithful) == 5
+    assert all("Je cherche." in prompt and B3 in prompt for prompt in faithful)
     assert "correct" in out.getvalue() and "judge is the agent" not in out.getvalue()
     # Every span is in the parsed pages, none in the chunk the searches return: the
     # correct answers did not come from them.
@@ -232,8 +242,11 @@ def test_a_question_without_expected_answer_is_only_judged_faithful(models, data
 
 
 @respx.mock
-def test_a_question_answered_without_searching_is_a_miss(models, dataset, monkeypatch):
-    """No forced search: the agent is called once, and the question counts as a miss."""
+def test_a_question_answered_without_searching_is_not_a_retrieval_miss(
+    models, dataset, monkeypatch
+):
+    """No forced search: the agent is called once, and the question counts in `no_search`,
+    not in the retrieval scores, which the search settings did not affect."""
     search = _mock_search()
     calls = []
 
@@ -252,7 +265,8 @@ def test_a_question_answered_without_searching_is_a_miss(models, dataset, monkey
     run = _saved_run(dataset)
     (result,) = run["results"]
     assert (result["agent_searched"], result["ranked_refs"]) == (False, [])
-    assert run["metrics"]["all"]["found"] == 0.0
+    assert run["metrics"]["all"]["no_search"] == 1.0
+    assert "found" not in run["metrics"]["all"]
     assert "faithful" not in result["verdicts"]
 
 

@@ -18,8 +18,10 @@ from types import SimpleNamespace
 from django.conf import settings
 
 import httpx
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelAPIError, ModelConnectionError, ModelHTTPError
 from pydantic_ai.messages import (
+    ModelResponse,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
     is_retry,
@@ -60,8 +62,8 @@ CORRECT_RUBRIC = (
 )
 FAITHFUL_RUBRIC = (
     "Every factual claim of the output is stated in, or directly derived from, the passages of "
-    "the input, even if it is true in the real world. Saying "
-    "that the passages do not give the information is faithful."
+    "the input, even if it is true in the real world. Naming a document of the input as the "
+    "source is faithful. Saying that the passages do not give the information is faithful."
 )
 
 
@@ -113,16 +115,34 @@ def build_agent(
     return agent
 
 
+def _is_transient(error: Exception) -> bool:
+    if isinstance(error, ModelHTTPError):
+        return error.status_code in RETRIED_STATUSES
+    return isinstance(error, ModelConnectionError | httpx.TransportError)
+
+
 async def with_retries[T](call: Callable[[], Awaitable[T]]) -> T:
-    """The result of `call`, retried with backoff while the LLM is rate limited or busy."""
+    """The result of `call`, retried with backoff while the LLM is rate limited or busy, or
+    the LLM or Albert is unreachable."""
     for attempt in range(ATTEMPTS - 1):
         try:
             return await call()
-        except ModelHTTPError as error:
-            if error.status_code not in RETRIED_STATUSES:
+        except (ModelAPIError, httpx.TransportError) as error:
+            if not _is_transient(error):
                 raise
             await asyncio.sleep(2**attempt * BACKOFF_SECONDS)
     return await call()
+
+
+def _answer(run) -> str:
+    """All the text the agent wrote, as the user sees it: also before its searches."""
+    return "\n\n".join(
+        part.content
+        for message in run.all_messages()
+        if isinstance(message, ModelResponse)
+        for part in message.parts
+        if isinstance(part, TextPart) and part.content
+    )
 
 
 def judge_model_hrid() -> str:
@@ -233,32 +253,34 @@ class _Verdicts:
     memory_usage: object = None
 
 
-type _Score = Callable[[Question, object, list[Search]], Awaitable[_Verdicts]]
+type _Score = Callable[[Question, str, list[Search]], Awaitable[_Verdicts]]
 
 
-def _judged(memory_agent: ConversationAgent, judge) -> _Score:
-    """Judge the answer faithful to the chunks and, with an expected answer, the answer and
-    the one from memory correct."""
+def _judged(memory_agent: ConversationAgent, judge, documents: list[str]) -> _Score:
+    """Judge the answer faithful to the chunks and the `documents` the agent was told about
+    and, with an expected answer, the answer and the one from memory correct."""
 
-    async def score(question: Question, run, searches: list[Search]) -> _Verdicts:
+    async def score(question: Question, answer: str, searches: list[Search]) -> _Verdicts:
         verdicts = {}
-        memory_run = None
+        memory_answer = memory_run = None
         if question.expected_answer:
-            verdicts["correct"] = await _judge_correct(question, run.output, judge)
+            verdicts["correct"] = await _judge_correct(question, answer, judge)
             memory_run = await _stream(memory_agent, question.question)
-            verdicts["memory_correct"] = await _judge_correct(question, memory_run.output, judge)
+            memory_answer = _answer(memory_run)
+            verdicts["memory_correct"] = await _judge_correct(question, memory_answer, judge)
         if searches:
             inputs = {
                 "question": question.question,
+                "documents": documents,
                 "passages": [content for search in searches for content in search.contents],
             }
             verdicts["faithful"] = await with_retries(
-                lambda: judge_input_output(inputs, run.output, FAITHFUL_RUBRIC, judge)
+                lambda: judge_input_output(inputs, answer, FAITHFUL_RUBRIC, judge)
             )
         return _Verdicts(
             verdicts={name: verdict.pass_ for name, verdict in verdicts.items()},
             reasons={name: verdict.reason for name, verdict in verdicts.items()},
-            memory_answer=memory_run.output if memory_run else None,
+            memory_answer=memory_answer,
             memory_usage=memory_run.usage if memory_run else None,
         )
 
@@ -281,13 +303,14 @@ async def _run_question(
         raise
     latency_ms = (time.perf_counter() - start) * 1000
     searches = _searches(run)
-    scored = await score(question, run, searches)
+    answer = _answer(run)
+    scored = await score(question, answer, searches)
     usage = run.usage + scored.memory_usage if scored.memory_usage else run.usage
     return QuestionRun(
         question_id=question.id,
         type=question.type,
         gold_ref=question.document,
-        answer=run.output,
+        answer=answer,
         memory_answer=scored.memory_answer,
         searches=searches,
         latency_ms=latency_ms,
@@ -310,7 +333,11 @@ async def run_questions(
     model_hrid = settings.LLM_DEFAULT_MODEL_HRID
     agent = build_agent(model_hrid, await _documents_note(attachments, model_hrid))
     deps = _search_deps(collection_id, attachments)
-    score = _judged(_EvalAgent(model_hrid=model_hrid, language="fr"), _judge_model())
+    score = _judged(
+        _EvalAgent(model_hrid=model_hrid, language="fr"),
+        _judge_model(),
+        [attachment.file_name for attachment in attachments],
+    )
     semaphore = asyncio.Semaphore(CONCURRENCY)
 
     async def limited(question: Question) -> QuestionRun:
@@ -349,25 +376,16 @@ def to_question_result(run: QuestionRun, span: Span | None = None) -> QuestionRe
 
 
 def save_answers(runs: list[QuestionRun], dataset: Dataset) -> Path:
-    """Write the run's answers and the judge's reasons, to check its verdicts by hand.
+    """Write the run's answers, the chunks each search got and the judge's reasons, to
+    check its verdicts by hand.
 
-    Each run gets its own file, with the models and commit that produced it. Chunk texts
-    are left out: the queries and refs show what the agent searched and got.
+    Each run gets its own file, with the models and commit that produced it.
     """
     model_hrid = settings.LLM_DEFAULT_MODEL_HRID
     created_at = datetime.now(UTC)
     path = dataset.output_dir / "answers" / model_hrid / f"{created_at:%Y%m%dT%H%M%S%fZ}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    results = [
-        asdict(run)
-        | {
-            "searches": [
-                {"query": s.query, "document_id": s.document_id, "refs": s.refs, "scores": s.scores}
-                for s in run.searches
-            ]
-        }
-        for run in runs
-    ]
+    results = [asdict(run) for run in runs]
     record = {
         "created_at": created_at.isoformat(),
         "git": git_meta(),

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from chat.rag_evals.dataset import Question
-from chat.rag_evals.metrics import KS, MIN_SHARE
+from chat.rag_evals.metrics import MIN_SHARE, ks
 
 if TYPE_CHECKING:
     from chat.rag_evals.agent_run import Search
@@ -89,15 +89,15 @@ def span_scores(span: Span, searches: list["Search"]) -> dict[str, float]:
     of the chunk is the span: a long span is cut into chunks that each have little
     of it."""
     scores = {"parsed": span.parsed}
-    # The parser lost it, or it is not quoted from the document.
-    if span.parsed < MIN_SHARE or not span.runs:
+    # The parser lost it, or it is not quoted from the document; or nothing was searched.
+    if span.parsed < MIN_SHARE or not span.runs or not searches:
         return scores
     chunk_runs = [
         [set(_runs(content, span.size)) for content in search.contents] for search in searches
     ]
     found = [[span.runs & runs for runs in search] for search in chunk_runs]
     first = found[0] if found else []
-    for k in KS:
+    for k in ks():
         scores[f"span_recall@{k}"] = len(set().union(*first[:k])) / len(span.runs)
     every_chunk = [chunk for search in found for chunk in search]
     scores["span_recall"] = len(set().union(*every_chunk)) / len(span.runs)

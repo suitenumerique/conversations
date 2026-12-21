@@ -18,29 +18,27 @@ from chat.rag_evals.agent_run import (
 )
 from chat.rag_evals.dataset import EXAMPLE, DatasetError, load_dataset
 from chat.rag_evals.indexing import document_digests, load_state
+from chat.rag_evals.metrics import ks
 from chat.rag_evals.search import fetch_model_ids
 from chat.rag_evals.spans import load_spans
 
-RETRIEVAL_COLUMNS = (
-    "n",
-    "hit@1",
-    "hit@4",
-    "found",
-    "mrr",
-    "empty_rate",
-    "no_search",
-)
-SPAN_COLUMNS = (
-    "parsed",
-    "span_recall@1",
-    "span_recall@4",
-    "span_recall",
-    "span_mrr",
-    "relevant_score",
-    "irrelevant_score",
-    "correct_without_span",
-)
 NOT_COLUMNS = ("latency_p50_ms", "latency_p95_ms")
+
+
+def _retrieval_columns() -> list[str]:
+    return ["n", *(f"hit@{k}" for k in ks()), "found", "mrr", "empty_rate", "no_search"]
+
+
+def _span_columns() -> list[str]:
+    return [
+        "parsed",
+        *(f"span_recall@{k}" for k in ks()),
+        "span_recall",
+        "span_mrr",
+        "relevant_score",
+        "irrelevant_score",
+        "correct_without_span",
+    ]
 
 
 def _sample(questions: list, size: int | None) -> list:
@@ -52,9 +50,9 @@ def _sample(questions: list, size: int | None) -> list:
 def _columns(metrics: dict) -> list[str]:
     """The retrieval columns, then the verdicts of the run's questions."""
     names = {name: None for group in metrics.values() for name in group}
-    others = (*RETRIEVAL_COLUMNS, *SPAN_COLUMNS, *NOT_COLUMNS)
+    others = (*_retrieval_columns(), *_span_columns(), *NOT_COLUMNS)
     verdicts = [name for name in names if name not in others]
-    return [*RETRIEVAL_COLUMNS, *verdicts]
+    return [*_retrieval_columns(), *verdicts]
 
 
 class Command(BaseCommand):
@@ -127,7 +125,7 @@ class Command(BaseCommand):
         self._print_metrics(_columns(record["metrics"]), record["metrics"])
         if "parsed" in record["metrics"]["all"]:
             self.stdout.write("\nExpected spans:")
-            self._print_metrics(SPAN_COLUMNS, record["metrics"], latency=False)
+            self._print_metrics(_span_columns(), record["metrics"], latency=False)
         if failures:
             # The run lacks questions, so its scores are not those of the dataset.
             raise CommandError(
