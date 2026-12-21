@@ -71,6 +71,11 @@ class Command(BaseCommand):
             "--index-name", default=None, help="Index to search (default: the dataset name)."
         )
         parser.add_argument(
+            "--as-project",
+            action="store_true",
+            help="Attach the documents to a project, not to the conversation.",
+        )
+        parser.add_argument(
             "--save", action="store_true", help="Save the run under the dataset's output/runs/."
         )
         parser.add_argument("--comment", default=None)
@@ -103,13 +108,14 @@ class Command(BaseCommand):
         questions = _sample(dataset.questions, options["questions"])
 
         attachments = build_attachments(state)
+        as_project = options["as_project"]
         runs, failures = asyncio.run(
-            run_questions(questions, state.collection_id, attachments, self._progress)
+            run_questions(questions, state.collection_id, attachments, self._progress, as_project)
         )
         lost = [e for e in failures.values() if isinstance(e, EvalCollectionMissingError)]
         if lost:
             if runs:
-                self.stdout.write(f"Answers saved to {save_answers(runs, dataset)}")
+                self.stdout.write(f"Answers saved to {save_answers(runs, dataset, as_project)}")
             raise CommandError(str(lost[0])) from lost[0]
         for question_id, error in failures.items():
             self.stdout.write(f"Failed {question_id}: {type(error).__name__}: {error}")
@@ -122,8 +128,9 @@ class Command(BaseCommand):
             dataset=dataset,
             albert_models=albert_models,
             comment=options["comment"],
+            as_project=as_project,
         )
-        self._print_run(dataset.name, runs, save_answers(runs, dataset))
+        self._print_run(dataset.name, as_project, runs, save_answers(runs, dataset, as_project))
         self._print_metrics(_columns(record["metrics"]), record["metrics"])
         if "parsed" in record["metrics"]["all"]:
             self.stdout.write("\nExpected spans:")
@@ -142,9 +149,12 @@ class Command(BaseCommand):
         self.stdout.write(line)
         self.stdout.flush()
 
-    def _print_run(self, dataset, runs, answers_path):
+    def _print_run(self, dataset, as_project, runs, answers_path):
         model = settings.LLM_DEFAULT_MODEL_HRID
-        self.stdout.write(f"\nDataset: {dataset}, model: {model}, judge: {judge_model_hrid()}")
+        place = "project" if as_project else "conversation"
+        self.stdout.write(
+            f"\nDataset: {dataset}, documents: {place}, model: {model}, judge: {judge_model_hrid()}"
+        )
         if judge_model_hrid() == model:
             self.stdout.write(
                 self.style.WARNING(

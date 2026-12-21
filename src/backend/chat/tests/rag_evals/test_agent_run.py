@@ -15,6 +15,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart, is_retry
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
+from chat.agent_rag.document_rag_backends.albert_rag_backend import AlbertRagBackend
 from chat.agents import base
 from chat.llm_configuration import LLModel, LLMProvider
 from chat.rag_evals import agent_run
@@ -96,9 +97,13 @@ def _mock_search():
     return respx.post(SEARCH_URL).mock(return_value=_results(_chunk(B3)))
 
 
-def _listed_documents(messages):
+def _listing(messages):
     _, listing = messages[-1].instructions.split("attached to this conversation:\n")
-    return json.JSONDecoder().raw_decode(listing)[0]["documents"]
+    return json.JSONDecoder().raw_decode(listing)[0]
+
+
+def _listed_documents(messages):
+    return _listing(messages)["documents"]
 
 
 def _use_agent(monkeypatch, models, agent_model):
@@ -147,6 +152,7 @@ def models_fixture(settings, monkeypatch):
         elif isinstance(messages[-1].parts[-1], UserPromptPart):
             documents = {d["title"]: d["document_id"] for d in _listed_documents(messages)}
             assert sorted(documents) == sorted(DOCUMENTS)
+            assert "project_documents" not in _listing(messages)
             query = messages[-1].parts[-1].content
             arguments = json.dumps({"query": query, "document_id": documents[B3]})
             yield "Je cherche."
@@ -186,6 +192,7 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     run = _saved_run(dataset)
     assert (run["dataset"], run["settings"]["RAG_SEARCH_RESULTS_COUNT"]) == ("example", 4)
     assert run["settings"]["LLM_DEFAULT_MODEL_HRID"] == "agent"
+    assert run["as_project"] is False
     # 3 of the 5 questions are about the bulletin n°3 page, which every search returns.
     results = {r["question_id"]: r for r in run["results"]}
     assert results["permis-adresse"]["ranked_refs"] == [B3]
@@ -265,6 +272,46 @@ def test_the_answer_from_memory_has_its_own_token_count(dataset):
     assert [r["input_tokens"] for r in run["results"]] == [judged["input_tokens"]] * 2
     assert run["metrics"]["all"]["input_tokens"] == judged["input_tokens"]
     assert f"without documents: {judged['memory_input_tokens']} in" in out.getvalue()
+
+
+@respx.mock
+def test_documents_can_be_attached_to_a_project(models, dataset, monkeypatch):
+    """The project has the collection and the documents, the conversation none. They are
+    listed with production's note, and the agent can filter its search on one of them."""
+    search = _mock_search()
+    listings, collections = [], []
+    init = AlbertRagBackend.__init__
+
+    def spy(self, collection_id=None, read_only_collection_id=None):
+        collections.append((collection_id, read_only_collection_id))
+        init(self, collection_id, read_only_collection_id)
+
+    monkeypatch.setattr(AlbertRagBackend, "__init__", spy)
+
+    async def agent_model(messages, info):
+        if info.function_tools and isinstance(messages[-1].parts[-1], UserPromptPart):
+            listings.append(_listing(messages))
+            documents = {d["title"]: d["document_id"] for d in listings[0]["project_documents"]}
+            arguments = json.dumps({"query": "prix", "document_id": documents[B3]})
+            yield {0: DeltaToolCall("document_search_rag", arguments)}
+        else:
+            yield "Selon la page"
+
+    _use_agent(monkeypatch, models, agent_model)
+
+    out = StringIO()
+    _run(dataset, "--as-project", "--questions", "1", "--save", stdout=out)
+
+    assert len(listings) == 1
+    listing = listings[0]
+    assert listing["documents"] == []
+    assert sorted(d["title"] for d in listing["project_documents"]) == sorted(DOCUMENTS)
+    assert "come from the user's project library" in listing["note"]
+    assert collections == [(None, ["7"])]
+    payload = json.loads(search.calls[0].request.content)
+    assert (payload["collection_ids"], payload["document_ids"]) == ([7], [72])
+    assert _saved_run(dataset)["as_project"] is _saved_answers(dataset)["as_project"] is True
+    assert "documents: project" in out.getvalue()
 
 
 @respx.mock

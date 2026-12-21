@@ -171,11 +171,14 @@ def build_attachments(state: IndexState) -> list[ChatConversationAttachment]:
     ]
 
 
-async def _documents_note(attachments: list[ChatConversationAttachment], model_hrid: str) -> str:
+async def _documents_note(
+    attachments: list[ChatConversationAttachment], model_hrid: str, as_project: bool
+) -> str:
     """Production's note and listing, with no document inlined: the search has to be used."""
     listing = await build_documents_listing(
         conversation_id="rag-eval",
-        text_attachments=attachments,
+        text_attachments=() if as_project else attachments,
+        project_text_attachments=attachments if as_project else (),
         model_hrid=model_hrid,
         max_token_context=settings.LLM_CONFIGURATIONS[model_hrid].max_token_context,
         budget_ratio=0,
@@ -184,19 +187,26 @@ async def _documents_note(attachments: list[ChatConversationAttachment], model_h
     return f"{ATTACHED_DOCUMENTS_NOTE}\n\n{render_listing(listing)}"
 
 
-def _search_deps(
-    collection_id: str, attachments: list[ChatConversationAttachment]
+def _document_holder(
+    collection_id: str | None, attachments: list[ChatConversationAttachment]
 ) -> SimpleNamespace:
-    """What the search tool reads of a conversation whose documents are the eval collection."""
+    """What the search tool reads of a conversation or a project with these documents."""
     queryset = SimpleNamespace(order_by=lambda *_fields: attachments)
     return SimpleNamespace(
-        conversation=SimpleNamespace(
-            collection_id=collection_id,
-            project=None,
-            attachments=SimpleNamespace(filter=lambda **_filters: queryset),
-        ),
-        session=None,
+        collection_id=collection_id,
+        attachments=SimpleNamespace(filter=lambda **_filters: queryset),
     )
+
+
+def _search_deps(
+    collection_id: str, attachments: list[ChatConversationAttachment], as_project: bool
+) -> SimpleNamespace:
+    """What the search tool reads of a conversation whose documents, or those of its project,
+    are the eval collection."""
+    holder = _document_holder(collection_id, attachments)
+    conversation = _document_holder(None, []) if as_project else holder
+    conversation.project = holder if as_project else None
+    return SimpleNamespace(conversation=conversation, session=None)
 
 
 async def _stream(agent: ConversationAgent, text: str, deps=None):
@@ -333,6 +343,7 @@ async def run_questions(
     collection_id: str,
     attachments: list[ChatConversationAttachment],
     progress: Callable[[str], None] = lambda _line: None,
+    as_project: bool = False,
 ) -> tuple[list[QuestionRun], dict[str, BaseException]]:
     """Run and score every question: the runs, and the error of each question that failed.
     `progress` gets a line as each question ends, as "3/30 <id>: ok" or "failed".
@@ -340,8 +351,8 @@ async def run_questions(
     A failure does not stop the others, whose answers are already paid for.
     """
     model_hrid = settings.LLM_DEFAULT_MODEL_HRID
-    agent = build_agent(model_hrid, await _documents_note(attachments, model_hrid))
-    deps = _search_deps(collection_id, attachments)
+    agent = build_agent(model_hrid, await _documents_note(attachments, model_hrid, as_project))
+    deps = _search_deps(collection_id, attachments, as_project)
     score = _judged(
         _EvalAgent(model_hrid=model_hrid, language="fr"),
         _judge_model(),
@@ -394,11 +405,11 @@ def to_question_result(run: QuestionRun, spans: ExpectedSpans | None = None) -> 
     )
 
 
-def save_answers(runs: list[QuestionRun], dataset: Dataset) -> Path:
+def save_answers(runs: list[QuestionRun], dataset: Dataset, as_project: bool) -> Path:
     """Write the run's answers, the chunks each search got and the judge's reasons, to
     check its verdicts by hand.
 
-    Each run gets its own file, with the models and commit that produced it.
+    Each run gets its own file, with the models, `as_project` and the commit that produced it.
     """
     model_hrid = settings.LLM_DEFAULT_MODEL_HRID
     created_at = datetime.now(UTC)
@@ -411,6 +422,7 @@ def save_answers(runs: list[QuestionRun], dataset: Dataset) -> Path:
         "dataset": dataset.name,
         "model": model_hrid,
         "judge": judge_model_hrid(),
+        "as_project": as_project,
         "results": results,
     }
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")

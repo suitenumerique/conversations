@@ -16,6 +16,7 @@ and this project adheres to
 - ✨(back) add member, admin and owner roles on projects
 - ✨(back) add, change and remove project accesses, leave a project
 - ✨(back) score the expected spans in the RAG eval
+- ✨(back) run the RAG eval on project documents (--as-project)
 
 ### Changed
 
