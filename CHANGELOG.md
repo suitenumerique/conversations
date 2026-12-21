@@ -70,6 +70,7 @@ and this project adheres to
 - ⚡️(chat) send only the new message, not the whole conversation
 - ♻️(back) build presentations in a Celery task
 - ⚡️(front) drastically reduce re-renders #1145
+- 💄(front) markdown css enhancement
 
 ### Fixed
 
