@@ -103,7 +103,9 @@ class Command(BaseCommand):
         questions = _sample(dataset.questions, options["questions"])
 
         attachments = build_attachments(state)
-        runs, failures = asyncio.run(run_questions(questions, state.collection_id, attachments))
+        runs, failures = asyncio.run(
+            run_questions(questions, state.collection_id, attachments, self._progress)
+        )
         lost = [e for e in failures.values() if isinstance(e, EvalCollectionMissingError)]
         if lost:
             if runs:
@@ -134,6 +136,11 @@ class Command(BaseCommand):
             )
         if options["save"]:
             self.stdout.write(f"Saved {storage.save_run(record, dataset.output_dir / 'runs')}")
+
+    def _progress(self, line):
+        # Shown as it happens, not when Docker's output buffer fills.
+        self.stdout.write(line)
+        self.stdout.flush()
 
     def _print_run(self, dataset, runs, answers_path):
         model = settings.LLM_DEFAULT_MODEL_HRID

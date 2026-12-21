@@ -209,6 +209,8 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     assert len(faithful) == 5
     assert all("Je cherche." in prompt and B3 in prompt for prompt in faithful)
     assert "correct" in out.getvalue() and "judge is the agent" not in out.getvalue()
+    assert [line for line in out.getvalue().splitlines() if line[:4] in ("1/5 ", "5/5 ")]
+    assert out.getvalue().count(": ok\n") == 5
     # Every span is in the parsed pages, none in the chunk the searches return: the
     # correct answers did not come from them.
     assert (run["metrics"]["all"]["parsed"], run["metrics"]["all"]["span_recall@4"]) == (
@@ -342,6 +344,7 @@ def test_a_failed_question_fails_the_run_without_saving_it(models, dataset, monk
 
     assert not (dataset / "output" / "runs").exists()
     assert "Failed b3-prix: ModelHTTPError" in out.getvalue()
+    assert " b3-prix: failed\n" in out.getvalue()
     assert "judge is the agent" in out.getvalue()
     saved = [result["question_id"] for result in _saved_answers(dataset)["results"]]
     assert sorted(saved) == ["b3-courrier", "b3-validite", "permis-adresse", "photo-guyane"]

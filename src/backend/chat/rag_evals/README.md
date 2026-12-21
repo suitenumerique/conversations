@@ -125,6 +125,7 @@ Both commands take `--dataset <folder>` (`make` sets it from `RAG_EVAL_DATASET`;
 - The answer is all the text the agent wrote, as the user sees it, also before its searches.
 - The judge (`LLM_EVAL_JUDGE_MODEL_HRID`, as for `make eval`) grades the answers. For a question with an expected answer, the agent without documents answers it too.
 - A document added, removed or changed since indexing fails the run before any paid call: index the dataset again.
+- Each question prints `<ended>/<total> <id>: ok` (or `failed`) as it ends, 4 at a time, so the order varies.
 - A rate-limited or busy LLM (429, 503) and an unreachable LLM or Albert are retried with backoff. A question that still fails is printed with its error. The run is then not saved, as its scores would not be those of the whole dataset, and the command fails: run it again.
 
 Limits of measuring production as it is:

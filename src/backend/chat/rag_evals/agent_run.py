@@ -325,8 +325,10 @@ async def run_questions(
     questions: list[Question],
     collection_id: str,
     attachments: list[ChatConversationAttachment],
+    progress: Callable[[str], None] = lambda _line: None,
 ) -> tuple[list[QuestionRun], dict[str, BaseException]]:
     """Run and score every question: the runs, and the error of each question that failed.
+    `progress` gets a line as each question ends, as "3/30 <id>: ok" or "failed".
 
     A failure does not stop the others, whose answers are already paid for.
     """
@@ -339,10 +341,19 @@ async def run_questions(
         [attachment.file_name for attachment in attachments],
     )
     semaphore = asyncio.Semaphore(CONCURRENCY)
+    ended = 0
 
     async def limited(question: Question) -> QuestionRun:
+        nonlocal ended
         async with semaphore:
-            return await _run_question(question, agent, deps, score)
+            status = "failed"
+            try:
+                run = await _run_question(question, agent, deps, score)
+                status = "ok"
+                return run
+            finally:
+                ended += 1
+                progress(f"{ended}/{len(questions)} {question.id}: {status}")
 
     outcomes = await asyncio.gather(
         *(limited(question) for question in questions), return_exceptions=True
