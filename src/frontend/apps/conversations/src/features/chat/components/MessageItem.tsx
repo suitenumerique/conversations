@@ -527,7 +527,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
         width: 100%;
         margin: auto;
         margin-top: ${message.role === 'user' ? '32px' : '0px'};
-        margin-bottom: ${isLastAssistantMessage || message.role === 'user' ? '32px' : '0px'};
+        margin-bottom: ${message.role === 'user' ? '16px' : isLastAssistantMessage ? '32px' : '0px'};
         color: var(--c--theme--colors--greyscale-850);
         padding-left: 12px;
         padding-right: 12px;
@@ -540,6 +540,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
       <Box
         $display="block"
         $width={`${message.role === 'user' ? 'auto' : '100%'}`}
+        $maxWidth={message.role === 'user' ? '85%' : undefined}
         $css={
           message.role === 'user'
             ? `
@@ -793,7 +794,7 @@ const MessageItemComponent: React.FC<MessageItemProps> = ({
             className="user-message-actions"
             $direction="row"
             $justify="flex-end"
-            $margin={{ top: 'tiny' }}
+            $padding={{ top: 'tiny' }}
             $css="clear: both;"
           >
             {copyButton}

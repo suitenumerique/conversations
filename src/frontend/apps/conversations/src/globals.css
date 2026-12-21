@@ -258,18 +258,80 @@ ul a:hover {
   overflow-wrap: break-word;
 }
 
-.mainContent-chat p {
+.mainContent-chat :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  background: var(--c--contextuals--background--semantic--neutral--tertiary);
+}
+
+.mainContent-chat {
+  font-size: 0.9375rem;
+  font-weight: 300;
+  line-height: 1.4;
+}
+
+.mainContent-chat > * {
+  margin: 0.5em 0 0;
+}
+
+.mainContent-chat > :first-child {
+  margin-top: 0;
+}
+
+.mainContent-chat :is(li, blockquote) p {
   margin: 0;
 }
 
+.mainContent-chat :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1.5em;
+  font-size: 1em;
+  font-weight: 500;
+}
+
+.mainContent-chat h1 {
+  font-size: 1.0625rem;
+}
+
+.mainContent-chat :is(h5, h6) {
+  margin-top: 1.25em;
+}
+
+.mainContent-chat :is(strong, b) {
+  font-weight: 500;
+}
+
 .mainContent-chat hr {
-  margin: 8px 0;
+  margin: 1.5em 0.375em 0;
   border: none;
   border-top: 1px solid var(--c--contextuals--border--surface--primary);
 }
 
-.mainContent-chat {
-  line-height: 1.35;
+.mainContent-chat hr + * {
+  margin-top: 1.5em;
+}
+
+.mainContent-chat :is(ul, ol) {
+  padding-left: 2em;
+}
+
+.mainContent-chat li {
+  padding-left: 0.5em;
+}
+
+.mainContent-chat li > :is(ul, ol) {
+  margin-top: 0.25em;
+}
+
+.mainContent-chat blockquote {
+  margin-left: 0.5em;
+  padding-left: 1em;
+  border-left: 3px solid var(--c--contextuals--border--surface--primary);
+}
+
+.mainContent-chat blockquote,
+.mainContent-chat blockquote p {
+  color: var(--c--contextuals--content--semantic--neutral--tertiary);
 }
 
 /* Words of an answer being streamed fade in as they are revealed. */
@@ -424,6 +486,8 @@ figure[data-rehype-pretty-code-figure] > pre {
   border: 1px solid var(--c--theme--colors--greyscale-500);
   padding: clamp(0.75rem, 2vw, 1rem);
   overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.625;
 }
 
 figure[data-rehype-pretty-code-figure] > pre > code {
@@ -433,14 +497,13 @@ figure[data-rehype-pretty-code-figure] > pre > code {
 .mainContent-chat table {
   display: block;
   width: 100%;
-  margin-top: 32px;
   overflow-x: scroll;
   font-size: 0.875rem;
 }
 
 .mainContent-chat table th {
   color: var(--c--contextuals--content--semantic--neutral--secondary);
-  font-weight: 500;
+  font-weight: 400;
   font-size: 0.75rem;
 }
 
