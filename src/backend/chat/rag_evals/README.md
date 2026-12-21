@@ -44,7 +44,7 @@ my-dataset/
 Each line of `questions.jsonl` is a JSON object:
 
 ```json
-{"id": "b3-prix", "question": "Combien coûte le bulletin n°3 ?", "document": "casier-judiciaire-bulletin-3.md", "expected_answer": "Il est gratuit."}
+{"id": "b3-prix", "question": "Combien coûte un extrait de casier judiciaire (bulletin n°3) ?", "document": "casier-judiciaire-bulletin-3.md", "expected_answer": "Il est gratuit.", "expected_span": "Vous pouvez l'obtenir gratuitement.", "type": "Usuelle"}
 ```
 
 | Field | Required | Used for |
@@ -53,10 +53,8 @@ Each line of `questions.jsonl` is a JSON object:
 | `question` | yes | what the agent is asked |
 | `document` | no | the file in `documents/` that answers it: retrieval scores |
 | `expected_answer` | no | the key facts of a right answer: the `correct` and `memory_correct` verdicts |
-| `expected_span` | no | the text of `document` that answers it, quoted: span scores (needs `document`) |
+| `expected_span` | no | one excerpt of `document`, copied word for word, that supports the answer (not the answer itself): span scores (needs `document`) |
 | `type` | no | a row of scores per type (any name but `all`) |
-
-A span is the supporting excerpt the answer relies on, quoted from the document, not the answer string (unlike SQuAD's answer span).
 
 All fields are strings. Each score uses only the questions that have its fields. Unknown fields are ignored with a warning. The dataset `name` (default: the folder's name) and `--index-name` are plain file names, without `/`. Documents no question points to are indexed too: they make the search harder, as in a real conversation. See [`example/`](example/) for a complete dataset.
 
@@ -98,11 +96,11 @@ Start with these:
 | --- | --- |
 | `found` | Did any search return a chunk of the right document? |
 | `hit@4` | Was it in the 4 chunks of the agent's first search? |
-| `span_recall@4` | Did those chunks hold the expected span, not only text of the same document? |
+| `span_recall@4` | How much of the expected span was in those chunks, from 0 to 1? |
 | `correct` | Does the answer give the expected key facts? |
 | `memory_correct` | Is the answer without documents correct too? If it is close to `correct`, compare the answers question by question: the model may already know the dataset. |
 | `no_search` | How often did the agent answer without searching? |
-| `correct_without_span` | How often was the answer correct though no search returned the expected span? It came from memory or from another span: `memory_correct` and the answers file tell them apart. |
+| `correct_without_span` | How often was the answer correct though the searches missed the expected span? It came from memory or from another passage: `memory_correct` tells them apart. |
 
 The answers file has every answer, search query, chunk and judge's reason: read some before trusting the figures.
 
@@ -121,12 +119,12 @@ Both commands take `--dataset <folder>` (`make` sets it from `RAG_EVAL_DATASET`;
 
 - The documents are listed in the system prompt as production lists attachments, under their file names, all marked as available through tools only: none is inlined, even if it would fit.
 - The agent has the production search tool and no other tool: not `summarize`, nor the tools of its model configuration (`tools` in the LLM configuration). The answer from memory has no tool at all.
-- Ranks (`hit@k`, `mrr`) are those of its first search; `found` looks at all of them. An answer without a search counts in `no_search` only, not as a retrieval miss: whether the agent searches does not depend on the search settings.
-- The answer is all the text the agent wrote, as the user sees it, also before its searches.
+- Ranks (`hit@k`, `mrr`) are those of its first search; `found` looks at all of them. An answer without a search counts in `no_search` only: it says nothing about the search settings.
+- The judged answer is all the text the agent wrote, also before its searches.
 - The judge (`LLM_EVAL_JUDGE_MODEL_HRID`, as for `make eval`) grades the answers. For a question with an expected answer, the agent without documents answers it too.
 - A document added, removed or changed since indexing fails the run before any paid call: index the dataset again.
-- Each question prints `<ended>/<total> <id>: ok` (or `failed`) as it ends, 4 at a time, so the order varies.
-- A rate-limited or busy LLM (429, 503) and an unreachable LLM or Albert are retried with backoff. A question that still fails is printed with its error. The run is then not saved, as its scores would not be those of the whole dataset, and the command fails: run it again.
+- As each question finishes, a line such as `3/30 GADM.Q.1: ok` (or `failed`) is printed. Questions run 4 at a time, so they finish out of order.
+- Rate limits (429), a busy LLM (503) and network errors are retried. A question that still fails is printed with its error. The run is then not saved, as its scores would not be those of the whole dataset, and the command fails: run it again.
 
 Limits of measuring production as it is:
 
@@ -137,25 +135,44 @@ Limits of measuring production as it is:
 
 Each metric is a mean over the questions it applies to, overall and per question type. The latency (p50, p95) is that of a whole agent run, what the user waits for.
 
-- **hit@k**: share of questions with a chunk of the right document in the first k chunks of the first search (chunks, not distinct documents). k is 1, 4 and `RAG_SEARCH_RESULTS_COUNT`, to score every chunk a search returns.
+- **hit@k**: share of questions with a chunk of the right document in the first k chunks of the first search (chunks, not distinct documents). k is 1, 4 and `RAG_SEARCH_RESULTS_COUNT`.
 - **found**: share of questions where any search returned a chunk of the right document.
-- **mrr**: mean of 1 / rank of the first right chunk in the first search. It is MRR@n, n being `RAG_SEARCH_RESULTS_COUNT` (4 by default): a right chunk past those returned counts 0.
+- **mrr**: mean of 1 / rank of the first right chunk in the first search, 0 past the `RAG_SEARCH_RESULTS_COUNT` chunks it returns (4 by default).
 - **empty_rate**: share of questions that searched and got no chunk at all (counted as misses).
 - **no_search**: share of questions answered without a search.
 - **correct**: the answer gives the key facts of the expected answer.
-- **faithful**: every claim comes from the returned chunks; naming one of the listed documents as the source counts as sourced. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is the share of fully faithful answers, not the RAGAS or DeepEval faithfulness, which is the share of supported claims of each answer.
+- **faithful**: every claim comes from the returned chunks; naming a listed document as the source is fine. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is yes or no per answer, unlike the RAGAS faithfulness (share of supported claims).
 - **memory_correct**: the answer without documents is correct.
 
-With an expected span, a second table. The span is compared as runs of 5 words (fewer for a shorter span), without case, accents, markup or hyphenation; runs found more than once in the parsed document, such as a heading also in the table of contents, are left out. A chunk holds the span when it has at least half of its runs, or when at least half of the chunk's own runs are span runs: a long span is cut into chunks that each have little of it.
+#### Expected span
 
-- **parsed**: share of the span found in the parsed document. Below 0.5, the parser lost it or it is not quoted: the question gets no other span score. Neither does a span whose runs are all found elsewhere in the document too, such as a heading, nor a question answered without a search.
-- **span_recall@k**: share of the span's runs in the first k chunks of the first search (k as for `hit@k`), so a span split across two chunks gets partial credit.
-- **span_recall**: share of the span's runs in the chunks of any search.
+These scores check that the search returned the passage that answers, not only a chunk of the right document. They are printed in a second table.
 
-  This is span-level recall, as in [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k: that one counts whole relevant documents, and with one gold span is 0 or 1, like `hit@k`. It is named after the span, not a passage: in IR, a passage is a whole retrieval unit judged relevant or not (MS MARCO, DPR), so "passage recall@k" would read as that item-level recall. Here the partial credit is on a contiguous quoted excerpt, the granularity Chroma and the chunking papers call span- or token-level.
-- **span_mrr**: mean of 1 / rank of the first chunk holding the span in the first search (MRR@n, as `mrr`). When a single chunk holds the span, it equals the RAGAS context precision.
-- **relevant_score**, **irrelevant_score**: Albert's score of the best chunk holding the span, and of the best other chunk, in the first search. Scores differ by search method: compare them within one method only. Each is a mean over the questions that have it, `relevant_score` only over those where a chunk holds the span: their gap is not a per-question margin.
-- **correct_without_span**: the answer is correct without the expected span retrieved (less than half of it): from memory or from another span. Compare with `memory_correct` and read the answers file to tell them apart.
+How a chunk is compared with the span:
+
+1. The span is split into every group of 5 words in a row. "You can find the Eiffel Tower in Paris" has 8 words, so 4 groups:
+   - you can find the eiffel
+   - can find the eiffel tower
+   - find the eiffel tower in
+   - the eiffel tower in paris
+2. A chunk scores the share of these groups it contains. Case, accents, formatting and hyphenation don't matter.
+   - A chunk ending with "…you can find the" has none: 0.
+   - A chunk ending with "…you can find the Eiffel" has the first group: 1 of 4, so 0.25.
+   - A chunk with the whole sentence has all 4: 1.
+3. A group that also appears elsewhere in the document, such as a heading repeated in the table of contents, is not counted: finding it proves nothing.
+
+Groups of 5 words are long enough not to match common phrases by chance. The cost: a chunk that cuts the span loses up to 4 words at the cut, which matters only for a short span.
+
+The score counts text, not the answer: "…you can find the Eiffel" gets 0.25 without "Paris". So keep a span to the sentence that states the answer; whether the answer is right is `correct`'s job.
+
+A chunk *holds* the span when it has at least half of the span's groups, or when at least half of the chunk is span text (a long span spread over several chunks).
+
+- **parsed**: share of the span found in the parsed document. Below 0.5, the parser lost it or it is not copied word for word: the question gets no other span score. Neither does a question answered without a search.
+- **span_recall@k**: share of the span in the first k chunks of the first search (k as for `hit@k`), from 0 to 1. This is span-level recall, as [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k, which counts whole documents. Hence "span", not "passage": in IR, a passage is a whole retrieval unit.
+- **span_recall**: the same over every chunk of every search.
+- **span_mrr**: mean of 1 / rank of the first chunk holding the span in the first search, 0 past the chunks it returns. When one chunk holds the span, it equals the RAGAS context precision.
+- **relevant_score**, **irrelevant_score**: Albert's score of the best chunk holding the span, and of the best other chunk, in the first search. Compare them within one search method only. Each is averaged over the questions that have it, so their gap is not a per-question margin.
+- **correct_without_span**: the answer is correct though the searches returned less than half of the span: from memory or from another passage.
 
 ### Outputs
 
