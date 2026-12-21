@@ -39,6 +39,9 @@ class ConnectorToolset(WrapperToolset[ContextDeps]):
     instructions: Callable[[], str]
     unreachable_message: str = UNREACHABLE_MESSAGE
     down: bool = field(default=False, init=False)
+    # Set when listing the tools failed: the turn goes on without them, and
+    # the listing is not tried again on the turn's later steps.
+    unlisted: bool = field(default=False, init=False)
 
     @property
     def prefix(self) -> str:
@@ -51,6 +54,25 @@ class ConnectorToolset(WrapperToolset[ContextDeps]):
         Never the server's own (`include_instructions=False`).
         """
         return self.instructions()
+
+    async def get_tools(self, ctx: RunContext[ContextDeps]) -> dict[str, ToolsetTool[ContextDeps]]:
+        """The connector's tools, or none when the server could not list them.
+
+        Listing is bounded by `read_timeout` like a tool call, and it runs
+        outside `call_tool`: left alone, a server that times out here would
+        fail the whole turn instead of only its own tools.
+        """
+        if self.unlisted:
+            return {}
+        try:
+            return await super().get_tools(ctx)
+        # Broad on purpose: is_connector_unreachable sorts it, the rest re-raised.
+        except Exception as error:  # pylint: disable=broad-except
+            if not is_connector_unreachable(error):
+                raise
+            self.unlisted = True
+            self.on_unreachable("list_tools")
+            return {}
 
     async def call_tool(
         self,

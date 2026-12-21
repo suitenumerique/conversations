@@ -27,6 +27,7 @@ and this project adheres to
 
 ### Fixed
 
+- 🐛(back) keep the turn when a connector times out listing tools
 - 🐛(front) bring the first question sent after a reload to the top
 - 🐛(front) keep the loader under the question until the answer starts
 - 🐛(front) render one-line display formulas after a list or a quote

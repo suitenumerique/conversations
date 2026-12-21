@@ -22,6 +22,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.shared.exceptions import McpError
 from mcp.types import ErrorData
 from pydantic_ai.exceptions import ModelRetry, ToolFailed, UnexpectedModelBehavior
+from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.models.test import TestModel
 
 from core.feature_flags.flags import FeatureToggle
@@ -171,6 +172,40 @@ async def test_a_tool_error_still_retries():
         await toolset.call_tool("datagouv_search_datasets", {}, MagicMock(), MagicMock())
 
     assert toolset.down is False
+    toolset.on_unreachable.assert_not_called()
+
+
+def _listing(get_tools):
+    """A ConnectorToolset around a toolset whose listing does `get_tools`."""
+    return ConnectorToolset(
+        MagicMock(get_tools=get_tools), on_unreachable=MagicMock(), instructions=lambda: ""
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_listing_outage_leaves_the_turn_without_the_tools():
+    """read_timeout bounds the listing too; a server too slow to list is an outage.
+
+    It is reported once and not asked again on the turn's later steps.
+    """
+    get_tools = AsyncMock(side_effect=_mcp_error())
+    toolset = _listing(get_tools)
+
+    for _ in range(2):
+        assert await toolset.get_tools(MagicMock()) == {}
+
+    get_tools.assert_awaited_once()
+    toolset.on_unreachable.assert_called_once_with("list_tools")
+
+
+@pytest.mark.asyncio
+async def test_a_listing_error_that_is_not_an_outage_is_raised():
+    """Only an unreachable server is swallowed; a bug in the listing is not."""
+    toolset = _listing(AsyncMock(side_effect=ValueError("bad schema")))
+
+    with pytest.raises(ValueError):
+        await toolset.get_tools(MagicMock())
+
     toolset.on_unreachable.assert_not_called()
 
 
@@ -477,13 +512,21 @@ async def test_stalled_tool_call_is_cut_off_at_the_read_timeout(
     this test hangs. The timeout reaches the model as a failed tool result, not
     a retry, so the turn still gets its answer.
     """
-    service = await _build_service(declare_datagouv, stalling_mcp_server_url, read_timeout=0.5)
+    # read_timeout also bounds the handshake: too short, and a busy machine
+    # drops the connector before the call, so this test would pin nothing.
+    service = await _build_service(declare_datagouv, stalling_mcp_server_url, read_timeout=2.0)
 
     started = time.monotonic()
     result = await _run_with_connector(service, "Find open data about communes.")
 
     assert result.output
     assert time.monotonic() - started < 10
+    assert "datagouv_search_datasets" in [
+        part.tool_name
+        for message in result.all_messages()
+        for part in message.parts
+        if isinstance(part, ToolCallPart)
+    ], "the connector was dropped before its tool was called"
     # The wrapper is only useful if it is actually on the call path: pydantic-ai
     # dispatches through PrefixedToolset, which rewrites the tool's toolset, so
     # this pins that a real failed call still reaches ConnectorToolset.
@@ -498,6 +541,21 @@ async def test_a_transport_error_mid_call_does_not_cost_the_turn(declare_datagou
     with patch(
         "pydantic_ai.mcp.MCPToolset.direct_call_tool",
         new=AsyncMock(side_effect=httpx.ConnectError("gone")),
+    ):
+        result = await _run_with_connector(service, "Find open data about communes.")
+
+    assert result.output
+    assert service._connectors.get(DATAGOUV_SLUG).call_failed is True
+
+
+@pytest.mark.asyncio
+async def test_a_listing_timeout_does_not_cost_the_turn(declare_datagouv, mcp_server_url):
+    """Listing runs outside call_tool; a server that times out there loses only its tools."""
+    service = await _build_service(declare_datagouv, mcp_server_url)
+
+    with patch(
+        "pydantic_ai.mcp.MCPToolset.list_tools",
+        new=AsyncMock(side_effect=_mcp_error()),
     ):
         result = await _run_with_connector(service, "Find open data about communes.")
 
