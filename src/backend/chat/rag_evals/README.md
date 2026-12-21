@@ -143,6 +143,7 @@ Each metric is a mean over the questions it applies to, overall and per question
 - **correct**: the answer gives the key facts of the expected answer.
 - **faithful**: every claim comes from the returned chunks; naming a listed document as the source is fine. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is yes or no per answer, unlike the RAGAS faithfulness (share of supported claims).
 - **memory_correct**: the answer without documents is correct.
+- **input_tokens** (saved run only, overall only): mean input tokens of the main answer per question, without those of the answer from memory. It adds up all the LLM calls of the answer, so an extra search raises it too; the tokens Albert counts for the search itself are not included.
 
 #### Expected spans
 

@@ -26,7 +26,7 @@ class QuestionResult:  # pylint: disable=too-many-instance-attributes
     answered without searching (`agent_searched` False), has no rank scores: whether the
     agent searches does not depend on the search settings.
     `verdicts` are the answer's, those that apply to the question. `span` holds the
-    scores of its expected spans, if any.
+    scores of its expected spans, if any. `input_tokens` are those of the agent's run.
     """
 
     question_id: str
@@ -38,6 +38,7 @@ class QuestionResult:  # pylint: disable=too-many-instance-attributes
     agent_searched: bool = True
     verdicts: dict[str, bool] = field(default_factory=dict)
     span: dict[str, float] = field(default_factory=dict)
+    input_tokens: int = 0
 
 
 def question_scores(result: QuestionResult) -> dict[str, float]:
@@ -73,7 +74,8 @@ def _mean_scores(results: list[QuestionResult]) -> dict[str, float]:
 
 
 def compute_metrics(results: list[QuestionResult]) -> dict[str, dict[str, float]]:
-    """Mean scores over all questions and per question type, plus latency percentiles."""
+    """Mean scores over all questions and per question type, plus latency percentiles and
+    mean input tokens over all questions."""
     metrics = {"all": _mean_scores(results)}
     for question_type in sorted({result.type for result in results if result.type}):
         metrics[question_type] = _mean_scores([r for r in results if r.type == question_type])
@@ -83,4 +85,5 @@ def compute_metrics(results: list[QuestionResult]) -> dict[str, dict[str, float]
     )
     metrics["all"]["latency_p50_ms"] = percentiles[49]
     metrics["all"]["latency_p95_ms"] = percentiles[94]
+    metrics["all"]["input_tokens"] = statistics.mean(result.input_tokens for result in results)
     return metrics

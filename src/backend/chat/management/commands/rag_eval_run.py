@@ -22,7 +22,7 @@ from chat.rag_evals.metrics import ks
 from chat.rag_evals.search import fetch_model_ids
 from chat.rag_evals.spans import load_spans
 
-NOT_COLUMNS = ("latency_p50_ms", "latency_p95_ms")
+NOT_COLUMNS = ("latency_p50_ms", "latency_p95_ms", "input_tokens")
 
 
 def _retrieval_columns() -> list[str]:
@@ -152,7 +152,11 @@ class Command(BaseCommand):
                 )
             )
         tokens = sum(r.input_tokens for r in runs), sum(r.output_tokens for r in runs)
-        self.stdout.write(f"Agent tokens: {tokens[0]} in, {tokens[1]} out (judge not counted)")
+        memory = sum(r.memory_input_tokens for r in runs), sum(r.memory_output_tokens for r in runs)
+        self.stdout.write(
+            f"Agent tokens: {tokens[0]} in, {tokens[1]} out; "
+            f"without documents: {memory[0]} in, {memory[1]} out (judge not counted)"
+        )
         self.stdout.write(f"Answers saved to {answers_path}")
 
     def _print_metrics(self, columns, metrics, latency=True):

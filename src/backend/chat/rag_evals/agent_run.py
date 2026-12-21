@@ -10,7 +10,7 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from django.conf import settings
 
 import httpx
+from pydantic_ai import RunUsage
 from pydantic_ai.exceptions import ModelAPIError, ModelConnectionError, ModelHTTPError
 from pydantic_ai.messages import (
     ModelResponse,
@@ -89,7 +90,10 @@ class Search:
 
 @dataclass(frozen=True)
 class QuestionRun:  # pylint: disable=too-many-instance-attributes
-    """The agent's run on a question and its verdicts, the answer without documents if any."""
+    """The agent's run on a question and its verdicts, the answer without documents if any.
+
+    That answer's tokens are apart, 0 if there is none.
+    """
 
     question_id: str
     type: str | None
@@ -102,6 +106,8 @@ class QuestionRun:  # pylint: disable=too-many-instance-attributes
     reasons: dict[str, str]
     input_tokens: int
     output_tokens: int
+    memory_input_tokens: int
+    memory_output_tokens: int
 
 
 def build_agent(
@@ -250,7 +256,7 @@ class _Verdicts:
     verdicts: dict[str, bool]
     reasons: dict[str, str]
     memory_answer: str | None = None
-    memory_usage: object = None
+    memory_usage: RunUsage = field(default_factory=RunUsage)
 
 
 type _Score = Callable[[Question, str, list[Search]], Awaitable[_Verdicts]]
@@ -281,7 +287,7 @@ def _judged(memory_agent: ConversationAgent, judge, documents: list[str]) -> _Sc
             verdicts={name: verdict.pass_ for name, verdict in verdicts.items()},
             reasons={name: verdict.reason for name, verdict in verdicts.items()},
             memory_answer=memory_answer,
-            memory_usage=memory_run.usage if memory_run else None,
+            memory_usage=memory_run.usage if memory_run else RunUsage(),
         )
 
     return score
@@ -305,7 +311,6 @@ async def _run_question(
     searches = _searches(run)
     answer = _answer(run)
     scored = await score(question, answer, searches)
-    usage = run.usage + scored.memory_usage if scored.memory_usage else run.usage
     return QuestionRun(
         question_id=question.id,
         type=question.type,
@@ -316,8 +321,10 @@ async def _run_question(
         latency_ms=latency_ms,
         verdicts=scored.verdicts,
         reasons=scored.reasons,
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
+        input_tokens=run.usage.input_tokens,
+        output_tokens=run.usage.output_tokens,
+        memory_input_tokens=scored.memory_usage.input_tokens,
+        memory_output_tokens=scored.memory_usage.output_tokens,
     )
 
 
@@ -383,6 +390,7 @@ def to_question_result(run: QuestionRun, spans: ExpectedSpans | None = None) -> 
         verdicts=run.verdicts,
         first_search=first_search,
         span=span_scores(spans, run.searches) if spans else {},
+        input_tokens=run.input_tokens,
     )
 
 

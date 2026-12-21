@@ -244,6 +244,30 @@ def test_a_question_without_expected_answer_is_only_judged_faithful(models, data
 
 
 @respx.mock
+@pytest.mark.usefixtures("models")
+def test_the_answer_from_memory_has_its_own_token_count(dataset):
+    """The same question with and without an expected answer costs the main answer the
+    same tokens: those of the answer from memory are apart."""
+    _mock_search()
+    question = {"question": "Combien coûte le bulletin n°3 ?", "document": B3}
+    _write_questions(
+        dataset, {"id": "q1", "expected_answer": "!", **question}, {"id": "q2", **question}
+    )
+    out = StringIO()
+
+    _run(dataset, "--save", stdout=out)
+
+    judged, unjudged = _saved_answers(dataset)["results"]
+    assert judged["input_tokens"] == unjudged["input_tokens"] > 0
+    assert judged["memory_input_tokens"] > 0
+    assert (unjudged["memory_input_tokens"], unjudged["memory_output_tokens"]) == (0, 0)
+    run = _saved_run(dataset)
+    assert [r["input_tokens"] for r in run["results"]] == [judged["input_tokens"]] * 2
+    assert run["metrics"]["all"]["input_tokens"] == judged["input_tokens"]
+    assert f"without documents: {judged['memory_input_tokens']} in" in out.getvalue()
+
+
+@respx.mock
 def test_a_question_answered_without_searching_is_not_a_retrieval_miss(
     models, dataset, monkeypatch
 ):
