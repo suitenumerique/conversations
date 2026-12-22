@@ -31,6 +31,10 @@ and this project adheres to
   docs/tools.md#upgrading-from-datagouv_connector_)
 - 🚸(back) keep conversations when their project is deleted
 
+### Security
+
+- 🔒️(dependencies) upgrade parse5 to 8.1.1 (CVE-2026-133245)
+
 ### Fixed
 
 - 🐛(helm) show system check errors in the migrate job instead of

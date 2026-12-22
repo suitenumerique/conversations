@@ -53,6 +53,7 @@
     "@posthog/core": "1.69.2",
     "@posthog/types": "1.427.1",
     "cross-spawn": "7.1.2",
+    "parse5": "8.1.1",
     "vite": "8.3.8"
   }
 }
