@@ -7,11 +7,12 @@ import { Globe, Plus, Upload } from '@gouvfr-lasuite/ui-components/icons';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import DatagouvIcon from '@/assets/icons/uikit-custom/datagouv.svg?react';
 import { Box, Icon, Text } from '@/components';
+import type { ConnectorConfig } from '@/core/config/api/useConfig';
 import { useCunninghamTheme } from '@/cunningham';
 import { LLMModel } from '@/features/chat/api/useLLMConfiguration';
 
+import { ConnectorIcon } from './ConnectorIcon';
 import { ModelSelector } from './ModelSelector';
 import { SendButton } from './SendButton';
 
@@ -26,16 +27,16 @@ interface InputChatActionsProps {
   isMobile: boolean;
   /** Whether web search is forced/active */
   forceWebSearch: boolean;
-  /** Whether the DataGouv connector is available to this user */
-  datagouvEnabled: boolean;
-  /** Whether the DataGouv connector is forced for the next message */
-  forceDatagouv: boolean;
+  /** The connectors available to this user, in declaration order */
+  connectors: ConnectorConfig[];
+  /** Slugs of the connectors forced for the next message */
+  forcedConnectors: string[];
   /** Handler for attach button click */
   onAttachClick: () => void;
   /** Handler for web search toggle - if undefined, option is hidden */
   onWebSearchToggle?: () => void;
-  /** Handler for the DataGouv toggle - if undefined, option is hidden */
-  onDatagouvToggle?: () => void;
+  /** Handler for a connector's force toggle - if undefined, options are hidden */
+  onConnectorToggle?: (slug: string) => void;
   /** Handler for model selection - if undefined, selector is hidden */
   onModelSelect?: (model: LLMModel) => void;
   /** Currently selected model */
@@ -60,17 +61,27 @@ const STYLES = {
 
 const ACTIONS_OPACITY_CSS = 'opacity: 1;';
 
+// An active chip is filled, so what is on stands out from the menu button.
 const ACTIVE_CHIP_CSS = `
   .research-web-chip,
-  .datagouv-chip {
-    background-color: var(--c--contextuals--background--semantic--brand--secondary) !important;
-    color: var(--c--contextuals--content--semantic--brand--secondary) !important;
+  .connector-chip {
+    background-color: var(--c--contextuals--background--semantic--neutral--primary) !important;
+  }
+  .research-web-chip:hover:not(:disabled),
+  .connector-chip:hover:not(:disabled) {
+    background-color: var(--c--contextuals--background--semantic--neutral--primary-hover) !important;
+  }
+  .research-web-chip,
+  .research-web-chip *,
+  .connector-chip,
+  .connector-chip * {
+    color: var(--c--contextuals--content--semantic--neutral--on-neutral) !important;
   }
 `;
 
 /**
  * Action buttons for the chat input.
- * Includes: Attach/Web-search/DataGouv dropdown, Model selector, Send button.
+ * Includes: Attach/Web-search/connectors dropdown, Model selector, Send button.
  *
  * Memoized to prevent re-renders when parent updates but props haven't changed.
  */
@@ -81,11 +92,11 @@ export const InputChatActions = memo(
     isUploadingFiles,
     isMobile,
     forceWebSearch,
-    datagouvEnabled,
-    forceDatagouv,
+    connectors,
+    forcedConnectors,
     onAttachClick,
     onWebSearchToggle,
-    onDatagouvToggle,
+    onConnectorToggle,
     onModelSelect,
     selectedModel,
     status,
@@ -113,6 +124,7 @@ export const InputChatActions = memo(
           { type: 'separator' },
           {
             label: t('Research on the web'),
+            subText: t('Use for every message'),
             icon: <Icon icon={Globe} $theme="neutral" $variation="tertiary" />,
             isChecked: forceWebSearch,
             isDisabled: !webSearchEnabled || isUploadingFiles,
@@ -121,12 +133,14 @@ export const InputChatActions = memo(
         );
       }
 
-      // Hidden outside the beta cohort: no option, no way to force it.
-      if (datagouvEnabled && onDatagouvToggle) {
-        items.push(
-          { type: 'separator' },
-          {
-            label: 'DataGouv',
+      // Only the connectors available to this user: one outside its cohort
+      // has no option, so no way to force it.
+      if (onConnectorToggle && connectors.length > 0) {
+        items.push({ type: 'separator' });
+        for (const connector of connectors) {
+          items.push({
+            label: connector.name,
+            subText: t('Use for every message'),
             // Same 24px slot as the Material glyphs above, so labels align.
             icon: (
               <Box
@@ -136,14 +150,14 @@ export const InputChatActions = memo(
                 $theme="neutral"
                 $variation="tertiary"
               >
-                <DatagouvIcon width={16} height={16} />
+                <ConnectorIcon icon={connector.icon} />
               </Box>
             ),
-            isChecked: forceDatagouv,
+            isChecked: forcedConnectors.includes(connector.slug),
             isDisabled: isUploadingFiles,
-            callback: onDatagouvToggle,
-          },
-        );
+            callback: () => onConnectorToggle(connector.slug),
+          });
+        }
       }
 
       return items;
@@ -155,9 +169,9 @@ export const InputChatActions = memo(
       onWebSearchToggle,
       forceWebSearch,
       webSearchEnabled,
-      datagouvEnabled,
-      onDatagouvToggle,
-      forceDatagouv,
+      connectors,
+      onConnectorToggle,
+      forcedConnectors,
     ]);
 
     return (
@@ -213,37 +227,34 @@ export const InputChatActions = memo(
                 aria-label={t('Research on the web')}
                 aria-pressed={true}
                 className="c__button--neutral research-web-chip"
-                icon={
-                  <Icon icon={Globe} $theme="brand" $variation="tertiary" />
-                }
+                icon={<Icon icon={Globe} $size="1rem" />}
               >
-                <Text $theme="brand" $variation="tertiary">
-                  {isMobile ? t('Web') : t('Research on the web')}
-                </Text>
+                <Text>{isMobile ? t('Web') : t('Research on the web')}</Text>
               </Button>
             </Box>
           )}
 
-          {forceDatagouv && datagouvEnabled && onDatagouvToggle && (
-            <Box $css={ACTIVE_CHIP_CSS} $shrink="0">
-              <Button
-                size="nano"
-                color="brand"
-                variant="tertiary"
-                type="button"
-                disabled={isUploadingFiles}
-                onClick={onDatagouvToggle}
-                aria-label="DataGouv"
-                aria-pressed={true}
-                className="c__button--neutral datagouv-chip"
-                icon={<DatagouvIcon width={16} height={16} />}
-              >
-                <Text $theme="brand" $variation="tertiary">
-                  {isMobile ? 'Data' : 'DataGouv'}
-                </Text>
-              </Button>
-            </Box>
-          )}
+          {onConnectorToggle &&
+            connectors
+              .filter((connector) => forcedConnectors.includes(connector.slug))
+              .map((connector) => (
+                <Box key={connector.slug} $css={ACTIVE_CHIP_CSS} $shrink="0">
+                  <Button
+                    size="nano"
+                    color="brand"
+                    variant="tertiary"
+                    type="button"
+                    disabled={isUploadingFiles}
+                    onClick={() => onConnectorToggle(connector.slug)}
+                    aria-label={connector.name}
+                    aria-pressed={true}
+                    className="c__button--neutral connector-chip"
+                    icon={<ConnectorIcon icon={connector.icon} />}
+                  >
+                    <Text>{connector.name}</Text>
+                  </Button>
+                </Box>
+              ))}
         </Box>
 
         {/* Right side: Model selector + Send */}
