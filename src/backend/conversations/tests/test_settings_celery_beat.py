@@ -3,27 +3,32 @@
 import pytest
 from celery.schedules import crontab
 
+from chat.sharing_tasks import purge_expired_invitations_task
 from conversations.celery_settings import MODEL_HEALTH_POLL_PROVIDERS, crontab_from_string
 from conversations.settings import Base
 
 
-def test_default_beat_schedule_only_purges_tabular_results():
-    """By default only the purge of unread tabular results runs, every hour."""
+def test_default_beat_schedule_only_runs_the_purges():
+    """By default only the purges run: tabular results every hour, invitations every day."""
     schedule = Base().CELERY_BEAT_SCHEDULE
 
-    assert list(schedule) == ["purge-tabular-results"]
-    entry = schedule["purge-tabular-results"]
-    assert entry["task"] == "chat.tasks.purge_tabular_results_task"
-    assert entry["schedule"] == crontab(minute="23")
+    assert list(schedule) == ["purge-tabular-results", "purge-expired-invitations"]
+    tabular = schedule["purge-tabular-results"]
+    assert tabular["task"] == "chat.tasks.purge_tabular_results_task"
+    assert tabular["schedule"] == crontab(minute="23")
+    invitations = schedule["purge-expired-invitations"]
+    assert invitations["task"] == purge_expired_invitations_task.name
+    assert invitations["schedule"] == crontab(minute="41", hour="3")
 
 
-def test_tabular_results_purge_can_be_disabled():
-    """An empty TABULAR_RESULTS_PURGE_CRON leaves the schedule empty."""
+def test_purges_can_be_disabled():
+    """Empty *_PURGE_CRON settings leave the schedule empty."""
 
     class TestSettings(Base):
         """Fake test settings with every periodic task off."""
 
         TABULAR_RESULTS_PURGE_CRON = ""
+        PROJECT_INVITATIONS_PURGE_CRON = ""
 
     assert not TestSettings().CELERY_BEAT_SCHEDULE
 
@@ -37,6 +42,7 @@ def test_model_health_poll_entry():
         MODEL_HEALTH_POLL_PROVIDER = "albert"
         MODEL_HEALTH_POLL_INTERVAL_SECONDS = 30
         TABULAR_RESULTS_PURGE_CRON = ""
+        PROJECT_INVITATIONS_PURGE_CRON = ""
 
     schedule = TestSettings().CELERY_BEAT_SCHEDULE
 
@@ -56,6 +62,7 @@ def test_deindex_entry_maps_cron_fields_to_crontab_kwargs():
 
         DEINDEX_INACTIVE_COLLECTIONS_CRON = "0 3 1 6 *"
         TABULAR_RESULTS_PURGE_CRON = ""
+        PROJECT_INVITATIONS_PURGE_CRON = ""
 
     schedule = TestSettings().CELERY_BEAT_SCHEDULE
 
@@ -74,6 +81,7 @@ def test_both_settings_produce_two_entries():
         MODEL_HEALTH_POLL_PROVIDER = "albert"
         DEINDEX_INACTIVE_COLLECTIONS_CRON = "0 2 * * *"
         TABULAR_RESULTS_PURGE_CRON = ""
+        PROJECT_INVITATIONS_PURGE_CRON = ""
 
     schedule = TestSettings().CELERY_BEAT_SCHEDULE
 

@@ -131,6 +131,11 @@ class CelerySettings:
     TABULAR_RESULTS_PURGE_CRON = values.Value(
         "23 * * * *", environ_name="TABULAR_RESULTS_PURGE_CRON", environ_prefix=None
     )
+    # Five-field cron string; empty disables the task. On by default: expired
+    # invitations hold the email of people without an account.
+    PROJECT_INVITATIONS_PURGE_CRON = values.Value(
+        "41 3 * * *", environ_name="PROJECT_INVITATIONS_PURGE_CRON", environ_prefix=None
+    )
 
     @property
     def CELERY_BROKER_TRANSPORT_OPTIONS(self):  # pylint: disable=invalid-name
@@ -143,7 +148,7 @@ class CelerySettings:
 
     @property
     def CELERY_BEAT_SCHEDULE(self):  # pylint: disable=invalid-name
-        """Beat schedule built from the MODEL_HEALTH_POLL_*, DEINDEX_* and TABULAR_* settings."""
+        """Beat schedule built from the MODEL_HEALTH_POLL_* and *_CRON settings."""
         schedule = {}
         if self.MODEL_HEALTH_POLL_PROVIDER:
             if self.MODEL_HEALTH_POLL_PROVIDER not in MODEL_HEALTH_POLL_PROVIDERS:
@@ -176,6 +181,13 @@ class CelerySettings:
                 "task": "chat.tasks.purge_tabular_results_task",
                 "schedule": crontab_from_string(
                     self.TABULAR_RESULTS_PURGE_CRON, "TABULAR_RESULTS_PURGE_CRON"
+                ),
+            }
+        if self.PROJECT_INVITATIONS_PURGE_CRON:
+            schedule["purge-expired-invitations"] = {
+                "task": "chat.sharing_tasks.purge_expired_invitations_task",
+                "schedule": crontab_from_string(
+                    self.PROJECT_INVITATIONS_PURGE_CRON, "PROJECT_INVITATIONS_PURGE_CRON"
                 ),
             }
         return schedule
