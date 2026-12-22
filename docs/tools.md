@@ -362,10 +362,16 @@ only to its cohort:
 | `name` | yes | Shown to the user and the model |
 | `url` | yes | Streamable-HTTP endpoint, `http` or `https` |
 | `tier` | yes | `internal`, `partner` or `untrusted`. Recorded, not enforced yet |
-| `instructions` | yes | When the model should use the tools. Never taken from the server |
+| `instructions` | yes | When the model should use the tools, in English. Never taken from the server |
 | `init_timeout` | no | Seconds to connect, default `5.0`, `0` for no limit |
 | `read_timeout` | no | Seconds per tool call, default `30.0`, `0` for no limit |
 | `feature_flag` | no | A `FEATURE_FLAGS` field gating the connector; absent for everyone |
+| `description` | no | Shown in Settings, one text per language: `{"en": "…", "fr": "…"}`. Falls back to `en` |
+| `icon` | no | A path served by the frontend (`/assets/connectors/…`) or an http(s) URL |
+
+Write `instructions` in English, like the rest of the system prompt they join.
+They are one string, sent to the model whatever the user's language. Only
+`description`, shown to the user, is given per language.
 
 An invalid declaration is refused whole, logged as
 `connector_declaration_refused`, and left out; the others keep working. When
@@ -400,6 +406,12 @@ These settings are no longer read. Declare data.gouv in the connectors file as
 above, **keeping the `datagouv` slug** so opt-ins, forcing and analytics still
 apply. The default file already does, so a deployment that mounts no file of its
 own keeps data.gouv for its cohort.
+
+### Listing connectors
+
+`GET /config/` lists the declared connectors for the UI (slug, name,
+description, icon, frontend flag name), never their URL. The frontend shows
+those whose flag is on.
 
 ### Forcing a connector
 

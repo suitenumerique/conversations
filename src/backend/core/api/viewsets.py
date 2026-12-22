@@ -14,9 +14,11 @@ from rest_framework.permissions import AllowAny
 
 from core import models, permissions
 from core.analytics import capture_event
+from core.feature_flags.helpers import frontend_feature_name
 from core.middleware import is_maintenance_active
 
 from chat.connectors.datagouv import DATAGOUV_SLUG
+from chat.connectors.registry import connector_definitions
 
 from . import serializers
 
@@ -195,7 +197,31 @@ class ConfigView(drf.views.APIView):
         # Expose Docs integration URL so the frontend can show/hide the "Edit in Docs" button
         dict_settings["DOCS_BASE_URL"] = settings.DOCS_BASE_URL
 
+        dict_settings["connectors"] = self._get_connectors()
+
         return drf.response.Response(dict_settings)
+
+    @staticmethod
+    def _get_connectors():
+        """The declared connectors, as the UI shows them: never the URL.
+
+        The endpoint is anonymous, so the cohort is left to the frontend, which
+        reads `feature_flag` like the other flags.
+        """
+        return [
+            {
+                "slug": definition.slug,
+                "name": definition.name,
+                "description": dict(definition.description) if definition.description else None,
+                "icon": definition.icon,
+                "feature_flag": (
+                    frontend_feature_name(definition.feature_flag)
+                    if definition.feature_flag
+                    else None
+                ),
+            }
+            for definition in connector_definitions()
+        ]
 
     def _load_theme_customization(self):
         if not settings.THEME_CUSTOMIZATION_FILE_PATH:

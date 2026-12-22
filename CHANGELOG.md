@@ -13,6 +13,7 @@ and this project adheres to
 - ✨(back) declare MCP connectors in a JSON file (MCP_CONNECTORS_FILE_PATH)
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 - ✨(back) fail the deployment on a bad connector declaration
+- ✨(back) declare a connector's description and icon, list connectors in /config/
 
 ### Changed
 
