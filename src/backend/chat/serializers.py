@@ -18,6 +18,7 @@ from core.models import User
 from chat import models, stream_chunks
 from chat.ai_sdk_types import UIMessage
 from chat.constants import IMAGE_MIME_PREFIX
+from chat.message_pages import DEFAULT_TURNS, MAX_TURNS, page_of_turns
 
 
 class ChatConversationSerializer(serializers.ModelSerializer):
@@ -341,6 +342,42 @@ class ChatProjectNestedSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "title", "icon"]
 
 
+class ConversationPageQuerySerializer(serializers.Serializer):  # pylint: disable=abstract-method
+    """Query parameters of the conversation retrieval."""
+
+    limit = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        max_value=MAX_TURNS,
+        help_text=(
+            "Number of latest turns to return. Without it, or when pagination is disabled,"
+            " every message is returned."
+        ),
+    )
+
+
+class ConversationMessagesQuerySerializer(serializers.Serializer):  # pylint: disable=abstract-method
+    """Query parameters of the older messages of a conversation."""
+
+    before = serializers.CharField(
+        help_text="Id of the oldest message already loaded: the page ends just before it.",
+    )
+    limit = serializers.IntegerField(
+        required=False,
+        default=DEFAULT_TURNS,
+        min_value=1,
+        max_value=MAX_TURNS,
+        help_text="Number of turns to return.",
+    )
+
+
+class ConversationMessagesSerializer(serializers.Serializer):  # pylint: disable=abstract-method
+    """A page of older messages."""
+
+    messages = SchemaField(schema=list[UIMessage])
+    has_more = serializers.BooleanField(help_text="True when older messages exist.")
+
+
 class ChatConversationRetrieveSerializer(ChatConversationSerializer):
     """Retrieve view: nest project as {id, title, icon} instead of the bare id.
 
@@ -353,6 +390,9 @@ class ChatConversationRetrieveSerializer(ChatConversationSerializer):
     two fields below exist only here: a turn in flight, or one cut short, is
     something you see when you open a conversation, not something the list
     needs to know.
+
+    With a `message_limit` in the context, only the latest stored turns are
+    returned, and `has_more` says whether older ones exist.
     """
 
     project = ChatProjectNestedSerializer(read_only=True)
@@ -371,10 +411,16 @@ class ChatConversationRetrieveSerializer(ChatConversationSerializer):
             " than call it lost."
         ),
     )
+    has_more = serializers.SerializerMethodField(
+        help_text="True when `messages` leaves out older messages.",
+    )
 
     class Meta(ChatConversationSerializer.Meta):  # pylint: disable=missing-class-docstring
-        fields = ChatConversationSerializer.Meta.fields + ["is_streaming"]
-        read_only_fields = ChatConversationSerializer.Meta.read_only_fields + ["is_streaming"]
+        fields = ChatConversationSerializer.Meta.fields + ["is_streaming", "has_more"]
+        read_only_fields = ChatConversationSerializer.Meta.read_only_fields + [
+            "is_streaming",
+            "has_more",
+        ]
 
     @staticmethod
     def _chunks(obj):
@@ -388,10 +434,17 @@ class ChatConversationRetrieveSerializer(ChatConversationSerializer):
             stream_chunks.describe(obj, obj.cached_stream_chunks)
         return obj.cached_stream_chunks
 
+    def _stored_page(self, obj):
+        """The stored messages to return, and whether older ones exist."""
+        limit = self.context.get("message_limit")
+        if limit is None:
+            return list(obj.messages), False
+        return page_of_turns(obj.messages, limit)
+
     @extend_schema_field(SchemaField(schema=list[UIMessage]))
     def get_messages(self, obj):
         """Stored messages, plus the turn the chunks describe if one is pending."""
-        messages = list(obj.messages)
+        messages, _has_more = self._stored_page(obj)
         messages.extend(stream_chunks.interrupted_messages(self._chunks(obj)))
         return [message.model_dump(mode="json") for message in messages]
 
@@ -399,6 +452,11 @@ class ChatConversationRetrieveSerializer(ChatConversationSerializer):
     def get_is_streaming(self, obj) -> bool:
         """True while a turn keeps appending chunks for this conversation."""
         return stream_chunks.is_live(self._chunks(obj))
+
+    @extend_schema_field(serializers.BooleanField)
+    def get_has_more(self, obj) -> bool:
+        """True when stored messages older than the returned ones exist."""
+        return self._stored_page(obj)[1]
 
 
 class ChatConversationListSerializer(serializers.ModelSerializer):

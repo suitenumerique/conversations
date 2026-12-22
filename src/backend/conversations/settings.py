@@ -724,6 +724,14 @@ class Base(
         environ_name="CONVERSATION_SUMMARY_MAX_TOKENS",
         environ_prefix=None,
     )
+    # Temporary switch: remove it once pagination has proven stable in production.
+    # When off, the `limit` of a conversation retrieval is ignored and every message
+    # is returned.
+    CONVERSATION_PAGINATION_ENABLED = values.BooleanValue(
+        default=False,
+        environ_name="CONVERSATION_PAGINATION_ENABLED",
+        environ_prefix=None,
+    )
 
     # These settings are default values used in the default LLM_CONFIGURATIONS
     # They allow a deployment with only one model without a specific configuration file
