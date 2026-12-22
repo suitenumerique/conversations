@@ -10,7 +10,7 @@
 
 Only `id` and `question` are required. The optional fields each serve one eval, which
 scores only the questions that have them: `document` (the gold file name in
-`documents/`), `expected_answer`, `expected_span` (quoted from the gold document)
+`documents/`), `expected_answer`, `expected_spans` (quoted from the gold document)
 and `type`. New evals add optional fields, so
 `format_version` changes only when a dataset must be rewritten.
 """
@@ -21,7 +21,8 @@ from pathlib import Path
 
 FORMAT_VERSION = 1
 EXAMPLE = Path(__file__).parent / "example"
-_FIELDS = ("id", "question", "document", "expected_answer", "expected_span", "type")
+_TEXT_FIELDS = ("id", "question", "document", "expected_answer", "type")
+_FIELDS = (*_TEXT_FIELDS, "expected_spans")
 
 
 class DatasetError(ValueError):
@@ -41,7 +42,7 @@ class Question:
     question: str
     document: str | None = None
     expected_answer: str | None = None
-    expected_span: str | None = None
+    expected_spans: tuple[str, ...] | None = None
     type: str | None = None
 
 
@@ -101,8 +102,8 @@ def _check_document(fields: dict, number: int, documents: list[str]) -> None:
     if document is not None and document not in documents:
         raise DatasetError(f"questions.jsonl line {number}: {document} is not a file of documents/")
     # It is looked up in the parsed gold document.
-    if fields.get("expected_span") and document is None:
-        raise DatasetError(f"questions.jsonl line {number}: expected_span needs a document")
+    if fields.get("expected_spans") and document is None:
+        raise DatasetError(f"questions.jsonl line {number}: expected_spans needs a document")
 
 
 def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], set[str]]:
@@ -123,9 +124,16 @@ def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], s
         for required in ("id", "question"):
             if not fields.get(required):
                 raise DatasetError(f"questions.jsonl line {number}: missing {required}")
-        for key in _FIELDS:
+        for key in _TEXT_FIELDS:
             if fields.get(key) is not None and not isinstance(fields[key], str):
                 raise DatasetError(f"questions.jsonl line {number}: {key} must be a string")
+        spans = fields.get("expected_spans")
+        if spans is not None and not (
+            isinstance(spans, list) and all(isinstance(span, str) for span in spans)
+        ):
+            raise DatasetError(
+                f"questions.jsonl line {number}: expected_spans must be a list of strings"
+            )
         # The overall row of the metrics.
         if fields.get("type") == "all":
             raise DatasetError(f"questions.jsonl line {number}: type all is reserved")
@@ -134,7 +142,8 @@ def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], s
         ids.add(fields["id"])
         _check_document(fields, number, documents)
         unknown |= fields.keys() - set(_FIELDS)
-        questions.append(Question(**{key: fields.get(key) for key in _FIELDS}))
+        values = {key: fields.get(key) for key in _TEXT_FIELDS}
+        questions.append(Question(**values, expected_spans=tuple(spans) if spans else None))
     return questions, unknown
 
 

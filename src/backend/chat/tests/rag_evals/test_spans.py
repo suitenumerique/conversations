@@ -1,4 +1,4 @@
-"""Tests for scoring the expected span of a question on the chunks the agent got."""
+"""Tests for scoring the expected spans of a question on the chunks the agent got."""
 
 import pytest
 
@@ -35,7 +35,8 @@ def _search(*chunks):
 def _spans(tmp_path, **expected):
     (tmp_path / "b3.md.md").write_text(PARSED)
     questions = [
-        Question(name, "?", document="b3.md", expected_span=span) for name, span in expected.items()
+        Question(name, "?", document="b3.md", expected_spans=(span,))
+        for name, span in expected.items()
     ]
     return load_spans(questions, tmp_path)
 
@@ -106,7 +107,7 @@ def test_a_long_span_is_held_by_the_chunks_it_is_cut_into(tmp_path):
         "complète."
     )
     (tmp_path / "guide.md.md").write_text(f"# Sauvegarde\n\n{span}\n")
-    question = Question("backup", "?", document="guide.md", expected_span=span)
+    question = Question("backup", "?", document="guide.md", expected_spans=(span,))
     off_topic = ("Il faut aussi nommer un responsable de la sécurité.", 0.9)
     cut = [
         ("Les sauvegardes doivent être chiffrées, testées chaque mois,", 0.7),
@@ -130,7 +131,28 @@ def test_a_span_matches_through_links_and_wrapped_hyphens(tmp_path):
         "q",
         "?",
         document="doc.md",
-        expected_span="Le service est gratuit pour le certificat de non-gage en ligne.",
+        expected_spans=("Le service est gratuit pour le certificat de non-gage en ligne.",),
     )
 
     assert load_spans([question], tmp_path)["q"].parsed == 1.0
+
+
+def test_several_spans_are_all_needed(tmp_path):
+    """The recall is the share of all the spans' words found, a chunk holding any one of
+    them is relevant, and a span the parser lost leaves only parsed, so that the other
+    span alone does not score full recall."""
+    (tmp_path / "b3.md.md").write_text(PARSED)
+    validity = "La loi ne prévoit pas de durée de validité pour l'extrait de casier judiciaire."
+    lost = "Le bulletin est délivré par le service du casier judiciaire national à Nantes."
+    question = Question("q", "?", document="b3.md", expected_spans=(validity, "Il est gratuit."))
+    both = load_spans(
+        [question, Question("lost", "?", "b3.md", expected_spans=(validity, lost))], tmp_path
+    )
+    off_topic = ("## Sommaire", 0.9)
+
+    scores = span_scores(both["q"], [_search(off_topic, ("Il est gratuit.", 0.5))])
+
+    # The validity span (15 words) has 11 runs of 5 words, the price span 1 run of 3.
+    assert scores["span_recall"] == pytest.approx(1 / 12)
+    assert (scores["span_mrr"], scores["relevant_score"]) == (0.5, 0.5)
+    assert span_scores(both["lost"], [_search((validity, 0.5))]) == {"parsed": 0.0}

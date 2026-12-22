@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 
-# Below this share of its expected span, a chunk does not hold it.
+# Below this share of an expected span, a chunk does not hold it.
 MIN_SHARE = 0.5
 
 
@@ -26,7 +26,7 @@ class QuestionResult:  # pylint: disable=too-many-instance-attributes
     answered without searching (`agent_searched` False), has no rank scores: whether the
     agent searches does not depend on the search settings.
     `verdicts` are the answer's, those that apply to the question. `span` holds the
-    scores of its expected span, if any.
+    scores of its expected spans, if any.
     """
 
     question_id: str
@@ -43,8 +43,8 @@ class QuestionResult:  # pylint: disable=too-many-instance-attributes
 def question_scores(result: QuestionResult) -> dict[str, float]:
     """hit@k for each k and the reciprocal rank of the first gold chunk in the first search,
     whether any search found the gold document, the span scores and the verdicts that
-    apply. A correct answer whose span the searches did not return is
-    `correct_without_span`: from memory or from another span."""
+    apply. A correct answer whose spans the searches did not return is
+    `correct_without_span`: from memory or from another passage."""
     verdicts = {name: float(verdict) for name, verdict in result.verdicts.items()}
     verdicts |= result.span
     if "span_recall" in result.span and "correct" in result.verdicts:

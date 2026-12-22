@@ -1,6 +1,6 @@
-"""Score whether the agent's searches returned the span that answers a question.
+"""Score whether the agent's searches returned the spans that answer a question.
 
-The expected span is text quoted from the gold document, not chunk ids, so it stays
+An expected span is text quoted from the gold document, not chunk ids, so it stays
 valid when the chunking changes. It is compared as runs of words, without case, accents,
 markup or hyphenation: what parsing and chunking change. Runs also found elsewhere in
 the document, such as a heading repeated in the table of contents, are left out: a chunk
@@ -27,11 +27,18 @@ type Run = tuple[str, ...]
 
 @dataclass(frozen=True)
 class Span:
-    """The runs of `size` words of a question's expected span found once in its parsed
-    document, and the share of the span's runs found there at all."""
+    """The runs of `size` words of one expected span found once in its parsed document."""
 
     runs: frozenset[Run]
     size: int
+
+
+@dataclass(frozen=True)
+class ExpectedSpans:
+    """A question's expected spans, all needed to answer, and the lowest share of a
+    span's runs found in its parsed document: a lost span is not retrieved."""
+
+    spans: tuple[Span, ...]
     parsed: float
 
 
@@ -48,13 +55,13 @@ def _runs(text: str, size: int) -> Counter[Run]:
     return Counter(tuple(words[start : start + size]) for start in range(len(words) - size + 1))
 
 
-def load_spans(questions: list[Question], parsed_dir: Path) -> dict[str, Span]:
-    """The span of each question with an expected span, by id, looked up in its
+def load_spans(questions: list[Question], parsed_dir: Path) -> dict[str, ExpectedSpans]:
+    """The expected spans of each question that has some, by id, looked up in its
     document's Markdown in `parsed_dir`."""
     documents: dict[str, str] = {}
-    spans = {}
+    loaded = {}
     for question in questions:
-        if not question.expected_span:
+        if not question.expected_spans:
             continue
         if question.document not in documents:
             path = parsed_dir / f"{question.document}.md"
@@ -66,48 +73,64 @@ def load_spans(questions: list[Question], parsed_dir: Path) -> dict[str, Span]:
                     f"{path} is missing: index the dataset again under another --index-name "
                     "and run with that name"
                 ) from error
-        size = min(RUN_WORDS, len(_words(question.expected_span)))
-        if not size:
-            continue
-        expected = set(_runs(question.expected_span, size))
-        in_document = _runs(documents[question.document], size)
-        quoted = {run for run in expected if run in in_document}
-        spans[question.id] = Span(
-            runs=frozenset(run for run in quoted if in_document[run] == 1),
-            size=size,
-            parsed=len(quoted) / len(expected),
+        spans, shares = [], []
+        for text in question.expected_spans:
+            size = min(RUN_WORDS, len(_words(text)))
+            if not size:
+                continue
+            expected = set(_runs(text, size))
+            in_document = _runs(documents[question.document], size)
+            quoted = {run for run in expected if run in in_document}
+            spans.append(Span(frozenset(run for run in quoted if in_document[run] == 1), size))
+            shares.append(len(quoted) / len(expected))
+        if shares:
+            loaded[question.id] = ExpectedSpans(tuple(spans), min(shares))
+    return loaded
+
+
+def _match(spans: list[Span], content: str) -> tuple[list[set[Run]], bool]:
+    """The runs of each span in a chunk, and whether the chunk holds one of the spans: it
+    has most of the span, or most of the chunk is the span (a long span is cut into
+    chunks that each have little of it)."""
+    found, holds = [], False
+    for span in spans:
+        runs = set(_runs(content, span.size))
+        shared = span.runs & runs
+        found.append(shared)
+        holds |= (
+            len(shared) >= MIN_SHARE * len(span.runs) or len(shared) >= MIN_SHARE * len(runs) > 0
         )
-    return spans
+    return found, holds
 
 
-def span_scores(span: Span, searches: list["Search"]) -> dict[str, float]:
-    """`parsed`, then, for a span found in the parsed document, `span_recall@k` (the
-    share of the span in the first k chunks of the first search), `span_recall` (in
-    any chunk), `span_mrr` (1 / rank of the first chunk holding it in the first search),
-    and the Albert scores of the best chunk holding it and of the best other chunk of the
-    first search. A chunk holds the span when it has most of the span, or when most
-    of the chunk is the span: a long span is cut into chunks that each have little
-    of it."""
-    scores = {"parsed": span.parsed}
-    # The parser lost it, or it is not quoted from the document; or nothing was searched.
-    if span.parsed < MIN_SHARE or not span.runs or not searches:
+def _recall(spans: list[Span], chunks: list[list[set[Run]]]) -> float:
+    """The share of the runs of all the spans found in `chunks`."""
+    found = sum(
+        len(set().union(*(chunk[index] for chunk in chunks))) for index in range(len(spans))
+    )
+    return found / sum(len(span.runs) for span in spans)
+
+
+def span_scores(expected: ExpectedSpans, searches: list["Search"]) -> dict[str, float]:
+    """`parsed`, then, for spans found in the parsed document, `span_recall@k` (the share
+    of the spans in the first k chunks of the first search), `span_recall` (in any
+    chunk), `span_mrr` (1 / rank of the first chunk holding a span in the first search),
+    and the Albert scores of the best chunk holding a span and of the best other chunk
+    of the first search."""
+    scores = {"parsed": expected.parsed}
+    spans = [span for span in expected.spans if span.runs]
+    # The parser lost them, or they are not quoted from the document; or nothing was searched.
+    if expected.parsed < MIN_SHARE or not spans or not searches:
         return scores
-    chunk_runs = [
-        [set(_runs(content, span.size)) for content in search.contents] for search in searches
-    ]
-    found = [[span.runs & runs for runs in search] for search in chunk_runs]
-    first = found[0] if found else []
+    chunks = [[_match(spans, content) for content in search.contents] for search in searches]
+    first = chunks[0]
     for k in ks():
-        scores[f"span_recall@{k}"] = len(set().union(*first[:k])) / len(span.runs)
-    every_chunk = [chunk for search in found for chunk in search]
-    scores["span_recall"] = len(set().union(*every_chunk)) / len(span.runs)
-    holds = [
-        len(chunk) >= MIN_SHARE * len(span.runs) or len(chunk) >= MIN_SHARE * len(runs) > 0
-        for chunk, runs in zip(first, chunk_runs[0] if chunk_runs else [], strict=True)
-    ]
+        scores[f"span_recall@{k}"] = _recall(spans, [found for found, _ in first[:k]])
+    scores["span_recall"] = _recall(spans, [found for search in chunks for found, _ in search])
+    holds = [held for _, held in first]
     rank = next((position for position, held in enumerate(holds, 1) if held), None)
     scores["span_mrr"] = 1 / rank if rank else 0.0
-    first_scores = searches[0].scores if searches else []
+    first_scores = searches[0].scores
     relevant = [score for score, held in zip(first_scores, holds, strict=True) if held]
     irrelevant = [score for score, held in zip(first_scores, holds, strict=True) if not held]
     if relevant:

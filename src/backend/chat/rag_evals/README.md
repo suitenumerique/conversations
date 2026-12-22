@@ -44,7 +44,7 @@ my-dataset/
 Each line of `questions.jsonl` is a JSON object:
 
 ```json
-{"id": "b3-prix", "question": "Combien coûte un extrait de casier judiciaire (bulletin n°3) ?", "document": "casier-judiciaire-bulletin-3.md", "expected_answer": "Il est gratuit.", "expected_span": "Vous pouvez l'obtenir gratuitement.", "type": "Usuelle"}
+{"id": "b3-prix", "question": "Combien coûte un extrait de casier judiciaire (bulletin n°3) ?", "document": "casier-judiciaire-bulletin-3.md", "expected_answer": "Il est gratuit.", "expected_spans": ["Vous pouvez l'obtenir gratuitement."], "type": "Usuelle"}
 ```
 
 | Field | Required | Used for |
@@ -53,10 +53,10 @@ Each line of `questions.jsonl` is a JSON object:
 | `question` | yes | what the agent is asked |
 | `document` | no | the file in `documents/` that answers it: retrieval scores |
 | `expected_answer` | no | the key facts of a right answer: the `correct` and `memory_correct` verdicts |
-| `expected_span` | no | one excerpt of `document`, copied word for word, that supports the answer (not the answer itself): span scores (needs `document`) |
+| `expected_spans` | no | the excerpts of `document`, each copied word for word, that the answer needs (not the answer itself): span scores (needs `document`) |
 | `type` | no | a row of scores per type (any name but `all`) |
 
-All fields are strings. Each score uses only the questions that have its fields. Unknown fields are ignored with a warning. The dataset `name` (default: the folder's name) and `--index-name` are plain file names, without `/`. Documents no question points to are indexed too: they make the search harder, as in a real conversation. See [`example/`](example/) for a complete dataset.
+All fields are strings, except `expected_spans`, a list of strings. Each score uses only the questions that have its fields. Unknown fields are ignored with a warning. The dataset `name` (default: the folder's name) and `--index-name` are plain file names, without `/`. Documents no question points to are indexed too: they make the search harder, as in a real conversation. See [`example/`](example/) for a complete dataset.
 
 Then pass its path (absolute, or relative to the repository root); `make` mounts it in Docker as `/rag-eval-dataset`, so the paths printed under `/rag-eval-dataset/` are in your folder:
 
@@ -96,11 +96,11 @@ Start with these:
 | --- | --- |
 | `found` | Did any search return a chunk of the right document? |
 | `hit@4` | Was it in the 4 chunks of the agent's first search? |
-| `span_recall@4` | How much of the expected span was in those chunks, from 0 to 1? |
+| `span_recall@4` | How much of the expected spans was in those chunks, from 0 to 1? |
 | `correct` | Does the answer give the expected key facts? |
 | `memory_correct` | Is the answer without documents correct too? If it is close to `correct`, compare the answers question by question: the model may already know the dataset. |
 | `no_search` | How often did the agent answer without searching? |
-| `correct_without_span` | How often was the answer correct though the searches missed the expected span? It came from memory or from another passage: `memory_correct` tells them apart. |
+| `correct_without_span` | How often was the answer correct though the searches missed the expected spans? It came from memory or from another passage: compare with `memory_correct`. |
 
 The answers file has every answer, search query, chunk and judge's reason: read some before trusting the figures.
 
@@ -144,13 +144,13 @@ Each metric is a mean over the questions it applies to, overall and per question
 - **faithful**: every claim comes from the returned chunks; naming a listed document as the source is fine. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is yes or no per answer, unlike the RAGAS faithfulness (share of supported claims).
 - **memory_correct**: the answer without documents is correct.
 
-#### Expected span
+#### Expected spans
 
 These scores check that the search returned the passage that answers, not only a chunk of the right document. They are printed in a second table.
 
 How a chunk is compared with the span:
 
-1. The span is split into every group of 5 words in a row. "You can find the Eiffel Tower in Paris" has 8 words, so 4 groups:
+1. The span is split into every group of 5 words in a row (a shorter span is one group). "You can find the Eiffel Tower in Paris" has 8 words, so 4 groups:
    - you can find the eiffel
    - can find the eiffel tower
    - find the eiffel tower in
@@ -165,14 +165,16 @@ Groups of 5 words are long enough not to match common phrases by chance. The cos
 
 The score counts text, not the answer: "…you can find the Eiffel" gets 0.25 without "Paris". So keep a span to the sentence that states the answer; whether the answer is right is `correct`'s job.
 
-A chunk *holds* the span when it has at least half of the span's groups, or when at least half of the chunk is span text (a long span spread over several chunks).
+A chunk *holds* a span when it has at least half of the span's groups, or when at least half of the chunk is span text (a long span spread over several chunks).
 
-- **parsed**: share of the span found in the parsed document. Below 0.5, the parser lost it or it is not copied word for word: the question gets no other span score. Neither does a question answered without a search.
-- **span_recall@k**: share of the span in the first k chunks of the first search (k as for `hit@k`), from 0 to 1. This is span-level recall, as [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k, which counts whole documents. Hence "span", not "passage": in IR, a passage is a whole retrieval unit.
+With several spans, the answer needs them all: their groups are pooled, so a span of 20 words weighs more than one of 6. A chunk holding any of them is relevant.
+
+- **parsed**: share of the span found in the parsed document, the lowest of its spans. Below 0.5, the parser lost it or it is not copied word for word: the question gets no other span score. Neither does a question answered without a search.
+- **span_recall@k**: share of the spans in the first k chunks of the first search (k as for `hit@k`), from 0 to 1. This is span-level recall, as [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k, which counts whole documents. Hence "span", not "passage": in IR, a passage is a whole retrieval unit.
 - **span_recall**: the same over every chunk of every search.
-- **span_mrr**: mean of 1 / rank of the first chunk holding the span in the first search, 0 past the chunks it returns. When one chunk holds the span, it equals the RAGAS context precision.
-- **relevant_score**, **irrelevant_score**: Albert's score of the best chunk holding the span, and of the best other chunk, in the first search. Compare them within one search method only. Each is averaged over the questions that have it, so their gap is not a per-question margin.
-- **correct_without_span**: the answer is correct though the searches returned less than half of the span: from memory or from another passage.
+- **span_mrr**: mean of 1 / rank of the first chunk holding a span in the first search, 0 past the chunks it returns. When one chunk holds a span, it equals the RAGAS context precision.
+- **relevant_score**, **irrelevant_score**: Albert's score of the best chunk holding a span, and of the best other chunk, in the first search. Compare them within one search method only. Each is averaged over the questions that have it, so their gap is not a per-question margin.
+- **correct_without_span**: the answer is correct though the searches returned less than half of the spans: from memory or from another passage.
 
 ### Outputs
 

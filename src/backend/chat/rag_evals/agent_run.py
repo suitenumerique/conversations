@@ -40,7 +40,7 @@ from chat.models import ChatConversationAttachment
 from chat.rag_evals.dataset import Dataset, Question
 from chat.rag_evals.indexing import IndexState
 from chat.rag_evals.metrics import QuestionResult
-from chat.rag_evals.spans import Span, span_scores
+from chat.rag_evals.spans import ExpectedSpans, span_scores
 from chat.rag_evals.storage import git_meta
 from chat.tools.descriptions import DOCUMENT_SUMMARIZE_SYSTEM_PROMPT
 from chat.tools.document_search_rag import add_document_rag_search_tool
@@ -368,8 +368,8 @@ async def run_questions(
     return runs, failures
 
 
-def to_question_result(run: QuestionRun, span: Span | None = None) -> QuestionResult:
-    """The run's retrieval as the eval scores it, its expected span's scores, and its
+def to_question_result(run: QuestionRun, spans: ExpectedSpans | None = None) -> QuestionResult:
+    """The run's retrieval as the eval scores it, its expected spans' scores, and its
     verdicts, without any text."""
     refs = [ref for search in run.searches for ref in search.refs]
     first_search = len(run.searches[0].refs) if run.searches else 0
@@ -382,7 +382,7 @@ def to_question_result(run: QuestionRun, span: Span | None = None) -> QuestionRe
         agent_searched=bool(run.searches),
         verdicts=run.verdicts,
         first_search=first_search,
-        span=span_scores(span, run.searches) if span else {},
+        span=span_scores(spans, run.searches) if spans else {},
     )
 
 
