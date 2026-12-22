@@ -17,7 +17,6 @@ from core.analytics import capture_event
 from core.feature_flags.helpers import frontend_feature_name
 from core.middleware import is_maintenance_active
 
-from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.registry import connector_definitions
 
 from . import serializers
@@ -119,17 +118,15 @@ class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
     pagination_class = None
 
     def perform_update(self, serializer):
-        """Save, then report a connector opt-in that actually changed."""
-        was_enabled = serializer.instance.allow_datagouv_connector
+        """Save, then report each connector opt-in that changed."""
+        before = set(serializer.instance.allowed_connectors or [])
         user = serializer.save()
-        if user.allow_datagouv_connector != was_enabled:
+        after = set(user.allowed_connectors or [])
+        for slug in sorted(before ^ after):
             capture_event(
                 "connector_toggled",
                 user.pk,
-                properties={
-                    "connector_id": DATAGOUV_SLUG,
-                    "enabled": user.allow_datagouv_connector,
-                },
+                properties={"connector_id": slug, "enabled": slug in after},
             )
 
     @drf.decorators.action(

@@ -10,6 +10,14 @@ from core.api import serializers
 
 pytestmark = pytest.mark.django_db
 
+OTHER_CONNECTOR = {
+    "slug": "other",
+    "name": "Other",
+    "url": "https://other.example/mcp",
+    "tier": "partner",
+    "instructions": "Use the Other tools for other things.",
+}
+
 
 @pytest.fixture(autouse=True, scope="function")
 def reset_user_model():
@@ -61,7 +69,7 @@ def test_api_users_retrieve_me_authenticated():
     assert response.json() == {
         "id": str(user.id),
         "allow_conversation_analytics": user.allow_conversation_analytics,
-        "allow_datagouv_connector": user.allow_datagouv_connector,
+        "allowed_connectors": user.allowed_connectors,
         "allow_smart_web_search": user.allow_smart_web_search,
         "email": user.email,
         "full_name": user.full_name,
@@ -171,12 +179,13 @@ def test_api_users_update_anonymous():
         assert value == old_user_values[key]
 
 
-def test_api_users_update_authenticated_self():
+def test_api_users_update_authenticated_self(declare_connectors):
     """
     Authenticated users should be able to update their own user but only "language",
     "allow_conversation_analytics", "allow_smart_web_search" and "timezone" fields.
     """
     user = factories.UserFactory()
+    declare_connectors([OTHER_CONNECTOR])
 
     client = APIClient()
     client.force_login(user)
@@ -186,7 +195,7 @@ def test_api_users_update_authenticated_self():
         serializers.UserSerializer(
             instance=factories.UserFactory(
                 allow_conversation_analytics=not user.allow_conversation_analytics,
-                allow_datagouv_connector=not user.allow_datagouv_connector,
+                allowed_connectors=["other"],
                 allow_smart_web_search=not user.allow_smart_web_search,
             )
         ).data
@@ -204,7 +213,7 @@ def test_api_users_update_authenticated_self():
     for key, value in user_values.items():
         if key in [
             "allow_conversation_analytics",
-            "allow_datagouv_connector",
+            "allowed_connectors",
             "allow_smart_web_search",
             "language",
             "timezone",
@@ -260,12 +269,13 @@ def test_api_users_patch_anonymous():
         assert value == old_user_values[key]
 
 
-def test_api_users_patch_authenticated_self():
+def test_api_users_patch_authenticated_self(declare_connectors):
     """
     Authenticated users should be able to patch their own user but only "language",
     "allow_conversation_analytics", "allow_smart_web_search" and "timezone" fields.
     """
     user = factories.UserFactory()
+    declare_connectors([OTHER_CONNECTOR])
 
     client = APIClient()
     client.force_login(user)
@@ -275,7 +285,7 @@ def test_api_users_patch_authenticated_self():
         serializers.UserSerializer(
             instance=factories.UserFactory(
                 allow_conversation_analytics=not user.allow_conversation_analytics,
-                allow_datagouv_connector=not user.allow_datagouv_connector,
+                allowed_connectors=["other"],
                 allow_smart_web_search=not user.allow_smart_web_search,
             )
         ).data
@@ -294,7 +304,7 @@ def test_api_users_patch_authenticated_self():
     for key, value in user_values.items():
         if key in [
             "allow_conversation_analytics",
-            "allow_datagouv_connector",
+            "allowed_connectors",
             "allow_smart_web_search",
             "language",
             "timezone",

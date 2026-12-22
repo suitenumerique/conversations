@@ -16,6 +16,7 @@ and this project adheres to
 - ✨(back) declare a connector's description and icon, list connectors in /config/
 - ✨(back) force any declared connector, by slug
 - ✨(front) force any declared connector from the chat input
+- ✨(back) switch any declared connector on in Settings, by slug
 
 ### Changed
 
@@ -27,6 +28,8 @@ and this project adheres to
 ### Removed
 
 - 🔥(back) the `force_datagouv` parameter: use `force_connectors`
+- 🔥(back) `User.allow_datagouv_connector`: use `allowed_connectors`. The
+  migration carries opt-ins over as `datagouv`
 - 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in the
   connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
