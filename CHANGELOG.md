@@ -14,6 +14,8 @@ and this project adheres to
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 - ✨(back) fail the deployment on a bad connector declaration
 - ✨(back) declare a connector's description and icon, list connectors in /config/
+- ✨(back) force any declared connector, by slug
+- ✨(front) force any declared connector from the chat input
 
 ### Changed
 
@@ -24,6 +26,7 @@ and this project adheres to
 
 ### Removed
 
+- 🔥(back) the `force_datagouv` parameter: use `force_connectors`
 - 🔥(back) DATAGOUV_CONNECTOR_* settings: declare data.gouv in the
   connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)

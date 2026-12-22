@@ -3,6 +3,8 @@ Unit tests for the ChatConversationRequestSerializer,
 covering validation of chat conversation request data.
 """
 
+from django.http import QueryDict
+
 import pytest
 from rest_framework.exceptions import ErrorDetail
 
@@ -37,7 +39,7 @@ def test_chat_conversation_request_serializer_default():
     assert serializer.is_valid()
     assert serializer.validated_data == {
         "force_web_search": False,
-        "force_datagouv": False,
+        "force_connectors": [],
         "model_hrid": None,
     }
 
@@ -68,23 +70,24 @@ def test_chat_conversation_request_serializer_force_web_search_invalid():
     }
 
 
-@pytest.mark.parametrize("force_datagouv", [True, False])
-def test_chat_conversation_request_serializer_force_datagouv_valid(force_datagouv):
-    """The serializer accepts valid boolean values for force_datagouv."""
+def test_chat_conversation_request_serializer_force_connectors_from_query_params():
+    """One query parameter per forced connector."""
     serializer = serializers.ChatConversationRequestSerializer(
-        data={"force_datagouv": force_datagouv}
+        data=QueryDict("force_connectors=datagouv&force_connectors=other")
     )
 
     assert serializer.is_valid()
-    assert serializer.validated_data["force_datagouv"] is force_datagouv
+    assert serializer.validated_data["force_connectors"] == ["datagouv", "other"]
 
 
-def test_chat_conversation_request_serializer_force_datagouv_defaults_to_false():
-    """Omitting it means the connector is not forced."""
-    serializer = serializers.ChatConversationRequestSerializer(data={})
+def test_chat_conversation_request_serializer_force_connectors_refuses_a_long_slug():
+    """A slug is at most 20 characters."""
+    serializer = serializers.ChatConversationRequestSerializer(
+        data=QueryDict(f"force_connectors={'a' * 21}")
+    )
 
-    assert serializer.is_valid()
-    assert serializer.validated_data["force_datagouv"] is False
+    assert not serializer.is_valid()
+    assert "force_connectors" in serializer.errors
 
 
 def test_chat_conversation_request_serializer_model_hrid_valid(llm_configuration):  # pylint: disable=unused-argument

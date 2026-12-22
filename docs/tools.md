@@ -415,11 +415,9 @@ those whose flag is on.
 
 ### Forcing a connector
 
-`POST /chats/{id}/conversation/` takes a `force_datagouv` query parameter (boolean,
-default `false`), alongside the existing `force_web_search`. It applies to that
-turn only, and stands in for `User.allow_datagouv_connector`. The view turns it
-into a list of slugs (`["datagouv"]`), which is all the agent knows; #985 makes
-the request itself carry the list.
+`POST /chats/{id}/conversation/` takes one `force_connectors` query parameter per
+slug (`?force_connectors=datagouv&force_connectors=other`), alongside
+`force_web_search`. It applies to that turn only and stands in for the opt-in.
 
 The request is per turn; the UI control is not reset by sending. A force the
 user switches on stays on until they switch it off, surviving a reload, as
@@ -427,9 +425,9 @@ user switches on stays on until they switch it off, surviving a reload, as
 
 A force the gates deny — the deployment does not declare the connector, or
 the user is outside its cohort — contacts nothing, so the user is told nothing
-and no `connector_forced` event is recorded. It is logged instead: the chat
-button is shown on the cohort flag alone, so a deployment that sets the flag
-without declaring data.gouv has no other symptom. A force on a slug the turn
+and no `connector_forced` event is recorded. It is logged instead, since the
+UI only offers declared connectors and a denied force means a stale or
+misbehaving client. A force on a slug the turn
 does not hold is dropped too, and logged as `connector_forced_but_undeclared`,
 so a slug the client got wrong is not invisible.
 
@@ -439,6 +437,9 @@ Two PostHog events measure the connector: `connector_toggled` (`connector_id`,
 is the connector's outage rate. It is deliberately not called `available`: that
 word means the standing state of the connector for a user, not whether this turn
 got through.
+
+The chat input also sends `connector_force_toggled` (`connector_id`, `enabled`)
+when the user switches a force on or off.
 
 ### Trust boundary
 
