@@ -146,6 +146,96 @@ def test_a_blank_feature_flag_is_refused():
         _definition(feature_flag="")
 
 
+# -- Description and icon
+
+
+# A one-pixel PNG, small enough to read in a test.
+PNG_ICON = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+    "YAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+)
+
+
+def test_a_description_is_held_read_only():
+    """A default text and one per language code, never changed after it is built."""
+    definition = _definition(description={"default": "Search things.", "fr-fr": "Chercher."})
+
+    assert dict(definition.description) == {"default": "Search things.", "fr-fr": "Chercher."}
+    with pytest.raises(TypeError):
+        definition.description["default"] = "Other"
+
+
+def test_a_description_may_give_the_default_text_alone():
+    """Every language then falls back to it."""
+    definition = _definition(description={"default": "Search things."})
+
+    assert dict(definition.description) == {"default": "Search things."}
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        {},
+        {"en": "Search.", "fr": "Chercher."},
+        {"default": ""},
+        {"default": "   "},
+        {"default": "Search.", "fr": ""},
+        {"default": "Search.", "english": "Search."},
+        {"default": "Search.", "EN": "Search."},
+        {"DEFAULT": "Search."},
+        "Search.",
+        ["Search."],
+    ],
+)
+def test_bad_descriptions_are_refused(description):
+    """A description gives a non-empty default text, then any per-language ones."""
+    with pytest.raises(ValueError, match="description"):
+        _definition(description=description)
+
+
+@pytest.mark.parametrize(
+    "icon",
+    [
+        PNG_ICON,
+        "data:image/svg+xml;base64,PHN2Zy8+",
+        "data:image/jpeg;base64,/9j/",
+        "data:image/webp;base64,UklGRg==",
+        "data:image/gif;base64,R0lGODlh",
+    ],
+)
+def test_base64_data_uris_are_accepted_as_icons(icon):
+    """An image embedded in the declaration, like a model's icon."""
+    assert _definition(icon=icon).icon == icon
+
+
+def test_an_icon_split_into_strings_is_joined():
+    """A long data URI may be written over several lines, as in the LLM configuration."""
+    assert _definition(icon=[PNG_ICON[:40], PNG_ICON[40:]]).icon == PNG_ICON
+
+
+@pytest.mark.parametrize(
+    "icon",
+    [
+        "",
+        [],
+        ["data:image/png;base64,", 1],
+        "/assets/connectors/example.svg",
+        "https://cdn.example.org/example.svg",
+        "javascript:alert(1)",
+        "data:image/svg+xml,<svg/>",
+        "data:text/html;base64,PHN2Zy8+",
+        "data:image/png;base64,",
+        "data:image/png;base64,abc",
+        "data:image/png;base64,PHN2 Zy8+",
+        "data:image/png;base64,PHN2Zy8+\n",
+    ],
+)
+def test_bad_icons_are_refused(icon):
+    """Nothing but a base64 image: no path or URL to fetch, no other type, no bad padding."""
+    with pytest.raises(ValueError, match="icon"):
+        _definition(icon=icon)
+
+
 # -- Wordings
 
 

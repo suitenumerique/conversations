@@ -348,6 +348,15 @@ only to its cohort:
   {
     "slug": "datagouv",
     "name": "data.gouv.fr",
+    "description": {
+      "default": "Let the Assistant search French public open data published on data.gouv.fr.",
+      "fr": "Autoriser l'Assistant à rechercher dans les données publiques françaises publiées sur data.gouv.fr.",
+      "nl": "Laat de Assistant zoeken naar Franse openbare gegevens die zijn gepubliceerd op data.gouv.fr."
+    },
+    "icon": [
+      "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm",
+      "…"
+    ],
     "url": "https://mcp.data.gouv.fr/mcp",
     "tier": "partner",
     "feature_flag": "datagouv_connector",
@@ -356,16 +365,24 @@ only to its cohort:
 ]
 ```
 
+The `icon` is cut short here: the file gives the whole data URI.
+
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `slug` | yes | `^[a-z][a-z0-9_]{0,19}$`. Prefixes tool names and keys opt-ins and analytics: never change it |
 | `name` | yes | Shown to the user and the model |
 | `url` | yes | Streamable-HTTP endpoint, `http` or `https` |
 | `tier` | yes | `internal`, `partner` or `untrusted`. Recorded, not enforced yet |
-| `instructions` | yes | When the model should use the tools. Never taken from the server |
+| `instructions` | yes | When the model should use the tools, in English. Never taken from the server |
 | `init_timeout` | no | Seconds to connect, default `5.0`, `0` for no limit |
 | `read_timeout` | no | Seconds per tool call, default `30.0`, `0` for no limit |
 | `feature_flag` | no | A `FEATURE_FLAGS` field gating the connector; absent for everyone |
+| `description` | no | Shown in Settings: a `default` text, and one per language code, `{"default": "…", "fr": "…"}`. A language without its own text gets the `default` one, as in the theme footer |
+| `icon` | no | A base64 data URI, `data:image/svg+xml;base64,…` (or `png`, `jpeg`, `gif`, `webp`), as for a model's icon in the LLM configuration. A long URI may be split into a list of strings, joined as they are |
+
+Write `instructions` in English, like the rest of the system prompt they join.
+They are one string, sent to the model whatever the user's language. Only
+`description`, shown to the user, is given per language.
 
 An invalid declaration is refused whole, logged as
 `connector_declaration_refused`, and left out; the others keep working. When
@@ -400,6 +417,13 @@ These settings are no longer read. Declare data.gouv in the connectors file as
 above, **keeping the `datagouv` slug** so opt-ins, forcing and analytics still
 apply. The default file already does, so a deployment that mounts no file of its
 own keeps data.gouv for its cohort.
+
+### Listing connectors
+
+`GET /connector-configuration/` lists the declared connectors to a signed-in
+user (slug, name, description, icon, frontend flag name), never their URL, as
+`GET /llm-configuration/` lists the models. The list is not filtered by user:
+the frontend shows the connectors whose flag is on.
 
 ### Forcing a connector
 
