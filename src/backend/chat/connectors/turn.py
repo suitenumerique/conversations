@@ -27,6 +27,11 @@ from chat.connectors.runtime import ConnectorToolset
 logger = structlog.get_logger("chat.mcp_servers")
 
 
+def in_cohort(user: User, definition: ConnectorDefinition) -> bool:
+    """Whether the connector's feature flag, if any, is on for this user. May block."""
+    return definition.feature_flag is None or is_feature_enabled(user, definition.feature_flag)
+
+
 @dataclass
 class UserConnector:  # pylint: disable=too-many-instance-attributes
     """One connector's state for one user and one turn, for any definition.
@@ -80,10 +85,7 @@ class UserConnector:  # pylint: disable=too-many-instance-attributes
             connector_id=connector_id,
             conversation_pk=conversation_pk,
             definition=definition,
-            enabled=definition is not None
-            and (
-                definition.feature_flag is None or is_feature_enabled(user, definition.feature_flag)
-            ),
+            enabled=definition is not None and in_cohort(user, definition),
             opted_in=opted_in,
         )
 

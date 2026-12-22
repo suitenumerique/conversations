@@ -8,8 +8,8 @@ import pytest
 from rest_framework import status
 
 from chat.clients.pydantic_ai import AIAgentService
-from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.factories import ChatConversationFactory
+from chat.tests.connectors import DATAGOUV_SLUG
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

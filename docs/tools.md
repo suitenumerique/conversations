@@ -243,11 +243,10 @@ only when all three of these hold:
 |------|-------|
 | The deployment declares it | the connectors file (`MCP_CONNECTORS_FILE_PATH`; the default declares data.gouv only, and an empty array builds or contacts nothing) |
 | The user is in its cohort | the declaration's `feature_flag`, `FEATURE_FLAG_DATAGOUV_CONNECTOR` for data.gouv |
-| The user allowed it | data.gouv: `User.allow_datagouv_connector` (off by default); other connectors have no opt-in yet (#985). **Or** the user forced the connector for that turn |
+| The user allowed it | its slug in `User.allowed_connectors` (empty by default). **Or** the user forced the connector for that turn |
 
 `UserConnector` in `chat/connectors/turn.py` holds all three, for any connector;
-`chat/connectors/registry.py` builds one per declaration, with
-`allow_datagouv_connector` as data.gouv's opt-in. The first two are
+`chat/connectors/registry.py` builds one per declaration. The first two are
 turn-independent and answered once per request as `enabled`; adding the third
 gives `available`: a connector the user has actually consented to. The third
 depends on the turn, because forcing stands in for the opt-in — which is why
@@ -404,7 +403,8 @@ why.
 
 These settings are no longer read. Declare data.gouv in the connectors file as
 above, **keeping the `datagouv` slug** so opt-ins, forcing and analytics still
-apply. The default file already does, so a deployment that mounts no file of its
+apply. Migration `core.0017` moves `allow_datagouv_connector` into
+`allowed_connectors` under that slug. The default file already does, so a deployment that mounts no file of its
 own keeps data.gouv for its cohort.
 
 ### Listing connectors
@@ -412,6 +412,13 @@ own keeps data.gouv for its cohort.
 `GET /config/` lists the declared connectors for the UI (slug, name,
 description, icon, frontend flag name), never their URL. The frontend shows
 those whose flag is on.
+
+### Opting in
+
+A user switches connectors on through `allowed_connectors` on `/users/{id}/`.
+Only slugs offered to them (declared, and in the cohort) are accepted. A slug
+they already hold is kept even when no longer offered, so a connector taken
+offline for a while keeps its opt-ins.
 
 ### Forcing a connector
 

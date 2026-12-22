@@ -9,14 +9,15 @@ import pytest
 
 from core.feature_flags.flags import FeatureToggle
 
-from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.registry import (
     connector_definitions,
     declared_connector,
+    offered_connectors,
     read_declarations,
     turn_connectors,
 )
 from chat.factories import UserFactory
+from chat.tests.connectors import DATAGOUV_SLUG
 
 pytestmark = pytest.mark.django_db
 
@@ -180,7 +181,7 @@ def test_a_turn_holds_every_declared_connector_in_order(
     """A second connector needs no code change: declared, it is in the turn."""
     feature_flags.datagouv_connector = FeatureToggle.ENABLED
     declare_connectors([OTHER, datagouv_declaration()])
-    user = UserFactory(allow_datagouv_connector=True)
+    user = UserFactory(allowed_connectors=["datagouv"])
 
     connectors = turn_connectors(user, uuid4())
 
@@ -202,16 +203,31 @@ def test_a_second_connector_is_built_under_its_own_prefix_when_forced(declare_co
     )
 
 
-def test_only_datagouv_has_a_standing_opt_in(declare_connectors):
-    """Other connectors wait for a generic opt-in (#985); until then, only a force reaches them."""
+def test_the_opt_in_is_keyed_on_the_slug(declare_connectors):
+    """Any declared connector has a standing opt-in: its slug in `allowed_connectors`."""
     declare_connectors([OTHER])
-    user = UserFactory(allow_datagouv_connector=True)
 
-    other = declared_connector(user, uuid4(), "other")
+    opted_in = declared_connector(UserFactory(allowed_connectors=["other"]), uuid4(), "other")
+    not_opted_in = declared_connector(UserFactory(allowed_connectors=[]), uuid4(), "other")
 
-    assert other.enabled
-    assert not other.available
-    assert not other.toolsets()
+    assert opted_in.available
+    assert opted_in.toolsets()
+    assert not not_opted_in.available
+    assert not not_opted_in.toolsets()
+
+
+def test_offered_connectors_are_declared_and_in_the_cohort(
+    declare_connectors, feature_flags, datagouv_declaration
+):
+    """What a user may switch on: the cohort flag hides a declared connector."""
+    feature_flags.datagouv_connector = FeatureToggle.DISABLED
+    declare_connectors([datagouv_declaration(), OTHER])
+
+    assert _slugs(offered_connectors(UserFactory())) == ["other"]
+
+    feature_flags.datagouv_connector = FeatureToggle.ENABLED
+
+    assert _slugs(offered_connectors(UserFactory())) == [DATAGOUV_SLUG, "other"]
 
 
 def test_the_cohort_flag_gates_a_declared_connector(
@@ -221,7 +237,9 @@ def test_the_cohort_flag_gates_a_declared_connector(
     feature_flags.datagouv_connector = FeatureToggle.DISABLED
     declare_connectors([datagouv_declaration()])
 
-    connector = declared_connector(UserFactory(allow_datagouv_connector=True), uuid4(), "datagouv")
+    connector = declared_connector(
+        UserFactory(allowed_connectors=["datagouv"]), uuid4(), "datagouv"
+    )
 
     assert connector.definition is not None
     assert not connector.enabled
@@ -231,7 +249,9 @@ def test_an_undeclared_slug_is_never_enabled(declare_connectors):
     """A slug the deployment does not declare is never built or contacted."""
     declare_connectors([OTHER])
 
-    connector = declared_connector(UserFactory(allow_datagouv_connector=True), uuid4(), "datagouv")
+    connector = declared_connector(
+        UserFactory(allowed_connectors=["datagouv"]), uuid4(), "datagouv"
+    )
 
     assert connector.definition is None
     assert not connector.enabled
