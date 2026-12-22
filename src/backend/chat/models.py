@@ -235,11 +235,12 @@ class ChatProjectInvitationQuerySet(models.QuerySet):
             - timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
         )
 
-    def expired(self):
-        """Invitations that can no longer be accepted."""
+    def expired(self, for_at_least=timedelta()):
+        """Invitations that can no longer be accepted, since `for_at_least` or longer."""
         return self.filter(
             created_at__lt=timezone.now()
             - timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
+            - for_at_least
         )
 
 
