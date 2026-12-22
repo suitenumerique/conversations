@@ -1,7 +1,6 @@
 """API endpoints"""
 
 import json
-import unicodedata
 import uuid
 
 from django.conf import settings
@@ -20,15 +19,16 @@ from lasuite.tools.email import get_domain_from_email
 from pydantic import BaseModel
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
-from rest_framework.throttling import UserRateThrottle
 
 from core import models, permissions
 from core.analytics import capture_event
+from core.filters import remove_accents
 from core.middleware import is_maintenance_active
 
 from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.models import ChatProjectAccess
 from chat.permissions import ProjectSharingEnabled
+from chat.rate_limiting import AtomicWindowThrottle
 
 from . import serializers
 
@@ -128,13 +128,6 @@ USERS_SEARCH_MAX_EMAIL_DISTANCE = 3
 LEVENSHTEIN_MAX_LENGTH = 255
 
 
-def remove_accents(value):
-    """Remove accents from a string (vélo -> velo)."""
-    return "".join(
-        char for char in unicodedata.normalize("NFD", value) if unicodedata.category(char) != "Mn"
-    )
-
-
 def set_trigram_similarity_threshold(threshold):
     """Set the threshold of the trigram `%` operator for the current transaction only.
 
@@ -146,13 +139,13 @@ def set_trigram_similarity_threshold(threshold):
         )
 
 
-class UserListThrottleBurst(UserRateThrottle):
+class UserListThrottleBurst(AtomicWindowThrottle):
     """Short-term limit on user searches."""
 
     scope = "user_list_burst"
 
 
-class UserListThrottleSustained(UserRateThrottle):
+class UserListThrottleSustained(AtomicWindowThrottle):
     """Long-term limit on user searches."""
 
     scope = "user_list_sustained"
@@ -181,10 +174,11 @@ class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
     def list(self, request, *args, **kwargs):
         """Find users to share a project with: GET /users/?q=<query>[&project_id=<id>].
 
-        An email-like query (with "@") finds any user whose email is within a
-        few typos of it. Any other query matches emails and full names, but
-        only among the caller's project mates and users of their email domain,
-        so that names cannot be used to enumerate accounts. With `project_id`,
+        An email-like query (with "@") finds any user with this exact email,
+        and those whose email is within a few typos of it among the caller's
+        project mates and users of their email domain. Any other query matches
+        emails and full names, only among these same people. So neither names
+        nor guessed emails can be used to enumerate accounts. With `project_id`,
         a project of the caller, its members are left out.
         """
         query = remove_accents(request.query_params.get("q", "").strip())
@@ -241,6 +235,13 @@ class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
         unaccented_query = db.Func(
             db.Value(query), function="f_unaccent", output_field=db.TextField()
         )
+        proximity = db.Q(
+            pk__in=ChatProjectAccess.objects.filter(
+                project__in=ChatProjectAccess.objects.filter(user=user).values("project")
+            ).values("user")
+        )
+        if domain := get_domain_from_email(user.email):
+            proximity |= db.Q(email__endswith=f"@{domain}")
         with transaction.atomic():
             set_trigram_similarity_threshold(USERS_SEARCH_SIMILARITY_THRESHOLD)
 
@@ -263,17 +264,15 @@ class UserViewSet(drf.mixins.UpdateModelMixin, viewsets.GenericViewSet):
                             ),
                         )
                     )
-                    .filter(distance__lte=USERS_SEARCH_MAX_EMAIL_DISTANCE)
+                    # Typos are only tolerated on people close to the caller:
+                    # on anyone, guessed emails would enumerate accounts.
+                    .filter(
+                        db.Q(distance=0)
+                        | (db.Q(distance__lte=USERS_SEARCH_MAX_EMAIL_DISTANCE) & proximity)
+                    )
                     .order_by("distance", "email")[:limit]
                 )
 
-            proximity = db.Q(
-                pk__in=ChatProjectAccess.objects.filter(
-                    project__in=ChatProjectAccess.objects.filter(user=user).values("project")
-                ).values("user")
-            )
-            if domain := get_domain_from_email(user.email):
-                proximity |= db.Q(email__endswith=f"@{domain}")
             return list(
                 queryset.filter(
                     db.Q(unaccented_email__trigram_similar=unaccented_query)

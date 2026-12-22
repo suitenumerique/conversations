@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib.sites.models import Site
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
+from django.utils.formats import date_format
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
 from django.utils.translation import override
@@ -41,7 +42,8 @@ def send_project_invitation_email(invitation, issuer):
     """Tell `invitation.email`, who has no account yet, that `issuer` invited them.
 
     The invitee has no language yet: the email is in the default one. Logging in
-    with this email creates the account and accepts the invitation.
+    with this email creates the account and accepts the invitation, so the email
+    says which address to use, and until when.
     """
     _send_project_shared_email(
         invitation.email,
@@ -50,13 +52,16 @@ def send_project_invitation_email(invitation, issuer):
         role=invitation.role,
         issuer=issuer,
         log_fields={"invitation_id": invitation.pk},
+        expires_at=invitation.expires_at,
     )
 
 
 def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: PLR0913
-    email, *, language, project, role, issuer, log_fields
+    email, *, language, project, role, issuer, log_fields, expires_at=None
 ):
     """Email `email` that `issuer` gave them `role` on `project`.
+
+    With `expires_at`, ask them to sign in with this address before that day.
 
     The project has no page yet, so the link opens the application.
     """
@@ -78,6 +83,10 @@ def _send_project_shared_email(  # pylint: disable=too-many-arguments  # noqa: P
             "link_label": project.title,
             "button_label": _("Open"),
         }
+        if expires_at:
+            context["note"] = _("Sign in with {email} before {date} to join the project.").format(
+                email=email, date=date_format(expires_at, "DATE_FORMAT")
+            )
         msg_html = render_to_string("mail/html/invitation.html", context)
         msg_plain = render_to_string("mail/text/invitation.txt", context)
         try:

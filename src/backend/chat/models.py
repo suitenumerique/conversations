@@ -282,10 +282,14 @@ class ChatProjectInvitation(BaseModel):
         super().save(*args, **kwargs)
 
     @property
+    def expires_at(self):
+        """When the invitation stops being acceptable."""
+        return self.created_at + timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
+
+    @property
     def is_expired(self):
         """Whether the invitation can no longer be accepted."""
-        validity = timedelta(seconds=settings.PROJECT_INVITATION_VALIDITY_DURATION)
-        return timezone.now() > self.created_at + validity
+        return timezone.now() > self.expires_at
 
     def get_abilities(self, user):
         """Return what `user` may do on this invitation.

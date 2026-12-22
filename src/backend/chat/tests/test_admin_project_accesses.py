@@ -8,7 +8,11 @@ import pytest
 
 from core.factories import UserFactory
 
-from chat.factories import ChatProjectAccessFactory, ChatProjectFactory
+from chat.factories import (
+    ChatProjectAccessFactory,
+    ChatProjectFactory,
+    ChatProjectInvitationFactory,
+)
 from chat.models import ChatProject, ChatProjectAccess, ProjectRoleChoices
 
 pytestmark = pytest.mark.django_db
@@ -195,6 +199,32 @@ def test_admin_change_project_refuses_demoting_the_last_owner(admin_client):
     assert response.status_code == 200
     assert "A project needs at least one owner" in response.content.decode()
     assert project.accesses.get(user=project.owner).role == ProjectRoleChoices.OWNER
+
+
+def test_admin_demotion_cancels_the_invitations_they_can_no_longer_send(admin_client):
+    """A demoted owner cannot come back through an owner invitation they sent."""
+    project = ChatProjectFactory()
+    demoted = ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    ChatProjectInvitationFactory(
+        project=project, issuer=demoted.user, role=ProjectRoleChoices.OWNER
+    )
+    still_allowed = ChatProjectInvitationFactory(
+        project=project, issuer=demoted.user, role=ProjectRoleChoices.MEMBER
+    )
+    from_the_owner = ChatProjectInvitationFactory(
+        project=project, issuer=project.owner, role=ProjectRoleChoices.OWNER
+    )
+
+    response = _post_roles(
+        admin_client,
+        project,
+        [{"role": ProjectRoleChoices.OWNER}, {"role": ProjectRoleChoices.ADMIN}],
+    )
+
+    assert response.status_code == 302
+    demoted.refresh_from_db()
+    assert demoted.role == ProjectRoleChoices.ADMIN
+    assert list(project.invitations.order_by("created_at")) == [still_allowed, from_the_owner]
 
 
 def test_admin_change_project_refuses_the_same_access_twice(admin_client):

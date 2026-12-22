@@ -13,7 +13,7 @@ from core.factories import UserFactory
 
 from chat.factories import ChatConversationFactory, ChatProjectFactory
 from chat.models import ChatConversation
-from chat.tests.utils import throttle_rates
+from chat.tests.utils import LostUpdateCache, throttle_rates
 
 pytestmark = pytest.mark.django_db
 
@@ -220,29 +220,6 @@ def test_create_conversation_throttle_does_not_apply_to_updates(api_client):
     assert put.status_code == status.HTTP_200_OK
     conversation.refresh_from_db()
     assert conversation.title == "renamed again"
-
-
-class LostUpdateCache:
-    """A cache whose reads never see what an earlier request wrote back.
-
-    Two workers racing on the same window both read its state as it was before
-    either of them wrote: the second one's write is lost. Staging that
-    interleaving is the only way to cover it here, because the suite runs
-    single-process on LocMemCache, where the GIL lets a read-modify-write
-    finish inside one switch interval. Production has neither protection --
-    several worker processes, and a network round-trip to Redis sitting
-    between the read and the write.
-    """
-
-    def __init__(self, inner):
-        self._inner = inner
-
-    def get(self, key, default=None, version=None):  # pylint: disable=unused-argument
-        """Always miss, as a racing worker does before the other one writes."""
-        return default
-
-    def __getattr__(self, name):
-        return getattr(self._inner, name)
 
 
 def test_create_conversation_throttle_does_not_count_by_reading_back_its_writes(api_client):

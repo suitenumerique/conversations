@@ -1,12 +1,18 @@
 """Searching users to share a project with: GET /api/v1.0/users/?q=..."""
 
+from unittest.mock import patch
+
+from django.core.cache import cache
+
 import pytest
 from rest_framework import status
+from rest_framework.throttling import SimpleRateThrottle
 
 from core.factories import UserFactory
 from core.feature_flags.flags import FeatureToggle
 
 from chat.factories import ChatProjectAccessFactory, ChatProjectFactory
+from chat.tests.utils import LostUpdateCache, throttle_rates
 
 pytestmark = pytest.mark.django_db
 
@@ -94,16 +100,39 @@ def test_search_returns_only_public_fields(api_client):
 
 
 @pytest.mark.usefixtures("sharing_enabled")
-def test_search_email_finds_anyone_close_to_it(api_client):
-    """An email query finds users of any domain within a few typos, nobody else."""
+def test_search_email_finds_strangers_by_exact_email_only(api_client):
+    """An email query finds a user of any domain by their exact email, not by a close one.
+
+    Otherwise guessed emails could be used to enumerate accounts.
+    """
     exact = UserFactory(email="ada.lovelace@other.fr")
-    typo = UserFactory(email="ada.lovelaec@other.fr")
-    UserFactory(email="grace.hopper@other.fr")
+    UserFactory(email="ada.lovelaec@other.fr")
     api_client.force_login(UserFactory(email="me@example.com"))
 
     response = api_client.get(URL, {"q": "ada.lovelace@other.fr"})
+    assert _ids(response) == [str(exact.pk)]
 
-    assert _ids(response) == [str(exact.pk), str(typo.pk)]
+    response = api_client.get(URL, {"q": "ada.lovelac@other.fr"})
+    assert _ids(response) == []
+
+
+@pytest.mark.usefixtures("sharing_enabled")
+def test_search_email_tolerates_typos_on_same_domain_and_project_mates(api_client):
+    """An email query within a few typos finds colleagues and project mates, closest first."""
+    me = UserFactory(email="me@example.com")
+    colleague = UserFactory(email="ada.lovelace@example.com")
+    further_colleague = UserFactory(email="ada.lavelaec@example.com")
+    UserFactory(email="grace.hopper@example.com")
+    mate = UserFactory(email="alan.turing@other.fr")
+    project = ChatProjectFactory(owner=me)
+    ChatProjectAccessFactory(project=project, user=mate)
+    api_client.force_login(me)
+
+    response = api_client.get(URL, {"q": "ada.lovelac@example.com"})
+    assert _ids(response) == [str(colleague.pk), str(further_colleague.pk)]
+
+    response = api_client.get(URL, {"q": "alan.turin@other.fr"})
+    assert _ids(response) == [str(mate.pk)]
 
 
 @pytest.mark.usefixtures("sharing_enabled")
@@ -221,3 +250,23 @@ def test_search_project_id_of_another_project_is_refused(api_client):
     response = api_client.get(URL, {"q": "Ada", "project_id": str(project.pk)})
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.usefixtures("sharing_enabled")
+@pytest.mark.parametrize(
+    "rates",
+    [
+        {"user_list_burst": "1/minute", "user_list_sustained": "100/hour"},
+        {"user_list_burst": "100/minute", "user_list_sustained": "1/hour"},
+    ],
+)
+def test_search_throttle_holds_when_a_concurrent_write_is_lost(api_client, rates):
+    """Parallel searches cannot go past either rate."""
+    api_client.force_login(UserFactory(email="me@example.com"))
+
+    with throttle_rates(**rates), patch.object(SimpleRateThrottle, "cache", LostUpdateCache(cache)):
+        first = api_client.get(URL, {"q": "someone"})
+        second = api_client.get(URL, {"q": "someone"})
+
+    assert first.status_code == status.HTTP_200_OK
+    assert second.status_code == status.HTTP_429_TOO_MANY_REQUESTS

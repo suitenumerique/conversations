@@ -19,6 +19,7 @@ from django.template.defaultfilters import filesizeformat
 
 from . import models
 from .model_health import set_model_health
+from .services.project_accesses import cancel_invitations_beyond_role
 
 
 def _stored_size(field_name):
@@ -502,6 +503,16 @@ class ChatProjectAdmin(admin.ModelAdmin):
         if obj is None:
             form.base_fields["owner"].required = True
         return form
+
+    def save_formset(self, request, form, formset, change):
+        """Cancel the invitations that people whose role changed can no longer send.
+
+        Same rule as `change_role` in the API. `get_object` locked the project.
+        """
+        super().save_formset(request, form, formset, change)
+        if isinstance(formset, ChatProjectAccessFormSet):
+            for access, _changed_fields in formset.changed_objects:
+                cancel_invitations_beyond_role(access, access.role)
 
     def save_related(self, request, form, formsets, change):
         """Give the creator of a project added here the owner role.

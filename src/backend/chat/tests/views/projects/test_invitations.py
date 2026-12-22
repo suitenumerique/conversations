@@ -23,7 +23,9 @@ from chat.services.project_accesses import (
     NotAllowedError,
     cancel_invitation,
     change_invitation_role,
+    change_role,
     invite,
+    revoke_access,
 )
 from chat.sharing_tasks import send_project_invitation_email_task
 from chat.tests.utils import throttle_rates
@@ -545,5 +547,71 @@ def test_invite_rechecks_the_issuer_role_under_the_lock():
 
     with pytest.raises(NotAllowedError):
         invite(project, "bob@example.com", ProjectRoleChoices.OWNER, issuer=project.owner)
+
+    assert project.invitations.exists() is False
+
+
+@freeze_time("2026-12-22T10:00:00Z")
+def test_invitation_email_says_which_address_to_use_and_until_when(settings, mailoutbox):
+    """Only an account with this exact email, created in time, accepts the invitation."""
+    settings.PROJECT_INVITATION_VALIDITY_DURATION = 7 * 24 * 3600
+    invitation = ChatProjectInvitationFactory(email="bob@example.com")
+
+    send_project_invitation_email_task(str(invitation.pk), str(invitation.issuer_id))
+
+    [email] = mailoutbox
+    expected = "Sign in with bob@example.com before Dec. 29, 2026 to join the project."
+    assert expected in " ".join(email.body.split())
+    [(html, _mimetype)] = email.alternatives
+    assert expected in html
+
+
+def test_revoke_cancels_the_invitations_they_sent():
+    """A removed owner cannot come back through an invitation to another of their addresses."""
+    project = ChatProjectFactory()
+    removed = ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    ChatProjectInvitationFactory(
+        project=project, issuer=removed.user, role=ProjectRoleChoices.OWNER
+    )
+    ChatProjectInvitationFactory(
+        project=project, issuer=removed.user, role=ProjectRoleChoices.MEMBER
+    )
+    kept = ChatProjectInvitationFactory(project=project, issuer=project.owner)
+    elsewhere = ChatProjectInvitationFactory(issuer=removed.user)
+
+    revoke_access(removed, caller=project.owner)
+
+    assert list(ChatProjectInvitation.objects.order_by("created_at")) == [kept, elsewhere]
+
+
+@pytest.mark.parametrize(
+    ("new_role", "kept_roles"),
+    [
+        (ProjectRoleChoices.ADMIN, [ProjectRoleChoices.ADMIN, ProjectRoleChoices.MEMBER]),
+        (ProjectRoleChoices.MEMBER, []),
+    ],
+)
+def test_demotion_cancels_the_invitations_they_can_no_longer_send(new_role, kept_roles):
+    """A demoted owner only keeps the invitations their new role could send."""
+    project = ChatProjectFactory()
+    demoted = ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    for role in ProjectRoleChoices.values:
+        ChatProjectInvitationFactory(project=project, issuer=demoted.user, role=role)
+
+    change_role(demoted, new_role, caller=project.owner)
+
+    assert sorted(project.invitations.values_list("role", flat=True)) == sorted(kept_roles)
+
+
+def test_revoke_cancels_the_invitations_whose_role_they_changed():
+    """Raising someone else's invitation to owner is granting that role: it is cancelled too."""
+    project = ChatProjectFactory()
+    removed = ChatProjectAccessFactory(project=project, role=ProjectRoleChoices.OWNER)
+    invitation = ChatProjectInvitationFactory(
+        project=project, issuer=project.owner, role=ProjectRoleChoices.MEMBER
+    )
+    change_invitation_role(invitation, ProjectRoleChoices.OWNER, caller=removed.user)
+
+    revoke_access(removed, caller=project.owner)
 
     assert project.invitations.exists() is False

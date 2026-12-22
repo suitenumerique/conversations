@@ -23,6 +23,7 @@
           <mj-text>
             {{message|capfirst}}
             <a href="{{link}}">{{link_label}}</a>
+            {% if note %}<p>{{note}}</p>{% endif %}
           </mj-text>
           <mj-button
             href="{{link}}"

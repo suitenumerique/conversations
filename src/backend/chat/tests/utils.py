@@ -77,3 +77,26 @@ def throttle_rates(**overrides):
         "THROTTLE_RATES",
         {**SimpleRateThrottle.THROTTLE_RATES, **overrides},
     )
+
+
+class LostUpdateCache:
+    """A cache whose reads never see what an earlier request wrote back.
+
+    Two workers racing on the same window both read its state as it was before
+    either of them wrote: the second one's write is lost. Staging that
+    interleaving is the only way to cover it here, because the suite runs
+    single-process on LocMemCache, where the GIL lets a read-modify-write
+    finish inside one switch interval. Production has neither protection --
+    several worker processes, and a network round-trip to Redis sitting
+    between the read and the write.
+    """
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def get(self, key, default=None, version=None):  # pylint: disable=unused-argument
+        """Always miss, as a racing worker does before the other one writes."""
+        return default
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)

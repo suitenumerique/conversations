@@ -116,6 +116,18 @@ def _ensure_may_grant(project, issuer, role):
         raise NotAllowedError
 
 
+def cancel_invitations_beyond_role(access, role):
+    """Cancel the project's invitations sent by the user of `access` that `role` cannot grant.
+
+    `role` is the one they are left with, None when removed. Otherwise they
+    could come back through an invitation sent to another of their addresses.
+    Call with the project locked: conversions wait on the same lock.
+    """
+    access.project.invitations.filter(issuer_id=access.user_id).exclude(
+        role__in=MANAGEABLE_PROJECT_ROLES.get(role, [])
+    ).delete()
+
+
 def add_access(project, user, role, issuer):
     """Give `user` a role on `project`, then email them.
 
@@ -209,6 +221,8 @@ def convert_invitations(user):
 def change_role(access, role, caller=None):
     """Set the role of `access`, keeping at least one owner.
 
+    The invitations they sent for roles they can no longer give are cancelled.
+
     With `caller`, their right to give `role` is checked again under the lock:
     their role or the target's may have changed since the view checked them.
     Raises NotAllowedError then.
@@ -221,10 +235,13 @@ def change_role(access, role, caller=None):
             _ensure_another_owner(access)
         access.role = role
         access.save(update_fields=["role", "updated_at"])
+        cancel_invitations_beyond_role(access, role)
 
 
 def revoke_access(access, caller=None):
     """Remove `access`, keeping at least one owner, and detach the user's conversations.
+
+    The invitations they sent are cancelled.
 
     With `caller`, their right to remove it is checked again under the lock, as
     in `change_role`. Raises NotAllowedError then.
@@ -237,11 +254,14 @@ def revoke_access(access, caller=None):
         ChatConversation.objects.filter(
             project_id=access.project_id, owner_id=access.user_id
         ).update(project=None)
+        cancel_invitations_beyond_role(access, None)
         access.delete()
 
 
 def change_invitation_role(invitation, role, caller):
     """Set the role of `invitation`, if `caller` may still give it under the project lock.
+
+    `caller` becomes its issuer: it is cancelled if they lose the right to give this role.
 
     Raises NotAllowedError otherwise, and Http404 when it was cancelled meanwhile.
     """
@@ -250,7 +270,8 @@ def change_invitation_role(invitation, role, caller):
         if role not in invitation.get_abilities(caller)["set_role_to"]:
             raise NotAllowedError
         invitation.role = role
-        invitation.save(update_fields=["role", "updated_at"])
+        invitation.issuer = caller
+        invitation.save(update_fields=["role", "issuer", "updated_at"])
 
 
 def cancel_invitation(invitation, caller):
