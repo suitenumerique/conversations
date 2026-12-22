@@ -122,16 +122,20 @@ def test_a_long_span_is_held_by_the_chunks_it_is_cut_into(tmp_path):
 
 
 def test_a_span_matches_through_links_and_wrapped_hyphens(tmp_path):
-    """A quote is the visible text: a link destination is not part of it, and a hyphen
-    reads the same whether the parser wrapped the line there or not."""
+    """A quote is the visible text: a link destination is not part of it, a hyphen
+    reads the same whether the parser wrapped the line there or not, and "œ" as "oe"."""
     (tmp_path / "doc.md.md").write_text(
-        "Le [service](https://exemple.fr) est gratuit pour le certificat de non-\ngage en ligne."
+        "Le [service](https://exemple.fr) est gratuit pour le certificat de non-\ngage en ligne, "
+        "sa mise en œuvre est simple."
     )
     question = Question(
         "q",
         "?",
         document="doc.md",
-        expected_spans=("Le service est gratuit pour le certificat de non-gage en ligne.",),
+        expected_spans=(
+            "Le service est gratuit pour le certificat de non-gage en ligne, sa mise en oeuvre "
+            "est simple.",
+        ),
     )
 
     assert load_spans([question], tmp_path)["q"].parsed == 1.0

@@ -43,7 +43,9 @@ class ExpectedSpans:
 
 
 def _words(text: str) -> list[str]:
-    decomposed = unicodedata.normalize("NFKD", text.lower())
+    # NFKD does not split these French ligatures: "œuvre" would read "uvre".
+    unligatured = text.lower().replace("œ", "oe").replace("æ", "ae")
+    decomposed = unicodedata.normalize("NFKD", unligatured)
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
     visible = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", plain)
     joined = re.sub(r"(?<=[a-z0-9])-(?=[a-z0-9])", "", re.sub(r"-\s*\n\s*", "", visible))
