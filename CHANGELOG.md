@@ -14,6 +14,7 @@ and this project adheres to
 - ✨(back) add a RAG eval of the agent on any dataset (make rag-eval)
 - ✨(back) fail the deployment on a bad connector declaration
 - ✨(back) add member, admin and owner roles on projects
+- ✨(back) paginate the messages of a conversation
 
 ### Changed
 

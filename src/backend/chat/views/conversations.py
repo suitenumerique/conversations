@@ -27,6 +27,7 @@ from chat.clients.pydantic_ai import AIAgentService
 from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.constants import IMAGE_MIME_PREFIX, SSE_MIME_TYPE
 from chat.keepalive import stream_with_keepalive_async, stream_with_keepalive_sync
+from chat.message_pages import UnknownCursorError, page_of_turns
 from chat.model_routing import resolve_effective_model_hrid
 from chat.parsers import SizeLimitedJSONParser
 from chat.rate_limiting import (
@@ -134,6 +135,55 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
+    @extend_schema(parameters=[serializers.ConversationPageQuerySerializer])
+    def retrieve(self, request, *args, **kwargs):
+        """Return a conversation, with its latest turns only when `limit` is given."""
+        query = serializers.ConversationPageQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+
+        context = self.get_serializer_context()
+        if settings.CONVERSATION_PAGINATION_ENABLED:
+            context["message_limit"] = query.validated_data.get("limit")
+        return Response(self.get_serializer(self.get_object(), context=context).data)
+
+    @extend_schema(
+        parameters=[serializers.ConversationMessagesQuerySerializer],
+        responses=serializers.ConversationMessagesSerializer,
+    )
+    @decorators.action(
+        methods=["get"],
+        detail=True,
+        url_path="messages",
+        url_name="messages",
+        # The list filters and page numbers do not apply to messages.
+        filter_backends=[],
+        pagination_class=None,
+    )
+    def list_messages(self, request, pk):  # pylint: disable=unused-argument
+        """Return the turns that precede the message `before`, oldest first.
+
+        Not tied to CONVERSATION_PAGINATION_ENABLED: a tab that loaded a page
+        before the setting was turned off can still read the rest.
+        """
+        query = serializers.ConversationMessagesQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+
+        try:
+            messages, has_more = page_of_turns(
+                self.get_object().messages,
+                query.validated_data["limit"],
+                query.validated_data["before"],
+            )
+        except UnknownCursorError as exc:
+            raise ValidationError({"before": "Unknown message id."}) from exc
+
+        return Response(
+            {
+                "messages": [message.model_dump(mode="json") for message in messages],
+                "has_more": has_more,
+            }
+        )
+
     def get_serializer_class(self):
         """Return search serializer when filtering by title on list action."""
 
@@ -170,6 +220,11 @@ class ChatViewSet(  # pylint: disable=too-many-ancestors, abstract-method
             if self.request.query_params.get("title"):
                 fields += ["project__id", "project__title", "project__icon"]
             qs = qs.only(*fields)
+
+        # A page of messages needs none of the other large JSON columns, nor the
+        # project that a `title` parameter joins above.
+        if self.action == "list_messages":
+            qs = qs.select_related(None).only("id", "owner", "messages")
 
         # Avoid an extra query on the images_skipped serializer field: pre-compute
         # the existence check in an EXISTS subquery for retrieve.
