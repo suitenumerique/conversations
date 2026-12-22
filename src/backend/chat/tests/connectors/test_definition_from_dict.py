@@ -34,12 +34,21 @@ def test_a_declaration_becomes_a_definition_with_default_timeouts():
 def test_every_optional_field_reaches_the_definition():
     """Nothing declared is dropped."""
     definition = ConnectorDefinition.from_dict(
-        {**DECLARATION, "init_timeout": 2, "read_timeout": 10, "feature_flag": "web_search"}
+        {
+            **DECLARATION,
+            "init_timeout": 2,
+            "read_timeout": 10,
+            "feature_flag": "web_search",
+            "description": {"default": "Other things.", "fr": "D'autres choses."},
+            "icon": ["data:image/svg+xml;base64,", "PHN2Zy8+"],
+        }
     )
 
     assert definition.init_timeout == 2.0
     assert definition.read_timeout == 10.0
     assert definition.feature_flag == "web_search"
+    assert dict(definition.description) == {"default": "Other things.", "fr": "D'autres choses."}
+    assert definition.icon == "data:image/svg+xml;base64,PHN2Zy8+"
 
 
 def test_zero_timeouts_mean_no_limit():

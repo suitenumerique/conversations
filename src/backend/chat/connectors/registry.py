@@ -22,7 +22,7 @@ from core.models import User
 
 from chat.connectors.datagouv import DATAGOUV_SLUG
 from chat.connectors.definition import ConnectorDefinition
-from chat.connectors.turn import TurnConnectors, UserConnector, prefixes_overlap
+from chat.connectors.turn import TurnConnectors, UserConnector, in_cohort, prefixes_overlap
 
 # Named after the module the connector code came from, so log filters and
 # alerts keyed on it keep matching.
@@ -108,6 +108,14 @@ def connector_definitions() -> list[ConnectorDefinition]:
     for error in declarations.errors:
         logger.error("connector_declaration_refused", reason=error)
     return declarations.definitions
+
+
+def offered_connectors(user: User) -> list[ConnectorDefinition]:
+    """The connectors this user may use: declared, and in their cohort.
+
+    Blocks on a dynamic feature flag, like the turn does.
+    """
+    return [d for d in connector_definitions() if in_cohort(user, d)]
 
 
 def _opted_in(user: User, slug: str) -> bool:

@@ -19,6 +19,7 @@ from chat.views import (
     ChatProjectInvitationViewSet,
     ChatProjectViewSet,
     ChatViewSet,
+    ConnectorConfigurationView,
     FileStreamView,
     LLMConfigurationView,
     ModelHealthView,
@@ -56,6 +57,11 @@ urlpatterns = [
                 *oidc_urls,
                 path(
                     "llm-configuration/", LLMConfigurationView.as_view(), name="llm-configuration"
+                ),
+                path(
+                    "connector-configuration/",
+                    ConnectorConfigurationView.as_view(),
+                    name="connector-configuration",
                 ),
                 path("model-health/", ModelHealthView.as_view(), name="model-health"),
                 path("assistant-health/", AssistantHealthView.as_view(), name="assistant-health"),
