@@ -88,6 +88,14 @@ What to change:
 
 The agent writes new search queries on every run, so two runs of the same code differ a little: don't trust a small difference.
 
+## Test project documents
+
+To attach the documents to a project, searched and listed as in production (same index, no need to index again):
+
+```bash
+make rag-eval RAG_EVAL_DATASET=<dataset> RAG_EVAL_ARGS="--as-project"
+```
+
 ## Read the results
 
 Start with these:
@@ -113,11 +121,12 @@ Both commands take `--dataset <folder>` (`make` sets it from `RAG_EVAL_DATASET`;
 | Option | Default |
 | --- | --- |
 | `--questions <n>` | all (a fixed sample) |
+| `--as-project` | attached to the conversation |
 | `--save` and `--comment <text>` | not saved |
 
 ### What a run does exactly
 
-- The documents are listed in the system prompt as production lists attachments, under their file names, all marked as available through tools only: none is inlined, even if it would fit.
+- The documents are listed in the system prompt as production lists attachments, under their file names, all marked as available through tools only: none is inlined, even if it would fit. With `--as-project`, they are listed under `project_documents`; project instructions and the `summarize_project` tool are not covered.
 - The agent has the production search tool and no other tool: not `summarize`, nor the tools of its model configuration (`tools` in the LLM configuration). The answer from memory has no tool at all.
 - Ranks (`hit@k`, `mrr`) are those of its first search; `found` looks at all of them. An answer without a search counts in `no_search` only: it says nothing about the search settings.
 - The judged answer is all the text the agent wrote, also before its searches.
@@ -143,6 +152,7 @@ Each metric is a mean over the questions it applies to, overall and per question
 - **correct**: the answer gives the key facts of the expected answer.
 - **faithful**: every claim comes from the returned chunks; naming a listed document as the source is fine. Answers without a search don't count. The judge is strict: general knowledge added to a right answer fails it. It is yes or no per answer, unlike the RAGAS faithfulness (share of supported claims).
 - **memory_correct**: the answer without documents is correct.
+- **input_tokens** (saved run, overall only): mean input tokens per question over all the LLM calls of the main answer, so an extra search raises it. The answer from memory and the search's own tokens are not counted.
 
 #### Expected spans
 
@@ -182,7 +192,7 @@ Everything is written to the dataset's `output/` folder:
 
 - `state/<index>.json`: the Albert collection and the id of each document. It belongs to the Albert account that indexed it: with another key, index under another `--index-name`.
 - `parsed/<index>/`: the parsed Markdown, to inspect parsing issues and to find the expected spans in. Documents already parsed with the same `RAG_DOCUMENT_PARSER` are reused unless they changed; delete the folder to parse them again.
-- `answers/<model>/<date>.json`: the answers, search queries, chunks (document, text and Albert score), the judge's reasons, the models and the commit.
-- `runs/<run id>.json` (with `--save`): the scores, the settings and the commit, without any question or answer text.
+- `answers/<model>/<date>.json`: the answers, search queries, chunks (document, text and Albert score), the judge's reasons, the models, `as_project` and the commit.
+- `runs/<run id>.json` (with `--save`): the scores, the settings, `as_project` and the commit, without any question or answer text.
 
 To index again, delete `state/<index>.json` or use another `--index-name`. The old Albert collection is not deleted. After a failure, the documents already stored are kept in `state/<index>.json.partial`, and indexing again resumes from there, unless one of them changed since. Indexing fails if Albert ends up with more documents than the dataset (an upload stored twice after a timeout): index again under another `--index-name`.

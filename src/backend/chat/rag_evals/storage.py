@@ -50,13 +50,14 @@ def git_meta() -> dict:
     return {"commit": _git("rev-parse", "HEAD"), "dirty": bool(status)}
 
 
-def build_run_record(
+def build_run_record(  # noqa: PLR0913 # pylint: disable=too-many-arguments
     *,
     results: list[QuestionResult],
     state: IndexState,
     dataset: Dataset,
     albert_models: list[str],
     comment: str | None,
+    as_project: bool,
 ) -> dict:
     """Everything needed to reproduce and audit a run."""
     created_at = datetime.now(UTC)
@@ -67,6 +68,7 @@ def build_run_record(
         "git": git,
         "comment": comment,
         "dataset": dataset.name,
+        "as_project": as_project,
         "settings": {name: getattr(settings, name) for name in SETTINGS},
         "index": state.model_dump(mode="json", exclude={"documents", "digests"}),
         "albert_models": albert_models,
