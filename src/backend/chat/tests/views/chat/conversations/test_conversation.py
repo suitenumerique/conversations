@@ -574,7 +574,9 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
 def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
     """Ensure tool calls are correctly forwarded and streamed back when failing."""
 
-    chat_conversation = ChatConversationFactory(owner__language="fr-fr")
+    chat_conversation = ChatConversationFactory(
+        owner__language="fr-fr", owner__allow_smart_web_search=False
+    )
     url = f"/api/v1.0/chats/{chat_conversation.pk}/conversation/"
 
     data = {

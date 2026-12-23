@@ -87,6 +87,9 @@ def test_add_dynamic_system_prompt():
 def test_agent_is_web_search_configured():
     """Test whether web search backend is configured on the model."""
     agent = ConversationAgent(model_hrid="default-model")
+    assert agent.is_web_search_configured() is True
+
+    agent = ConversationAgent(model_hrid="default-summarization-model")
     assert agent.is_web_search_configured() is False
 
 
@@ -121,6 +124,7 @@ def test_agent_is_web_search_configured_when_defined_in_model_config(settings):
         "web_search_brave_with_document_backend",
         "web_search_tavily",
         "web_search_albert_rag",
+        "web_search_staan",
     ],
 )
 def test_build_pydantic_agent_with_legacy_tools(settings, caplog, legacy_tool):
