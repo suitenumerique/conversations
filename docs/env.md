@@ -30,6 +30,10 @@ These are the environment variables you can set for the `conversations-backend` 
 | ALBERT_API_URL                                  | Albert API URL                                                                                                                    | https://albert.api.etalab.gouv.fr                       |
 | ATTACHMENT_MAX_SIZE                             | maximum size of document in bytes                                                                                                 | 10485760                                                |
 | CHAT_REQUEST_MAX_BODY_SIZE                      | maximum size in bytes of a chat request body (the messages sent by the frontend); larger ones get a 413                           | 2621440                                                 |
+| VOICE_PROMPT_TRANSCRIPTION_HRID                 | `LLM_CONFIGURATIONS` entry of the speech-recognition model that transcribes voice prompts (OpenAI-compatible `/audio/transcriptions`, e.g. Albert `openweight-audio`); the entry must set a `provider` or `provider_name`. Unset disables voice prompts. | None |
+| VOICE_PROMPT_TRANSCRIPTION_TIMEOUT              | Timeout in seconds of a voice prompt transcription request | 60 |
+| VOICE_PROMPT_MAX_DURATION                       | Maximum duration of a voice prompt in seconds. Only the browser recorder enforces it, by stopping automatically; the backend checks the size (`VOICE_PROMPT_MAX_SIZE`) | 300 |
+| VOICE_PROMPT_MAX_SIZE                           | Maximum size of a voice prompt recording in bytes. Recordings are uploaded through the application ingress: its body size limit must allow this size (with nginx-ingress, set `nginx.ingress.kubernetes.io/proxy-body-size`, whose default is 1m) | 10485760 |
 | ATTACHMENT_PARSE_MAX_UNCOMPRESSED_SIZE          | max declared uncompressed size (bytes) for a ZIP-container document (DOCX/XLSX/PPTX/ODT); rejects decompression bombs before parse | 209715200                                               |
 | ATTACHMENT_PARSE_MAX_COMPRESSION_RATIO          | max uncompressed/compressed ratio for a ZIP-container document; rejects suspiciously compressible decompression bombs             | 100                                                     |
 | ATTACHMENT_PARSE_MAX_PDF_PAGES                  | max page count for an in-process PDF parse (AdaptivePdfParser, OpenAICompatibleOcrParser); caps the per-page extract loop         | 2000                                                    |
@@ -145,6 +149,7 @@ These are the environment variables you can set for the `conversations-backend` 
 | FEATURE_FLAG_DATAGOUV_CONNECTOR                 | Let the model query data.gouv.fr (`DISABLED`, `DYNAMIC` or `ENABLED`). See [Tools](tools.md)                                     | DISABLED                                                |
 | FEATURE_FLAG_DOCS_LINK_FETCHING                 | Read the Docs documents whose links users paste (`DISABLED`, `DYNAMIC` or `ENABLED`). Requires `DOCS_BASE_URL` and `FEATURE_FLAG_DOCUMENT_UPLOAD`, and the `formatted_content` action allowed in Docs' `EXTERNAL_API`. See [Interoperability](interoperabilities.md#read-a-docs-link). | DISABLED |
 | FEATURE_FLAG_PROJECT_SHARING                    | Let users share their projects (`DISABLED`, `DYNAMIC` or `ENABLED`). Checked on the person sharing: it gates the Share entry, adding and inviting people, and user search. Being invited, using a shared project and leaving it work without it. | DISABLED |
+| FEATURE_FLAG_VOICE_PROMPT                       | Who can dictate their prompt: `ENABLED` (everyone), `DYNAMIC` (per user, via PostHog) or `DISABLED`. Also needs `VOICE_PROMPT_TRANSCRIPTION_HRID` | disabled |
 | PROJECT_MAX_MEMBERS                             | Maximum number of people on a project (owners, admins and members; pending invitations count too, expired ones do not). Staff adding users in the Django admin are not capped. | 100 |
 | PROJECT_INVITATION_VALIDITY_DURATION            | How long an invitation to a project can be accepted, in seconds. An expired invitation is not converted when its account is created; it stays listed for the project's admins to cancel. | 604800 (7 days) |
 | OIDC_ALLOWED_ROLES                              | Comma-separated roles; restrict login to users whose OIDC roles claim (see `OIDC_ROLES_CLAIM`) contains one of them. Empty disables. See "Access control modes" below. | [] (empty, disabled)                                    |
@@ -159,6 +164,8 @@ These are the environment variables you can set for the `conversations-backend` 
 | API_PROJECT_CREATE_DAILY_THROTTLE_RATE          | Daily limit on project creation, per user. See [Rate limiting](#rate-limiting)                                                    | 100/day                                                 |
 | API_PROJECT_SHARE_HOURLY_THROTTLE_RATE          | Hourly limit on adding people to projects, per user. See [Rate limiting](#rate-limiting)                                          | 20/hour                                                 |
 | API_PROJECT_SHARE_DAILY_THROTTLE_RATE           | Daily limit on adding people to projects, per user. See [Rate limiting](#rate-limiting)                                           | 100/day                                                 |
+| API_VOICE_PROMPT_HOURLY_THROTTLE_RATE           | Hourly limit on voice prompt transcriptions, per user | 30/hour |
+| API_VOICE_PROMPT_DAILY_THROTTLE_RATE            | Daily limit on voice prompt transcriptions, per user | 200/day |
 | SECURE_HSTS_SECONDS                             | HSTS max-age in seconds (Production)                                                                                              | 31536000                                                |
 | SECURE_HSTS_INCLUDE_SUBDOMAINS                  | add includeSubDomains to the HSTS header: binds every subdomain of the host to https (Production)                                 | false                                                   |
 | SECURE_HSTS_PRELOAD                             | add preload to the HSTS header, required to submit the domain to the browsers' preload list (Production)                          | false                                                   |
@@ -217,14 +224,18 @@ Values use the Django REST framework format, `<number>/<period>`, where the peri
 one of `second`, `minute`, `hour` or `day`. Counting is per authenticated user and
 stored in Redis, so the limits hold across every backend replica.
 
-Only creation is limited. Reading conversations, renaming them and posting new messages
-to an existing one are unaffected, so a user who reaches the limit keeps full use of the
+For conversations and projects, only creation is limited. Reading conversations,
+renaming them and posting new messages to an existing one are unaffected, so a user who reaches the limit keeps full use of the
 conversations they already have and is only stopped from opening new ones (HTTP 429,
 with a `Retry-After` header).
 
 Adding people to projects is bounded the same way, by an hourly and a daily limit.
 Every person added or invited gets an email, so these limits bound the emails a single
 account can send to addresses of its choice.
+
+Voice prompt transcriptions also have an hourly and a daily limit, because each one
+costs speech recognition time on the shared provider. A recording refused for its format
+or size does not count, and a user who reaches the limit can still type their messages.
 
 Rates are read when the process starts, so changing one of these variables takes effect
 on the next restart of the backend.

@@ -84,7 +84,8 @@ def test_round_trip_serialization():
     assert raw == (
         '{"web_search":"dynamic","document_upload":"enabled",'
         '"presentation_generation":"disabled","datagouv_connector":"disabled",'
-        '"docs_link_fetching":"disabled","project_sharing":"disabled"}'
+        '"docs_link_fetching":"disabled","project_sharing":"disabled",'
+        '"voice_prompt":"disabled"}'
     )
 
     raw_alias = original.model_dump_json(by_alias=True)
@@ -93,7 +94,8 @@ def test_round_trip_serialization():
     assert raw_alias == (
         '{"web-search":"dynamic","document-upload":"enabled",'
         '"presentation-generation":"disabled","datagouv-connector":"disabled",'
-        '"docs-link-fetching":"disabled","project-sharing":"disabled"}'
+        '"docs-link-fetching":"disabled","project-sharing":"disabled",'
+        '"voice-prompt":"disabled"}'
     )
 
 
