@@ -3,6 +3,7 @@ import rehypeShikiFromHighlighter from '@shikijs/rehype/core';
 import React, { use } from 'react';
 import Markdown, { Components, ExtraProps } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
+import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remend from 'remend';
@@ -17,7 +18,7 @@ import { trimUnfinishedMarkdown } from '@/features/chat/utils/trimUnfinishedMark
 
 // Memoized markdown plugins - created once at module level
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const REMARK_PLUGINS: any[] = [remarkGfm, remarkMath];
+const REMARK_PLUGINS: any[] = [remarkGfm, remarkMath, remarkBreaks];
 // // eslint-disable-next-line @typescript-eslint/no-explicit-any
 
 import { getHighlighter } from '../utils/shiki';
