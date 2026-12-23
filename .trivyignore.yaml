@@ -1,3 +1,22 @@
 # Each entry needs a reason and an expiry date, so a skipped
 # vulnerability comes back on its own instead of staying hidden.
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-145164
+    purls:
+      - "pkg:npm/domutils@3.2.2"
+    # Fixed only in domutils 4.1.0+, which is ESM-only: cheerio (latest
+    # 1.2.0) still requires domutils ^3, and forcing 4.x breaks its
+    # selectors. Re-check once cheerio moves to domutils 4.
+    expired_at: 2027-01-23
+    statement: >-
+      Memory exhaustion on crafted HTML. domutils only comes in through
+      i18next-parser (dev-only, via cheerio), which parses our own
+      source files and is not shipped in any image.
+  - id: CVE-2026-145165
+    purls:
+      - "pkg:npm/domutils@3.2.2"
+    # Same fix and blocker as CVE-2026-145164.
+    expired_at: 2027-01-23
+    statement: >-
+      Inefficient algorithm in node removal on crafted HTML. Same
+      dev-only i18next-parser path as CVE-2026-145164.
