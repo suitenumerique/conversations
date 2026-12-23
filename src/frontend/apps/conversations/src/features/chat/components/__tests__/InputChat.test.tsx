@@ -172,6 +172,23 @@ describe('InputChat', () => {
     expect(handleInputChange).toHaveBeenCalled();
   });
 
+  it('should shrink the textarea back once the input is cleared', () => {
+    const { rerender } = render(
+      <InputChat {...defaultProps} input={'A long message\n'.repeat(10)} />,
+      { wrapper: AppWrapper },
+    );
+    screen.getByRole('textbox', {
+      name: 'Enter your message or a question',
+    }).style.height = '200px';
+
+    rerender(<InputChat {...defaultProps} input="" />);
+
+    expect(
+      screen.getByRole('textbox', { name: 'Enter your message or a question' })
+        .style.height,
+    ).toBe('');
+  });
+
   it('should keep textarea enabled when status is error', () => {
     render(<InputChat {...defaultProps} status="error" />, {
       wrapper: AppWrapper,

@@ -220,6 +220,14 @@ const InputChatComponent = ({
     }
   }, [status, input]);
 
+  // The textarea grows with its text (see handleTextareaChange): shrink it
+  // back once the input is cleared, whether sent with Enter or the button.
+  useEffect(() => {
+    if (textareaRef.current && !input) {
+      textareaRef.current.style.height = '';
+    }
+  }, [input]);
+
   const validateAndAddFiles = useCallback(
     (filesToAdd: File[]) => {
       const acceptedFiles: File[] = [];
@@ -348,8 +356,6 @@ const InputChatComponent = ({
         if (isInputDisabled) return;
         if (status === 'streaming' || status === 'submitted') return;
         if (cooldownRemaining > 0) return;
-        const textarea = e.target as HTMLTextAreaElement;
-        textarea.style.height = '0';
         e.currentTarget.form?.requestSubmit?.();
       }
     },

@@ -284,17 +284,38 @@ ul a:hover {
 }
 
 .mainContent-chat :is(h1, h2, h3, h4, h5, h6) {
-  margin-top: 1.5em;
-  font-size: 1em;
   font-weight: 500;
+  line-height: 1.25;
 }
 
 .mainContent-chat h1 {
-  font-size: 1.0625rem;
+  margin-top: 2.375rem;
+  font-size: 1.625rem;
 }
 
-.mainContent-chat :is(h5, h6) {
-  margin-top: 1.25em;
+.mainContent-chat h2 {
+  margin-top: 2rem;
+  font-size: 1.5rem;
+}
+
+.mainContent-chat h3 {
+  margin-top: 1.75rem;
+  font-size: 1.375rem;
+}
+
+.mainContent-chat h4 {
+  margin-top: 1.5rem;
+  font-size: 1.25rem;
+}
+
+.mainContent-chat h5 {
+  margin-top: 1.125rem;
+  font-size: 1.125rem;
+}
+
+.mainContent-chat h6 {
+  margin-top: 1rem;
+  font-size: 1rem;
 }
 
 .mainContent-chat :is(strong, b) {
