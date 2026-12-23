@@ -119,11 +119,17 @@ def dataset_fixture(tmp_path):
     return path
 
 
+@pytest.fixture(name="albert", autouse=True)
+def albert_fixture(monkeypatch):
+    """Albert's models are known, and retries do not wait."""
+    monkeypatch.setattr(agent_run, "BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(f"{COMMAND}.fetch_model_ids", lambda: ["bge-m3"])
+
+
 @pytest.fixture(name="models")
 def models_fixture(settings, monkeypatch):
     """An agent that searches the bulletin n°3 page, and a judge that fails answers from
-    memory. Albert's models are known. The agent's configuration has a tool the eval leaves
-    out.
+    memory. The agent's configuration has a tool the eval leaves out.
 
     Returns the models by hrid, with the prompts the judge received under "prompts"."""
     settings.LLM_CONFIGURATIONS = {
@@ -132,8 +138,6 @@ def models_fixture(settings, monkeypatch):
     }
     settings.LLM_DEFAULT_MODEL_HRID = "agent"
     settings.LLM_EVAL_JUDGE_MODEL_HRID = "judge"
-    monkeypatch.setattr(agent_run, "BACKOFF_SECONDS", 0)
-    monkeypatch.setattr(f"{COMMAND}.fetch_model_ids", lambda: ["bge-m3"])
     prompts = []
     # Busy, then unreachable: both retried.
     busy = [ModelHTTPError(503, "agent"), ConnectError("unreachable")]
@@ -185,7 +189,7 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     assert len(models["prompts"]) == 15
     run = _saved_run(dataset)
     assert (run["dataset"], run["settings"]["RAG_SEARCH_RESULTS_COUNT"]) == ("example", 4)
-    assert run["settings"]["LLM_DEFAULT_MODEL_HRID"] == "agent"
+    assert (run["mode"], run["settings"]["LLM_DEFAULT_MODEL_HRID"]) == ("agent", "agent")
     # 3 of the 5 questions are about the bulletin n°3 page, which every search returns.
     results = {r["question_id"]: r for r in run["results"]}
     assert results["permis-adresse"]["ranked_refs"] == [B3]
@@ -487,3 +491,60 @@ def test_a_cancelled_question_is_a_failure(monkeypatch):
 
     assert runs == ["q2"]
     assert isinstance(failures["q1"], asyncio.CancelledError)
+
+
+@respx.mock
+def test_retrieval_only_scores_one_search_per_question_without_any_llm(dataset, settings):
+    """Each question with a document is sent as is to the search, with the production
+    settings and no document filter, and retried while Albert is busy. The scores are those
+    of the search alone, and the run records its mode. No model is configured, so any LLM
+    call would fail."""
+    settings.LLM_CONFIGURATIONS = {}
+    settings.RAG_SEARCH_METHOD = "hybrid"
+    settings.RAG_SEARCH_RESULTS_COUNT = 6
+    question, span = "Combien coûte le bulletin n°3 ?", "Vous pouvez l'obtenir gratuitement."
+    search = respx.post(SEARCH_URL).mock(
+        side_effect=[
+            Response(429),
+            _results(_chunk("photo-identite-guichet.md"), _chunk(B3, span)),
+        ]
+    )
+    _write_questions(
+        dataset,
+        {"id": "q1", "question": question, "document": B3, "expected_spans": [span]},
+        {"id": "q2", "question": "Et sans document ?"},
+    )
+    out = StringIO()
+
+    _run(dataset, "--retrieval-only", "--save", "--comment", "hybrid", stdout=out)
+
+    assert [json.loads(call.request.content) for call in search.calls] == [
+        {"collection_ids": [7], "query": question, "limit": 6, "method": "hybrid"}
+    ] * 2
+    run = _saved_run(dataset)
+    assert (run["mode"], run["comment"]) == ("retrieval", "hybrid")
+    assert [result["question_id"] for result in run["results"]] == ["q1"]
+    metrics = run["metrics"]["all"]
+    assert (metrics["hit@1"], metrics["hit@4"], metrics["mrr"]) == (0.0, 1.0, 0.5)
+    assert (metrics["span_recall@6"], metrics["span_mrr"]) == (1.0, 0.5)
+    assert (metrics["relevant_score"], metrics["empty_rate"]) == (0.8, 0.0)
+    printed = out.getvalue()
+    assert "1 question without a document skipped" in printed
+    assert "span_mrr" in printed and "Latency p50" in printed
+    for name in ("correct", "memory_correct", "faithful", "no_search", "correct_without_span"):
+        assert name not in metrics and name not in printed
+    assert not (dataset / "output" / "answers").exists()
+
+
+@respx.mock
+def test_retrieval_only_failures(dataset):
+    """A lost collection names the command that rebuilds it, and a dataset without any
+    gold document has nothing to score."""
+    respx.post(SEARCH_URL).mock(return_value=Response(404, json={"detail": "not found"}))
+
+    with pytest.raises(CommandError, match="rag-eval-index"):
+        _run(dataset, "--retrieval-only", "--questions", "1")
+
+    _write_questions(dataset, {"id": "q1", "question": "?"})
+    with pytest.raises(CommandError, match="No question has a document"):
+        _run(dataset, "--retrieval-only")

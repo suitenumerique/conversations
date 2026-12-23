@@ -1,4 +1,4 @@
-"""Run the agent on a Q/A set as production does, and score it."""
+"""Run the agent, or its search alone, on a Q/A set as production does, and score it."""
 
 import asyncio
 import random
@@ -19,10 +19,13 @@ from chat.rag_evals.agent_run import (
 from chat.rag_evals.dataset import EXAMPLE, DatasetError, load_dataset
 from chat.rag_evals.indexing import document_digests, load_state
 from chat.rag_evals.metrics import ks
+from chat.rag_evals.retrieval_run import search_questions
 from chat.rag_evals.search import fetch_model_ids
 from chat.rag_evals.spans import load_spans
 
 NOT_COLUMNS = ("latency_p50_ms", "latency_p95_ms")
+# Columns of an agent run only: a retrieval-only run has no answer and one search.
+AGENT_COLUMNS = (*storage.MULTI_SEARCH_METRICS, "correct_without_span")
 
 
 def _retrieval_columns() -> list[str]:
@@ -74,8 +77,61 @@ class Command(BaseCommand):
             "--save", action="store_true", help="Save the run under the dataset's output/runs/."
         )
         parser.add_argument("--comment", default=None)
+        parser.add_argument(
+            "--retrieval-only",
+            action="store_true",
+            help="Send each question as is to the search and score the chunks: no agent, no LLM.",
+        )
 
     def handle(self, *args, **options):
+        dataset, state, spans = self._load(options)
+        # Before any paid call: Albert failing here would lose the answers.
+        albert_models = fetch_model_ids()
+        questions = _sample(dataset.questions, options["questions"])
+        retrieval_only = options["retrieval_only"]
+        if retrieval_only:
+            questions = self._with_document(questions)
+            run = search_questions(questions, state.collection_id, spans, self._progress)
+        else:
+            attachments = build_attachments(state)
+            run = run_questions(questions, state.collection_id, attachments, self._progress)
+        runs, failures = asyncio.run(run)
+        lost = [e for e in failures.values() if isinstance(e, EvalCollectionMissingError)]
+        if lost:
+            if runs and not retrieval_only:
+                self.stdout.write(f"Answers saved to {save_answers(runs, dataset)}")
+            raise CommandError(str(lost[0])) from lost[0]
+        for question_id, error in failures.items():
+            self.stdout.write(f"Failed {question_id}: {type(error).__name__}: {error}")
+        if not runs:
+            raise CommandError("Every question failed, nothing was saved")
+
+        record = storage.build_run_record(
+            mode="retrieval" if retrieval_only else "agent",
+            results=runs
+            if retrieval_only
+            else [to_question_result(run, spans.get(run.question_id)) for run in runs],
+            state=state,
+            dataset=dataset,
+            albert_models=albert_models,
+            comment=options["comment"],
+        )
+        if retrieval_only:
+            self.stdout.write(f"\nDataset: {dataset.name}, retrieval only")
+        else:
+            self._print_run(dataset.name, runs, save_answers(runs, dataset))
+        self._print_scores(record["metrics"], AGENT_COLUMNS if retrieval_only else ())
+        if failures:
+            # The run lacks questions, so its scores are not those of the dataset.
+            raise CommandError(
+                f"{len(failures)} question{'s' * (len(failures) > 1)} failed, "
+                "the run is not saved: run it again"
+            )
+        if options["save"]:
+            self.stdout.write(f"Saved {storage.save_run(record, dataset.output_dir / 'runs')}")
+
+    def _load(self, options):
+        """The dataset, its index and its expected spans, checked to match each other."""
         try:
             dataset = load_dataset(options["dataset"])
         except DatasetError as error:
@@ -98,44 +154,16 @@ class Command(BaseCommand):
                 f"Changed since indexing: {', '.join(changed)}. Index the dataset again with "
                 "make rag-eval-index, under another --index-name"
             )
-        # Also before any paid call: Albert failing here would lose the answers.
-        albert_models = fetch_model_ids()
-        questions = _sample(dataset.questions, options["questions"])
+        return dataset, state, spans
 
-        attachments = build_attachments(state)
-        runs, failures = asyncio.run(
-            run_questions(questions, state.collection_id, attachments, self._progress)
-        )
-        lost = [e for e in failures.values() if isinstance(e, EvalCollectionMissingError)]
-        if lost:
-            if runs:
-                self.stdout.write(f"Answers saved to {save_answers(runs, dataset)}")
-            raise CommandError(str(lost[0])) from lost[0]
-        for question_id, error in failures.items():
-            self.stdout.write(f"Failed {question_id}: {type(error).__name__}: {error}")
-        if not runs:
-            raise CommandError("Every question failed, nothing was saved")
-
-        record = storage.build_run_record(
-            results=[to_question_result(run, spans.get(run.question_id)) for run in runs],
-            state=state,
-            dataset=dataset,
-            albert_models=albert_models,
-            comment=options["comment"],
-        )
-        self._print_run(dataset.name, runs, save_answers(runs, dataset))
-        self._print_metrics(_columns(record["metrics"]), record["metrics"])
-        if "parsed" in record["metrics"]["all"]:
-            self.stdout.write("\nExpected spans:")
-            self._print_metrics(_span_columns(), record["metrics"], latency=False)
-        if failures:
-            # The run lacks questions, so its scores are not those of the dataset.
-            raise CommandError(
-                f"{len(failures)} question{'s' * (len(failures) > 1)} failed, "
-                "the run is not saved: run it again"
-            )
-        if options["save"]:
-            self.stdout.write(f"Saved {storage.save_run(record, dataset.output_dir / 'runs')}")
+    def _with_document(self, questions):
+        """The questions with a gold document: the search alone has nothing else to score."""
+        kept = [question for question in questions if question.document]
+        if skipped := len(questions) - len(kept):
+            self.stdout.write(f"{skipped} question{'s' * (skipped > 1)} without a document skipped")
+        if not kept:
+            raise CommandError("No question has a document: there is no retrieval to score")
+        return kept
 
     def _progress(self, line):
         # Shown as it happens, not when Docker's output buffer fills.
@@ -154,6 +182,14 @@ class Command(BaseCommand):
         tokens = sum(r.input_tokens for r in runs), sum(r.output_tokens for r in runs)
         self.stdout.write(f"Agent tokens: {tokens[0]} in, {tokens[1]} out (judge not counted)")
         self.stdout.write(f"Answers saved to {answers_path}")
+
+    def _print_scores(self, metrics, left_out):
+        columns = [column for column in _columns(metrics) if column not in left_out]
+        self._print_metrics(columns, metrics)
+        if "parsed" in metrics["all"]:
+            self.stdout.write("\nExpected spans:")
+            columns = [column for column in _span_columns() if column not in left_out]
+            self._print_metrics(columns, metrics, latency=False)
 
     def _print_metrics(self, columns, metrics, latency=True):
         widths = [max(15, len(column) + 1) for column in columns]

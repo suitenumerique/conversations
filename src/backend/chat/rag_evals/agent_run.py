@@ -9,7 +9,8 @@ without documents then answers too: what it already knows does not come from the
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -115,20 +116,23 @@ def build_agent(
     return agent
 
 
-def _is_transient(error: Exception) -> bool:
+def is_transient(error: Exception) -> bool:
+    """Whether the LLM is rate limited or busy, or the LLM or Albert unreachable."""
     if isinstance(error, ModelHTTPError):
         return error.status_code in RETRIED_STATUSES
     return isinstance(error, ModelConnectionError | httpx.TransportError)
 
 
-async def with_retries[T](call: Callable[[], Awaitable[T]]) -> T:
-    """The result of `call`, retried with backoff while the LLM is rate limited or busy, or
-    the LLM or Albert is unreachable."""
+async def with_retries[T](
+    call: Callable[[], Awaitable[T]], retried: Callable[[Exception], bool] = is_transient
+) -> T:
+    """The result of `call`, retried with backoff on the errors `retried` accepts: by default
+    while the LLM is rate limited or busy, or the LLM or Albert is unreachable."""
     for attempt in range(ATTEMPTS - 1):
         try:
             return await call()
-        except (ModelAPIError, httpx.TransportError) as error:
-            if not _is_transient(error):
+        except (ModelAPIError, httpx.HTTPError) as error:
+            if not retried(error):
                 raise
             await asyncio.sleep(2**attempt * BACKOFF_SECONDS)
     return await call()
@@ -287,12 +291,11 @@ def _judged(memory_agent: ConversationAgent, judge, documents: list[str]) -> _Sc
     return score
 
 
-async def _run_question(
-    question: Question, agent: ConversationAgent, deps, score: _Score
-) -> QuestionRun:
-    start = time.perf_counter()
+@contextmanager
+def missing_collection_named() -> Iterator[None]:
+    """Turn the 404 of a search into the error that names the command to run."""
     try:
-        run = await _stream(agent, question.question, deps)
+        yield
     except httpx.HTTPStatusError as error:
         # Only the search calls Albert during a run: its 404 means the collection is gone.
         if error.response.status_code == 404 and error.request.url.path.endswith("/search"):
@@ -301,6 +304,14 @@ async def _run_question(
                 "under another --index-name if it was indexed with another Albert key"
             ) from error
         raise
+
+
+async def _run_question(
+    question: Question, agent: ConversationAgent, deps, score: _Score
+) -> QuestionRun:
+    start = time.perf_counter()
+    with missing_collection_named():
+        run = await _stream(agent, question.question, deps)
     latency_ms = (time.perf_counter() - start) * 1000
     searches = _searches(run)
     answer = _answer(run)
@@ -321,34 +332,25 @@ async def _run_question(
     )
 
 
-async def run_questions(
+async def run_all[T](
     questions: list[Question],
-    collection_id: str,
-    attachments: list[ChatConversationAttachment],
-    progress: Callable[[str], None] = lambda _line: None,
-) -> tuple[list[QuestionRun], dict[str, BaseException]]:
-    """Run and score every question: the runs, and the error of each question that failed.
+    run_question: Callable[[Question], Awaitable[T]],
+    progress: Callable[[str], None],
+) -> tuple[list[T], dict[str, BaseException]]:
+    """Run every question: the runs, and the error of each question that failed.
     `progress` gets a line as each question ends, as "3/30 <id>: ok" or "failed".
 
     A failure does not stop the others, whose answers are already paid for.
     """
-    model_hrid = settings.LLM_DEFAULT_MODEL_HRID
-    agent = build_agent(model_hrid, await _documents_note(attachments, model_hrid))
-    deps = _search_deps(collection_id, attachments)
-    score = _judged(
-        _EvalAgent(model_hrid=model_hrid, language="fr"),
-        _judge_model(),
-        [attachment.file_name for attachment in attachments],
-    )
     semaphore = asyncio.Semaphore(CONCURRENCY)
     ended = 0
 
-    async def limited(question: Question) -> QuestionRun:
+    async def limited(question: Question) -> T:
         nonlocal ended
         async with semaphore:
             status = "failed"
             try:
-                run = await _run_question(question, agent, deps, score)
+                run = await run_question(question)
                 status = "ok"
                 return run
             finally:
@@ -366,6 +368,26 @@ async def run_questions(
         if isinstance(outcome, BaseException)
     }
     return runs, failures
+
+
+async def run_questions(
+    questions: list[Question],
+    collection_id: str,
+    attachments: list[ChatConversationAttachment],
+    progress: Callable[[str], None] = lambda _line: None,
+) -> tuple[list[QuestionRun], dict[str, BaseException]]:
+    """Run and score every question with the agent, as `run_all` does."""
+    model_hrid = settings.LLM_DEFAULT_MODEL_HRID
+    agent = build_agent(model_hrid, await _documents_note(attachments, model_hrid))
+    deps = _search_deps(collection_id, attachments)
+    score = _judged(
+        _EvalAgent(model_hrid=model_hrid, language="fr"),
+        _judge_model(),
+        [attachment.file_name for attachment in attachments],
+    )
+    return await run_all(
+        questions, lambda question: _run_question(question, agent, deps, score), progress
+    )
 
 
 def to_question_result(run: QuestionRun, spans: ExpectedSpans | None = None) -> QuestionResult:

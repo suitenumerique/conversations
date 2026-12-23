@@ -88,6 +88,16 @@ What to change:
 
 The agent writes new search queries on every run, so two runs of the same code differ a little: don't trust a small difference.
 
+### Compare search settings quickly
+
+`--retrieval-only` sends each question as is to the production search, once, and scores the chunks returned. No agent, no answer, no judge: it calls no LLM, is fast, and is free of the noise of the agent's queries.
+
+```bash
+make rag-eval RAG_EVAL_DATASET=<dataset> RAG_EVAL_ARGS="--retrieval-only --save --comment hybrid"
+```
+
+The agent often searches with short keywords rather than the full question, so these scores differ from what users get. Use this mode to compare settings, then confirm the winner with an agent run. Never compare a run of one mode with a run of the other: a saved run has its `mode`, `agent` or `retrieval`.
+
 ## Read the results
 
 Start with these:
@@ -114,6 +124,7 @@ Both commands take `--dataset <folder>` (`make` sets it from `RAG_EVAL_DATASET`;
 | --- | --- |
 | `--questions <n>` | all (a fixed sample) |
 | `--save` and `--comment <text>` | not saved |
+| `--retrieval-only` | off: the agent answers |
 
 ### What a run does exactly
 
@@ -125,6 +136,14 @@ Both commands take `--dataset <folder>` (`make` sets it from `RAG_EVAL_DATASET`;
 - A document added, removed or changed since indexing fails the run before any paid call: index the dataset again.
 - As each question finishes, a line such as `3/30 GADM.Q.1: ok` (or `failed`) is printed. Questions run 4 at a time, so they finish out of order.
 - Rate limits (429), a busy LLM (503) and network errors are retried. A question that still fails is printed with its error. The run is then not saved, as its scores would not be those of the whole dataset, and the command fails: run it again.
+
+With `--retrieval-only`, instead:
+
+- The question is the query, without a document filter, sent to `RAG_DOCUMENT_SEARCH_BACKEND` with the `RAG_SEARCH_*` settings.
+- Questions without a `document` are skipped, and their number is printed. The `--questions` sample is taken first, so it is the agent run's sample.
+- It reports `hit@k`, `mrr`, `empty_rate` and, with expected spans, `parsed`, `span_recall@k`, `span_mrr` and the Albert scores. With one search, `found` and `span_recall` would repeat the scores at the largest k.
+- Albert being rate limited (429) or busy (503) is retried too. The latency is that of the search alone, without the waits between retries.
+- No answers file is written.
 
 Limits of measuring production as it is:
 
@@ -183,6 +202,6 @@ Everything is written to the dataset's `output/` folder:
 - `state/<index>.json`: the Albert collection and the id of each document. It belongs to the Albert account that indexed it: with another key, index under another `--index-name`.
 - `parsed/<index>/`: the parsed Markdown, to inspect parsing issues and to find the expected spans in. Documents already parsed with the same `RAG_DOCUMENT_PARSER` are reused unless they changed; delete the folder to parse them again.
 - `answers/<model>/<date>.json`: the answers, search queries, chunks (document, text and Albert score), the judge's reasons, the models and the commit.
-- `runs/<run id>.json` (with `--save`): the scores, the settings and the commit, without any question or answer text.
+- `runs/<run id>.json` (with `--save`): the mode, the scores, the settings and the commit, without any question or answer text.
 
 To index again, delete `state/<index>.json` or use another `--index-name`. The old Albert collection is not deleted. After a failure, the documents already stored are kept in `state/<index>.json.partial`, and indexing again resumes from there, unless one of them changed since. Indexing fails if Albert ends up with more documents than the dataset (an upload stored twice after a timeout): index again under another `--index-name`.
