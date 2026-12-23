@@ -27,7 +27,10 @@ from chat.services.project_accesses import (
     invite,
     revoke_access,
 )
-from chat.sharing_tasks import send_project_invitation_email_task
+from chat.sharing_tasks import (
+    purge_expired_invitations_task,
+    send_project_invitation_email_task,
+)
 from chat.tests.utils import throttle_rates
 
 pytestmark = pytest.mark.django_db
@@ -615,3 +618,18 @@ def test_revoke_cancels_the_invitations_whose_role_they_changed():
     revoke_access(removed, caller=project.owner)
 
     assert project.invitations.exists() is False
+
+
+def test_purge_deletes_invitations_expired_for_30_days(settings):
+    """Expired invitations stay listed for 30 days, then their email is not kept."""
+    settings.PROJECT_INVITATION_VALIDITY_DURATION = 7 * 24 * 3600
+    now = timezone.now()
+    with freeze_time(now - timedelta(days=38)):
+        ChatProjectInvitationFactory()
+    with freeze_time(now - timedelta(days=36)):
+        recently_expired = ChatProjectInvitationFactory()
+    valid = ChatProjectInvitationFactory()
+
+    purge_expired_invitations_task()
+
+    assert list(ChatProjectInvitation.objects.order_by("created_at")) == [recently_expired, valid]

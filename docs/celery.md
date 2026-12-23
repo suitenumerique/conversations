@@ -127,7 +127,7 @@ the outcome on a model or cache key, as above.
 
 ## Periodic tasks
 
-Celery beat enqueues two tasks, built into `CELERY_BEAT_SCHEDULE` by
+Celery beat enqueues these tasks, built into `CELERY_BEAT_SCHEDULE` by
 `conversations/celery_settings.py`:
 
 - `fetch-model-health` runs `chat.tasks.fetch_model_health_task`, which calls
@@ -137,7 +137,7 @@ Celery beat enqueues two tasks, built into `CELERY_BEAT_SCHEDULE` by
   `chat.tasks.deindex_inactive_collections_task`, which calls the
   `deindex_inactive_collections` management command, on a cron schedule.
 
-Both entries are off by default: only Albert deployments have a model-health
+Both of these are off by default: only Albert deployments have a model-health
 endpoint to poll and RAG collections to clean. Three env settings control them:
 
 - `MODEL_HEALTH_POLL_PROVIDER` — default `""` (off). Set to `"albert"` to turn
@@ -148,6 +148,12 @@ endpoint to poll and RAG collections to clean. Three env settings control them:
   way, like a bad cron string.
 - `DEINDEX_INACTIVE_COLLECTIONS_CRON` — default `""` (off). A five-field cron
   string turns on the de-index entry.
+
+A third entry, `purge-expired-invitations`, is on by default. It runs
+`chat.sharing_tasks.purge_expired_invitations_task` every day at 03:41 and
+deletes the project invitations expired for 30 days. Set
+`PROJECT_INVITATIONS_PURGE_CRON` to change its schedule, or to `""` to turn it
+off.
 
 The cron string and the interval are both evaluated in UTC: `TIME_ZONE =
 "UTC"` in `conversations/settings.py`, and `CELERY_TIMEZONE` is not set, so
