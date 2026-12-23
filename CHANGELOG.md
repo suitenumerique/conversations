@@ -24,6 +24,7 @@ and this project adheres to
 - 🔧(back) set document search method, threshold and result count by env
 - ⬆️(front) move to the La Suite ui-components library
 - ➖(front) use icons from La Suite instead of Material Symbols
+- 💄(front) markdown css enhancement
 
 ### Removed
 
@@ -70,7 +71,6 @@ and this project adheres to
 - ⚡️(chat) send only the new message, not the whole conversation
 - ♻️(back) build presentations in a Celery task
 - ⚡️(front) drastically reduce re-renders #1145
-- 💄(front) markdown css enhancement
 
 ### Fixed
 
