@@ -258,18 +258,101 @@ ul a:hover {
   overflow-wrap: break-word;
 }
 
-.mainContent-chat p {
+.mainContent-chat :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  background: var(--c--contextuals--background--semantic--neutral--tertiary);
+}
+
+.mainContent-chat {
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.mainContent-chat > * {
+  margin: 0.5em 0 0;
+}
+
+.mainContent-chat > :first-child {
+  margin-top: 0;
+}
+
+.mainContent-chat :is(li, blockquote) p {
   margin: 0;
 }
 
+.mainContent-chat :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.mainContent-chat h1 {
+  margin-top: 2.375rem;
+  font-size: 1.625rem;
+}
+
+.mainContent-chat h2 {
+  margin-top: 2rem;
+  font-size: 1.5rem;
+}
+
+.mainContent-chat h3 {
+  margin-top: 1.75rem;
+  font-size: 1.375rem;
+}
+
+.mainContent-chat h4 {
+  margin-top: 1.5rem;
+  font-size: 1.25rem;
+}
+
+.mainContent-chat h5 {
+  margin-top: 1.125rem;
+  font-size: 1.125rem;
+}
+
+.mainContent-chat h6 {
+  margin-top: 1rem;
+  font-size: 1rem;
+}
+
+.mainContent-chat :is(strong, b) {
+  font-weight: 700;
+}
+
 .mainContent-chat hr {
-  margin: 8px 0;
+  margin: 1.5em 0.375em 0;
   border: none;
   border-top: 1px solid var(--c--contextuals--border--surface--primary);
 }
 
-.mainContent-chat {
-  line-height: 1.35;
+.mainContent-chat hr + * {
+  margin-top: 1.5em;
+}
+
+.mainContent-chat :is(ul, ol) {
+  padding-left: 2em;
+}
+
+.mainContent-chat li {
+  padding-left: 0.5em;
+}
+
+.mainContent-chat li > :is(ul, ol) {
+  margin-top: 0.25em;
+}
+
+.mainContent-chat blockquote {
+  margin-left: 0.5em;
+  padding-left: 1em;
+  border-left: 3px solid var(--c--contextuals--border--surface--primary);
+}
+
+.mainContent-chat blockquote,
+.mainContent-chat blockquote p {
+  color: var(--c--contextuals--content--semantic--neutral--tertiary);
 }
 
 /* Words of an answer being streamed fade in as they are revealed. */
@@ -424,44 +507,40 @@ figure[data-rehype-pretty-code-figure] > pre {
   border: 1px solid var(--c--theme--colors--greyscale-500);
   padding: clamp(0.75rem, 2vw, 1rem);
   overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.625;
 }
 
 figure[data-rehype-pretty-code-figure] > pre > code {
   display: block;
 }
 
+.mainContent-chat .table-scroll {
+  overflow-x: auto;
+}
+
 .mainContent-chat table {
-  display: block;
   width: 100%;
-  margin-top: 32px;
-  overflow-x: scroll;
+  border-collapse: collapse;
   font-size: 0.875rem;
 }
 
 .mainContent-chat table th {
   color: var(--c--contextuals--content--semantic--neutral--secondary);
-  font-weight: 500;
+  font-weight: 400;
   font-size: 0.75rem;
+  text-align: left;
 }
 
-.mainContent-chat table tr,
-.mainContent-chat table th {
-  display: flex;
+.mainContent-chat table :is(td, th) {
+  min-width: 200px;
+  padding: 8px;
+  vertical-align: top;
   border-bottom: 1px solid var(--c--contextuals--border--surface--primary);
 }
 
-.mainContent-chat tbody tr,
-.mainContent-chat thead th {
-  padding: 8px;
-}
-
-.mainContent-chat table tr:last-child {
+.mainContent-chat tbody tr:last-child td {
   border-bottom: none;
-}
-
-.mainContent-chat table td,
-.mainContent-chat table th {
-  min-width: 200px;
 }
 
 .selector-header {

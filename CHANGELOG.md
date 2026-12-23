@@ -24,6 +24,7 @@ and this project adheres to
 - 🔧(back) set document search method, threshold and result count by env
 - ⬆️(front) move to the La Suite ui-components library
 - ➖(front) use icons from La Suite instead of Material Symbols
+- 💄(front) markdown css enhancement
 
 ### Removed
 

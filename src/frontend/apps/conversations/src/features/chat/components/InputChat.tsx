@@ -6,6 +6,7 @@ import {
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -220,6 +221,17 @@ const InputChatComponent = ({
     }
   }, [status, input]);
 
+  // The textarea fits its text, however the text changed: typed, cleared on
+  // send, or a draft restored after a failed send.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
+    }
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
+  }, [input]);
+
   const validateAndAddFiles = useCallback(
     (filesToAdd: File[]) => {
       const acceptedFiles: File[] = [];
@@ -333,10 +345,6 @@ const InputChatComponent = ({
   const handleTextareaChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       handleInputChange(e);
-      const textarea = e.target;
-      textarea.style.height = 'auto';
-      const newHeight = Math.min(textarea.scrollHeight, 200);
-      textarea.style.height = `${newHeight}px`;
     },
     [handleInputChange],
   );
@@ -348,8 +356,6 @@ const InputChatComponent = ({
         if (isInputDisabled) return;
         if (status === 'streaming' || status === 'submitted') return;
         if (cooldownRemaining > 0) return;
-        const textarea = e.target as HTMLTextAreaElement;
-        textarea.style.height = '0';
         e.currentTarget.form?.requestSubmit?.();
       }
     },
