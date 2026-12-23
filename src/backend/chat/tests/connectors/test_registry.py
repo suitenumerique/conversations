@@ -103,6 +103,8 @@ def test_the_tracked_default_file_declares_datagouv(settings):
     (definition,) = declarations.definitions
     assert definition.slug == DATAGOUV_SLUG
     assert definition.feature_flag == "datagouv_connector"
+    assert "default" in definition.description
+    assert definition.icon.startswith("data:image/svg+xml;base64,")
 
 
 # --- Feature flag -------------------------------------------------------------

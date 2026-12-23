@@ -12,6 +12,7 @@ from django_pydantic_field.rest_framework import SchemaField  # pylint: disable=
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from core.feature_flags.helpers import frontend_feature_name
 from core.file_upload.enums import AttachmentStatus, FileUploadMode
 from core.file_upload.mime_types import resolve_markdown_content_type
 from core.file_upload.utils import generate_upload_policy
@@ -268,6 +269,39 @@ class LLMConfigurationSerializer(serializers.Serializer):  # pylint: disable=abs
     """Serializer for LLM configuration."""
 
     models = LLModelSerializer(many=True)
+
+
+class ConnectorSerializer(serializers.Serializer):  # pylint: disable=abstract-method
+    """A declared connector, as the UI shows it: never its URL."""
+
+    slug = serializers.CharField(help_text="Identifier of the connector, stable across releases.")
+    name = serializers.CharField(help_text="Name of the connector, shown to the user.")
+    description = serializers.DictField(
+        child=serializers.CharField(),
+        allow_null=True,
+        help_text="One text per language code, and the `default` the others fall back to.",
+    )
+    icon = serializers.CharField(
+        allow_null=True,
+        help_text="Icon of the connector, as a base64 data URI.",
+    )
+    feature_flag = serializers.SerializerMethodField(
+        help_text="Frontend name of the feature flag gating the connector, if any.",
+    )
+
+    @staticmethod
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_feature_flag(definition) -> str | None:
+        """The flag under the name the frontend reads in FEATURE_FLAGS."""
+        if definition.feature_flag is None:
+            return None
+        return frontend_feature_name(definition.feature_flag)
+
+
+class ConnectorConfigurationSerializer(serializers.Serializer):  # pylint: disable=abstract-method
+    """Serializer for the connector configuration."""
+
+    connectors = ConnectorSerializer(many=True)
 
 
 class ChatConversationAttachmentSerializer(serializers.ModelSerializer):

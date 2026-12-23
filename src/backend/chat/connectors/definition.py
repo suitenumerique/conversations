@@ -7,11 +7,14 @@ be built from any source (a connectors file declaration, see `from_dict`) and
 shared freely.
 """
 
+import base64
+import binascii
 import enum
 import ipaddress
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -23,6 +26,19 @@ SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,19}$")
 # names such as `mcp_server`, underscores; never starting or ending with a hyphen.
 # `urlsplit` lowercases the host and does not check its syntax.
 HOST_LABEL_PATTERN = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
+
+# A language code as the frontend names it: `en`, or a regional `fr-fr`.
+LANGUAGE_CODE_PATTERN = re.compile(r"^[a-z]{2}(-[a-z]{2})?$")
+
+# The description key every other language falls back to, as in the theme footer.
+DEFAULT_DESCRIPTION_KEY = "default"
+
+# An icon is embedded in the declaration as a base64 data URI, like a model's in
+# the LLM configuration: nothing for the frontend to serve, nothing for the
+# browser to fetch from another host.
+ICON_PATTERN = re.compile(
+    r"data:image/(?:png|jpeg|gif|webp|svg\+xml);base64,(?P<data>[A-Za-z0-9+/]+={0,2})"
+)
 
 
 def _is_valid_host(host: str) -> bool:
@@ -76,7 +92,42 @@ DEFAULT_READ_TIMEOUT = 30.0
 
 # The fields a declaration must give, and those it may.
 REQUIRED_FIELDS = ("slug", "name", "url", "tier", "instructions")
-OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag")
+OPTIONAL_FIELDS = ("init_timeout", "read_timeout", "feature_flag", "description", "icon")
+
+
+def _is_description(description: Any) -> bool:
+    """A `default` text and any per-language texts, none of them empty."""
+    return (
+        isinstance(description, (dict, MappingProxyType))
+        and DEFAULT_DESCRIPTION_KEY in description
+        and all(
+            isinstance(key, str)
+            and (key == DEFAULT_DESCRIPTION_KEY or LANGUAGE_CODE_PATTERN.fullmatch(key))
+            and isinstance(text, str)
+            and text.strip()
+            for key, text in description.items()
+        )
+    )
+
+
+def _icon(icon: Any) -> str | None:
+    """The icon as one data URI, or None when it is not one.
+
+    A long URI may be split into a list of strings, joined as they are, as the
+    LLM configuration allows for a model's icon.
+    """
+    if isinstance(icon, list) and icon and all(isinstance(part, str) for part in icon):
+        icon = "".join(icon)
+    if not isinstance(icon, str):
+        return None
+    match = ICON_PATTERN.fullmatch(icon)
+    if match is None:
+        return None
+    try:
+        base64.b64decode(match["data"], validate=True)
+    except binascii.Error:
+        return None
+    return icon
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +156,11 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
     # The `FEATURE_FLAGS` field gating the connector to a cohort, or None for
     # everyone the deployment serves.
     feature_flag: str | None = None
+    # Shown to the user, never to the model: one text per language code, and
+    # the `default` text the other languages fall back to.
+    description: MappingProxyType | None = field(default=None, hash=False)
+    # A base64 `data:image/...` URI; declared whole or as a list of strings.
+    icon: str | None = None
 
     def __post_init__(self):
         """Refuse a definition the rest of the code could not use safely."""
@@ -129,6 +185,23 @@ class ConnectorDefinition:  # pylint: disable=too-many-instance-attributes
         # Frozen: normalising `0` to None goes through object.__setattr__.
         for name in ("init_timeout", "read_timeout"):
             object.__setattr__(self, name, _timeout(self.slug, name, getattr(self, name)))
+        if self.description is not None:
+            if not _is_description(self.description):
+                raise ValueError(
+                    f"Connector {self.slug!r}: description must give a non-empty "
+                    f"{DEFAULT_DESCRIPTION_KEY!r} text, and may give one per language "
+                    "code (en, fr-fr...)."
+                )
+            object.__setattr__(self, "description", MappingProxyType(dict(self.description)))
+        if self.icon is not None:
+            icon = _icon(self.icon)
+            if icon is None:
+                raise ValueError(
+                    f"Connector {self.slug!r}: icon must be a base64 data URI "
+                    "(data:image/png;base64,... or svg+xml, jpeg, gif, webp), "
+                    "whole or split into a list of strings."
+                )
+            object.__setattr__(self, "icon", icon)
 
     @classmethod
     def from_dict(cls, data: Any) -> "ConnectorDefinition":
