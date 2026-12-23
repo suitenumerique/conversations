@@ -26,9 +26,11 @@ from pydantic_ai.messages import (
 )
 
 from chat import models
+from chat.agents.history_processors import is_image_content
 from chat.clients.schema import ImagePostRunActions
 from chat.constants import STREAM_TEXT_FLUSH_CHARS, STREAM_TEXT_FLUSH_INTERVAL_SECONDS
 from chat.stream_chunks import close as close_turn_trail
+from chat.stream_chunks import fold as fold_turn_trail
 from chat.turn.persistence import apply_image_actions
 
 # Same logger as the turn's own log lines, so one cycle reads top to bottom.
@@ -238,6 +240,25 @@ class TurnTrail:  # pylint: disable=too-many-instance-attributes
                 )
             ]
         )
+
+    async def drop_question_images(self) -> None:
+        """Store the turn without its images, the provider having refused them.
+
+        Filed with them, the question would bring the same images back on
+        every later turn, and the provider would refuse each one in turn. The
+        rest of the turn - tool steps, text already produced - is kept: the
+        refusal can come on a request after a tool call.
+        """
+        await self._flush_text()
+        rows = await sync_to_async(list)(self.conversation.stream_chunks.filter(run_id=self.run_id))
+        messages = fold_turn_trail(rows)
+        for message in messages:
+            if not isinstance(message, ModelRequest):
+                continue
+            for part in message.parts:
+                if isinstance(part, UserPromptPart) and isinstance(part.content, list):
+                    part.content = [item for item in part.content if not is_image_content(item)]
+        await self._write_snapshot(messages)
 
     async def _write_snapshot(self, messages: List[ModelMessage]) -> None:
         """Store `messages` as a snapshot chunk, and drop what it supersedes.

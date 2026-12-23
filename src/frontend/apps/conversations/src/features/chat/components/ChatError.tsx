@@ -18,7 +18,8 @@ export type ChatErrorType =
   | 'model_wrong_type'
   | 'model_busy'
   | 'summarization_failed'
-  | 'request_too_large';
+  | 'request_too_large'
+  | 'model_too_many_images';
 
 interface ChatErrorProps {
   errorType: ChatErrorType;
