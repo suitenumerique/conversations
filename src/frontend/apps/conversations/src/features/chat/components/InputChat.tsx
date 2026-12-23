@@ -6,6 +6,7 @@ import {
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -220,12 +221,15 @@ const InputChatComponent = ({
     }
   }, [status, input]);
 
-  // The textarea grows with its text (see handleTextareaChange): shrink it
-  // back once the input is cleared, whether sent with Enter or the button.
-  useEffect(() => {
-    if (textareaRef.current && !input) {
-      textareaRef.current.style.height = '';
+  // The textarea fits its text, however the text changed: typed, cleared on
+  // send, or a draft restored after a failed send.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
     }
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
   }, [input]);
 
   const validateAndAddFiles = useCallback(
@@ -341,10 +345,6 @@ const InputChatComponent = ({
   const handleTextareaChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       handleInputChange(e);
-      const textarea = e.target;
-      textarea.style.height = 'auto';
-      const newHeight = Math.min(textarea.scrollHeight, 200);
-      textarea.style.height = `${newHeight}px`;
     },
     [handleInputChange],
   );

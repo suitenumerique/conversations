@@ -172,21 +172,30 @@ describe('InputChat', () => {
     expect(handleInputChange).toHaveBeenCalled();
   });
 
-  it('should shrink the textarea back once the input is cleared', () => {
+  it('should fit the textarea to its text whenever the input changes', () => {
+    const longMessage = 'A long message\n'.repeat(5);
+    const getTextarea = () =>
+      screen.getByRole('textbox', { name: 'Enter your message or a question' });
+    const scrollHeight = vi
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(120);
     const { rerender } = render(
-      <InputChat {...defaultProps} input={'A long message\n'.repeat(10)} />,
+      <InputChat {...defaultProps} input={longMessage} />,
       { wrapper: AppWrapper },
     );
-    screen.getByRole('textbox', {
-      name: 'Enter your message or a question',
-    }).style.height = '200px';
+    expect(getTextarea().style.height).toBe('120px');
 
+    // Cleared on send.
+    scrollHeight.mockReturnValue(52);
     rerender(<InputChat {...defaultProps} input="" />);
+    expect(getTextarea().style.height).toBe('52px');
 
-    expect(
-      screen.getByRole('textbox', { name: 'Enter your message or a question' })
-        .style.height,
-    ).toBe('');
+    // Draft restored after a failed send.
+    scrollHeight.mockReturnValue(120);
+    rerender(<InputChat {...defaultProps} input={longMessage} />);
+    expect(getTextarea().style.height).toBe('120px');
+
+    scrollHeight.mockRestore();
   });
 
   it('should keep textarea enabled when status is error', () => {
