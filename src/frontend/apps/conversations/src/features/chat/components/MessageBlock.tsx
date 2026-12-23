@@ -80,6 +80,13 @@ const MARKDOWN_COMPONENTS: Components = {
       {children}
     </a>
   ),
+  // A table wider than the message scrolls inside its wrapper.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  table: ({ node, ...props }) => (
+    <div className="table-scroll">
+      <table {...props} />
+    </div>
+  ),
 
   pre: ({
     // eslint-disable-next-line @typescript-eslint/no-unused-vars

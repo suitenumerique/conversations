@@ -515,10 +515,13 @@ figure[data-rehype-pretty-code-figure] > pre > code {
   display: block;
 }
 
+.mainContent-chat .table-scroll {
+  overflow-x: auto;
+}
+
 .mainContent-chat table {
-  display: block;
   width: 100%;
-  overflow-x: scroll;
+  border-collapse: collapse;
   font-size: 0.875rem;
 }
 
@@ -526,26 +529,18 @@ figure[data-rehype-pretty-code-figure] > pre > code {
   color: var(--c--contextuals--content--semantic--neutral--secondary);
   font-weight: 400;
   font-size: 0.75rem;
+  text-align: left;
 }
 
-.mainContent-chat table tr,
-.mainContent-chat table th {
-  display: flex;
+.mainContent-chat table :is(td, th) {
+  min-width: 200px;
+  padding: 8px;
+  vertical-align: top;
   border-bottom: 1px solid var(--c--contextuals--border--surface--primary);
 }
 
-.mainContent-chat tbody tr,
-.mainContent-chat thead th {
-  padding: 8px;
-}
-
-.mainContent-chat table tr:last-child {
+.mainContent-chat tbody tr:last-child td {
   border-bottom: none;
-}
-
-.mainContent-chat table td,
-.mainContent-chat table th {
-  min-width: 200px;
 }
 
 .selector-header {
