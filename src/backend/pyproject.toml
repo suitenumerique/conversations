@@ -69,7 +69,7 @@ dependencies = [
     "trafilatura==2.3.1",
     "uvicorn==0.54.0",
     "servestatic==4.4.1",
-    "pypdf==7.1.1",
+    "pypdf==7.4.0",
     "odfdo==3.27.3",
     "django-solo==2.8.0",
     "tiktoken==0.14.0",
@@ -141,6 +141,7 @@ override-dependencies = [
     "starlette>=1.3.1", # CVE-2026-48818, CVE-2026-54283,
     "pyjwt>=2.15.0,<3", # CVE-2026-101918, CVE-2026-102275, CVE-2026-102266, CVE-2026-102267, CVE-2026-102268, CVE-2026-102271, CVE-2026-102272, CVE-2026-102273
     "pydantic-settings>=2.14.2", # GHSA-4xgf-cpjx-pc3j
+    "sqlparse>=0.6.1", # CVE-2026-112307, CVE-2026-59894
     "urllib3>=2.8.0,<3", # CVE-2026-97687, CVE-2026-97688, CVE-2026-97689
 ]
 

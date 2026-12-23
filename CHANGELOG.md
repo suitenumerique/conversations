@@ -34,6 +34,8 @@ and this project adheres to
 ### Security
 
 - 🔒️(dependencies) upgrade parse5 to 8.1.1 (CVE-2026-133245)
+- 🔒️(dependencies) upgrade pypdf to 7.4.0 (CVE-2026-150312)
+- 🔒️(dependencies) upgrade sqlparse to 0.6.1 (CVE-2026-112307/59894)
 
 ### Fixed
 
