@@ -75,25 +75,50 @@ def is_usable(attachment):
     )
 
 
+def _superseded_by(attachment):
+    """Return the files `attachment` makes obsolete, by id.
+
+    The file it replaces and, when that file was itself waiting to replace
+    another or had other replacements waiting, all of those that are older
+    than `attachment`.
+    """
+    files = ChatConversationAttachment.objects.filter(project_id=attachment.project_id)
+    superseded = {}
+    to_visit = {attachment.replaces_id}
+    while to_visit:
+        found = files.in_bulk(to_visit)
+        superseded.update(found)
+        older = files.filter(replaces__in=found, created_at__lt=attachment.created_at)
+        to_visit = {file.replaces_id for file in found.values() if file.replaces_id}
+        to_visit |= set(older.values_list("pk", flat=True))
+        to_visit -= superseded.keys()
+    return superseded
+
+
 def finish_replacement(attachment):
     """Delete the file `attachment` replaces, once `attachment` is usable.
 
     Called after each indexing attempt. Until then both files are listed, so
     an upload, a malware scan or an indexing that fails leaves the old file in
     place; a successful retry of the indexing finishes the replacement.
+
+    Older replacements that never finished go too. A newer one, still on its
+    way, now replaces `attachment`.
     """
     if attachment.replaces_id is None or not is_usable(attachment):
         return
-    replaced = ChatConversationAttachment.objects.filter(
-        pk=attachment.replaces_id, project_id=attachment.project_id
-    ).first()
-    if replaced is None:  # deleted meanwhile
-        return
-    replaced_id = replaced.pk  # `delete()` clears it
-    delete_project_attachment(replaced)
-    logger.info(
-        "project_attachment_replaced",
-        attachment_id=attachment.pk,
-        replaced_id=replaced_id,
+    superseded = _superseded_by(attachment)
+    # Before the deletion, which clears `replaces`
+    ChatConversationAttachment.objects.filter(
         project_id=attachment.project_id,
-    )
+        replaces__in=superseded,
+        created_at__gt=attachment.created_at,
+    ).update(replaces=attachment)
+    for replaced_id, replaced in superseded.items():
+        delete_project_attachment(replaced)
+        logger.info(
+            "project_attachment_replaced",
+            attachment_id=attachment.pk,
+            replaced_id=replaced_id,
+            project_id=attachment.project_id,
+        )

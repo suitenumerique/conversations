@@ -353,18 +353,30 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         not security.
 
         The file a replacement replaces does not count when it is of the same
-        kind: it goes away once the replacement is usable.
+        kind: it goes away once the replacement is usable. This holds for this
+        upload and for the replacements still on their way.
         """
         is_image = bool(content_type and content_type.startswith(IMAGE_MIME_PREFIX))
         base_qs = models.ChatConversationAttachment.objects.filter(
             project_id=self._holder_pk
         ).filter(Q(conversion_from__isnull=True) | Q(conversion_from=""))
+        is_image_q = Q(content_type__startswith=IMAGE_MIME_PREFIX)
+        same_kind_qs = base_qs.filter(is_image_q if is_image else ~is_image_q)
+        being_replaced = same_kind_qs.filter(
+            replaces__isnull=False,
+            upload_state__in=[
+                AttachmentStatus.PENDING,
+                AttachmentStatus.ANALYZING,
+                AttachmentStatus.READY,
+            ],
+        ).exclude(index_state=AttachmentIndexState.FAILED)
+        counted_qs = same_kind_qs.exclude(pk__in=being_replaced.values("replaces"))
         if self.replaced is not None:
-            base_qs = base_qs.exclude(pk=self.replaced.pk)
+            counted_qs = counted_qs.exclude(pk=self.replaced.pk)
+        count = counted_qs.count()
 
         if is_image:
             cap = settings.PROJECT_IMAGES_MAX_COUNT
-            count = base_qs.filter(content_type__startswith=IMAGE_MIME_PREFIX).count()
             if count >= cap:
                 raise ValidationError(
                     {
@@ -380,7 +392,6 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
             return
 
         cap = settings.PROJECT_FILES_MAX_COUNT
-        count = base_qs.exclude(content_type__startswith=IMAGE_MIME_PREFIX).count()
         if count >= cap:
             raise ValidationError(
                 {
