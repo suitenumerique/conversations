@@ -9,7 +9,7 @@ interface DeleteProjectAttachmentParams {
   attachmentId: string;
 }
 
-const deleteProjectAttachment = async ({
+export const deleteProjectAttachment = async ({
   projectId,
   attachmentId,
 }: DeleteProjectAttachmentParams): Promise<void> => {

@@ -1,5 +1,6 @@
 """Tests for project attachment views."""
 
+import hashlib
 import logging
 from io import BytesIO
 from unittest import mock
@@ -283,6 +284,87 @@ def test_project_upload_ended_success(mock_analyse_file, mock_posthog, api_clien
     assert mock_posthog.capture.call_args.kwargs["properties"]["holder"] == "project"
 
 
+# More than one read chunk, so the hash covers the whole file, not its head only
+LARGE_CONTENT = b"project notes\n" * 300_000
+
+
+@mock.patch("chat.views.attachments.malware_detection.analyse_file")
+def test_project_upload_ended_stores_content_hash(_mock_analyse_file, api_client):
+    """The SHA-256 of the uploaded bytes is stored and exposed, to detect duplicates."""
+    attachment = factories.ChatProjectAttachmentFactory(
+        upload_state=AttachmentStatus.PENDING, file_name="notes.txt"
+    )
+    api_client.force_login(attachment.project.owner)
+    default_storage.connection.meta.client.put_object(
+        Bucket=default_storage.bucket_name,
+        Key=attachment.key,
+        Body=BytesIO(LARGE_CONTENT),
+        ContentType="text/plain",
+    )
+
+    url = f"/api/v1.0/projects/{attachment.project.pk}/attachments/{attachment.pk!s}/upload-ended/"
+    response = api_client.post(url)
+
+    expected = hashlib.sha256(LARGE_CONTENT).hexdigest()
+    assert response.status_code == 200
+    assert response.json()["content_hash"] == expected
+    attachment.refresh_from_db()
+    assert attachment.content_hash == expected
+
+
+@mock.patch("chat.views.attachments.malware_detection.analyse_file")
+def test_project_backend_upload_stores_content_hash(_mock_analyse_file, api_client):
+    """The backend-upload path stores the same hash as the presigned one."""
+    project = factories.ChatProjectFactory()
+    api_client.force_login(project.owner)
+    file_obj = BytesIO(LARGE_CONTENT)
+    file_obj.name = "notes.txt"
+
+    response = api_client.post(
+        f"/api/v1.0/projects/{project.pk!s}/attachments/backend-upload/",
+        {"file": file_obj, "file_name": "notes.txt"},
+        format="multipart",
+    )
+
+    assert response.status_code == 201
+    assert response.json()["content_hash"] == hashlib.sha256(LARGE_CONTENT).hexdigest()
+
+
+def test_project_attachment_list_exposes_content_hash(api_client):
+    """Every listed file carries its hash, empty for files uploaded before hashing."""
+    project = factories.ChatProjectFactory()
+    factories.ChatProjectAttachmentFactory(project=project, content_hash="ab" * 32)
+    api_client.force_login(project.owner)
+
+    response = api_client.get(f"/api/v1.0/projects/{project.pk}/attachments/")
+
+    assert [item["content_hash"] for item in response.json()] == ["ab" * 32]
+
+
+@mock.patch("chat.views.attachments.malware_detection.analyse_file")
+def test_conversation_upload_ended_does_not_hash(_mock_analyse_file, api_client):
+    """Conversation files are not hashed: duplicates are only detected in projects."""
+    attachment = factories.ChatConversationAttachmentFactory(
+        upload_state=AttachmentStatus.PENDING, file_name="notes.txt"
+    )
+    api_client.force_login(attachment.conversation.owner)
+    default_storage.connection.meta.client.put_object(
+        Bucket=default_storage.bucket_name,
+        Key=attachment.key,
+        Body=BytesIO(b"my prose"),
+        ContentType="text/plain",
+    )
+
+    url = (
+        f"/api/v1.0/chats/{attachment.conversation.pk}/attachments/{attachment.pk!s}/upload-ended/"
+    )
+    response = api_client.post(url)
+
+    assert response.status_code == 200
+    attachment.refresh_from_db()
+    assert attachment.content_hash == ""
+
+
 def test_project_upload_ended_not_pending(api_client):
     """The 'upload_ended' action should fail if the attachment is not in the PENDING state."""
     attachment = factories.ChatProjectAttachmentFactory(upload_state=AttachmentStatus.ANALYZING)
@@ -451,14 +533,14 @@ def test_project_attachment_delete_succeeds_when_backend_fails(api_client, alber
     respx.delete(f"{albert_settings.ALBERT_API_URL}/v1/documents/123").mock(
         return_value=httpx.Response(http_status.HTTP_500_INTERNAL_SERVER_ERROR)
     )
-    caplog.set_level(logging.ERROR, logger="chat.views")
+    caplog.set_level(logging.ERROR, logger="chat.services")
 
     url = f"/api/v1.0/projects/{project.pk}/attachments/{attachment.pk!s}/"
     response = api_client.delete(url)
 
     assert response.status_code == 204
     assert not models.ChatConversationAttachment.objects.filter(pk=attachment.pk).exists()
-    [record] = [r for r in caplog.records if r.name == "chat.views.attachments"]
+    [record] = [r for r in caplog.records if r.name == "chat.services.project_attachments"]
     assert record.msg["event"] == "rag_document_delete_failed"
     assert record.msg["rag_document_id"] == "123"
 
