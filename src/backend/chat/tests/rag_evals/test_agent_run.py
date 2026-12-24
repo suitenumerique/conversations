@@ -181,12 +181,13 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     payload = json.loads(search.calls[0].request.content)
     assert (payload["collection_ids"], payload["document_ids"]) == ([7], [72])
     assert (payload["limit"], payload["score_threshold"]) == (4, 0.6)
-    assert len(search.calls) == 5
-    assert len(models["prompts"]) == 15
+    assert len(search.calls) == 6
+    assert len(models["prompts"]) == 18
     run = _saved_run(dataset)
     assert (run["dataset"], run["settings"]["RAG_SEARCH_RESULTS_COUNT"]) == ("example", 4)
     assert run["settings"]["LLM_DEFAULT_MODEL_HRID"] == "agent"
-    # 3 of the 5 questions are about the bulletin n°3 page, which every search returns.
+    # 3 of the 5 single-document questions are about the bulletin n°3 page, which every
+    # search returns.
     results = {r["question_id"]: r for r in run["results"]}
     assert results["permis-adresse"]["ranked_refs"] == [B3]
     assert run["metrics"]["all"]["found"] == pytest.approx(3 / 5)
@@ -201,16 +202,16 @@ def test_a_run_scores_the_agents_searches_and_judges_its_answer(models, dataset,
     assert (answers["model"], answers["judge"], answers["dataset"]) == ("agent", "judge", "example")
     assert [result["answer"] for result in answers["results"]] == [
         "Je cherche.\n\nSelon la page"
-    ] * 5
+    ] * 6
     assert answers["results"][0]["memory_answer"] == "De mémoire"
     search = answers["results"][0]["searches"][0]
     assert (search["contents"], search["scores"]) == (["Texte de la page"], [0.8])
     faithful = [prompt for prompt in models["prompts"] if "passages" in prompt]
-    assert len(faithful) == 5
+    assert len(faithful) == 6
     assert all("Je cherche." in prompt and B3 in prompt for prompt in faithful)
     assert "correct" in out.getvalue() and "judge is the agent" not in out.getvalue()
-    assert [line for line in out.getvalue().splitlines() if line[:4] in ("1/5 ", "5/5 ")]
-    assert out.getvalue().count(": ok\n") == 5
+    assert [line for line in out.getvalue().splitlines() if line[:4] in ("1/6 ", "6/6 ")]
+    assert out.getvalue().count(": ok\n") == 6
     # Every span is in the parsed pages, none in the chunk the searches return: the
     # correct answers did not come from them.
     assert (run["metrics"]["all"]["parsed"], run["metrics"]["all"]["span_recall@4"]) == (
@@ -233,14 +234,40 @@ def test_a_question_without_expected_answer_is_only_judged_faithful(models, data
         {"id": "q2", "question": "Et sans document ?"},
     )
 
-    _run(dataset, "--save")
+    out = StringIO()
 
+    _run(dataset, "--save", stdout=out)
+
+    assert "Needed documents:" not in out.getvalue()
     assert all("De mémoire" not in prompt for prompt in models["prompts"])
     run = _saved_run(dataset)
     results = {r["question_id"]: r for r in run["results"]}
     assert results["q1"]["verdicts"] == results["q2"]["verdicts"] == {"faithful": True}
     assert run["metrics"]["all"]["found"] == 1.0
     assert _saved_answers(dataset)["results"][0]["memory_answer"] is None
+
+
+@respx.mock
+@pytest.mark.usefixtures("models")
+def test_a_run_can_mix_single_and_multi_document_questions(dataset):
+    """A question that needs a document the searches missed is not a success, and does not
+    change the scores of the single-document questions."""
+    _mock_search()
+    needed = [B3, "permis-changement-adresse.md"]
+    _write_questions(
+        dataset,
+        {"id": "single", "question": "?", "document": B3},
+        {"id": "multi", "question": "?", "sources": [{"document": name} for name in needed]},
+    )
+    out = StringIO()
+
+    _run(dataset, "--save", stdout=out)
+
+    run = _saved_run(dataset)
+    metrics = run["metrics"]["all"]
+    assert (metrics["found"], metrics["doc_recall"], metrics["all_found"]) == (1.0, 0.75, 0.5)
+    assert [result["gold_refs"] for result in run["results"]] == [[B3], needed]
+    assert "Needed documents:" in out.getvalue()
 
 
 @respx.mock
@@ -347,7 +374,13 @@ def test_a_failed_question_fails_the_run_without_saving_it(models, dataset, monk
     assert " b3-prix: failed\n" in out.getvalue()
     assert "judge is the agent" in out.getvalue()
     saved = [result["question_id"] for result in _saved_answers(dataset)["results"]]
-    assert sorted(saved) == ["b3-courrier", "b3-validite", "permis-adresse", "photo-guyane"]
+    assert sorted(saved) == [
+        "b3-courrier",
+        "b3-validite",
+        "demenagement-guyane",
+        "permis-adresse",
+        "photo-guyane",
+    ]
 
 
 @pytest.mark.usefixtures("models")
@@ -473,7 +506,7 @@ def test_unknown_question_fields_are_warned_about_once(dataset):
 @pytest.mark.usefixtures("models")
 def test_a_cancelled_question_is_a_failure(monkeypatch):
     """A cancelled question is reported, so the incomplete run is not saved."""
-    questions = [Question(qid, "?", B3) for qid in ("q1", "q2")]
+    questions = [Question(qid, "?") for qid in ("q1", "q2")]
 
     async def run_question(question, *_args):
         if question.id == "q1":

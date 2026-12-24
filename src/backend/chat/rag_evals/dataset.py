@@ -9,9 +9,10 @@
 ```
 
 Only `id` and `question` are required. The optional fields each serve one eval, which
-scores only the questions that have them: `document` (the gold file name in
-`documents/`), `expected_answer`, `expected_spans` (quoted from the gold document)
-and `type`. New evals add optional fields, so
+scores only the questions that have them: `sources` (the documents the answer needs, each
+with its file name in `documents/` as `document` and the `expected_spans` quoted from it),
+`expected_answer` and `type`. With one source, `document` and `expected_spans` can be fields
+of the question instead. New evals add optional fields, so
 `format_version` changes only when a dataset must be rewritten.
 """
 
@@ -21,8 +22,9 @@ from pathlib import Path
 
 FORMAT_VERSION = 1
 EXAMPLE = Path(__file__).parent / "example"
-_TEXT_FIELDS = ("id", "question", "document", "expected_answer", "type")
-_FIELDS = (*_TEXT_FIELDS, "expected_spans")
+_TEXT_FIELDS = ("id", "question", "expected_answer", "type")
+_SOURCE_FIELDS = ("document", "expected_spans")
+_FIELDS = (*_TEXT_FIELDS, *_SOURCE_FIELDS, "sources")
 
 
 class DatasetError(ValueError):
@@ -35,14 +37,21 @@ def is_file_name(name: str) -> bool:
 
 
 @dataclass(frozen=True)
+class Source:
+    """A document the answer needs, by file name, and the spans expected from it."""
+
+    document: str
+    expected_spans: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
 class Question:
-    """A line of questions.jsonl: `document` is the file name of its gold document."""
+    """A line of questions.jsonl: `sources` are all the documents its answer needs."""
 
     id: str
     question: str
-    document: str | None = None
+    sources: tuple[Source, ...] = ()
     expected_answer: str | None = None
-    expected_spans: tuple[str, ...] | None = None
     type: str | None = None
 
 
@@ -97,13 +106,52 @@ def _read_metadata(path: Path) -> dict:
     return metadata | {"name": name}
 
 
-def _check_document(fields: dict, number: int, documents: list[str]) -> None:
-    document = fields.get("document")
-    if document is not None and document not in documents:
+def _read_source(source: dict, number: int, documents: list[str]) -> Source:
+    document, spans = (source.get(key) for key in _SOURCE_FIELDS)
+    if spans is not None and not (
+        isinstance(spans, list) and all(isinstance(span, str) for span in spans)
+    ):
+        raise DatasetError(
+            f"questions.jsonl line {number}: expected_spans must be a list of strings"
+        )
+    # The spans are looked up in the parsed document.
+    if document is None:
+        raise DatasetError(
+            f"questions.jsonl line {number}: a source or expected_spans needs a document"
+        )
+    if document not in documents:
         raise DatasetError(f"questions.jsonl line {number}: {document} is not a file of documents/")
-    # It is looked up in the parsed gold document.
-    if fields.get("expected_spans") and document is None:
-        raise DatasetError(f"questions.jsonl line {number}: expected_spans needs a document")
+    return Source(document, tuple(spans) if spans else None)
+
+
+def _read_sources(
+    fields: dict, number: int, documents: list[str]
+) -> tuple[tuple[Source, ...], set[str]]:
+    """The question's sources, in either form, and their unknown fields."""
+    short_form = {key: fields[key] for key in _SOURCE_FIELDS if fields.get(key) is not None}
+    if short_form.get("expected_spans") == []:
+        del short_form["expected_spans"]
+    listed = fields.get("sources")
+    if listed is None:
+        return ((_read_source(short_form, number, documents),) if short_form else ()), set()
+    if short_form:
+        raise DatasetError(
+            f"questions.jsonl line {number}: use sources or document and expected_spans, not both"
+        )
+    if not (isinstance(listed, list) and listed and all(isinstance(s, dict) for s in listed)):
+        raise DatasetError(
+            f"questions.jsonl line {number}: sources must be a non-empty list of objects"
+        )
+    sources, unknown = [], set()
+    for item in listed:
+        source = _read_source(item, number, documents)
+        if source.document in {other.document for other in sources}:
+            raise DatasetError(
+                f"questions.jsonl line {number}: {source.document} is listed twice in sources"
+            )
+        sources.append(source)
+        unknown |= {f"sources.{key}" for key in item.keys() - set(_SOURCE_FIELDS)}
+    return tuple(sources), unknown
 
 
 def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], set[str]]:
@@ -127,23 +175,16 @@ def _read_questions(path: Path, documents: list[str]) -> tuple[list[Question], s
         for key in _TEXT_FIELDS:
             if fields.get(key) is not None and not isinstance(fields[key], str):
                 raise DatasetError(f"questions.jsonl line {number}: {key} must be a string")
-        spans = fields.get("expected_spans")
-        if spans is not None and not (
-            isinstance(spans, list) and all(isinstance(span, str) for span in spans)
-        ):
-            raise DatasetError(
-                f"questions.jsonl line {number}: expected_spans must be a list of strings"
-            )
         # The overall row of the metrics.
         if fields.get("type") == "all":
             raise DatasetError(f"questions.jsonl line {number}: type all is reserved")
         if fields["id"] in ids:
             raise DatasetError(f"questions.jsonl line {number}: duplicate id {fields['id']}")
         ids.add(fields["id"])
-        _check_document(fields, number, documents)
-        unknown |= fields.keys() - set(_FIELDS)
+        sources, unknown_in_sources = _read_sources(fields, number, documents)
+        unknown |= (fields.keys() - set(_FIELDS)) | unknown_in_sources
         values = {key: fields.get(key) for key in _TEXT_FIELDS}
-        questions.append(Question(**values, expected_spans=tuple(spans) if spans else None))
+        questions.append(Question(**values, sources=sources))
     return questions, unknown
 
 
