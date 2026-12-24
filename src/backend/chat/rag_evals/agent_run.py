@@ -93,7 +93,7 @@ class QuestionRun:  # pylint: disable=too-many-instance-attributes
 
     question_id: str
     type: str | None
-    gold_ref: str | None
+    gold_refs: list[str]
     answer: str
     memory_answer: str | None
     searches: list[Search]
@@ -309,7 +309,7 @@ async def _run_question(
     return QuestionRun(
         question_id=question.id,
         type=question.type,
-        gold_ref=question.document,
+        gold_refs=[source.document for source in question.sources],
         answer=answer,
         memory_answer=scored.memory_answer,
         searches=searches,
@@ -376,7 +376,7 @@ def to_question_result(run: QuestionRun, spans: ExpectedSpans | None = None) -> 
     return QuestionResult(
         question_id=run.question_id,
         type=run.type,
-        gold_ref=run.gold_ref,
+        gold_refs=run.gold_refs,
         ranked_refs=refs,
         latency_ms=run.latency_ms,
         agent_searched=bool(run.searches),

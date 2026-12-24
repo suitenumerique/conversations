@@ -29,6 +29,10 @@ def _retrieval_columns() -> list[str]:
     return ["n", *(f"hit@{k}" for k in ks()), "found", "mrr", "empty_rate", "no_search"]
 
 
+def _document_columns() -> list[str]:
+    return [*(f"doc_recall@{k}" for k in ks()), "doc_recall", "all_found"]
+
+
 def _span_columns() -> list[str]:
     return [
         "parsed",
@@ -50,7 +54,7 @@ def _sample(questions: list, size: int | None) -> list:
 def _columns(metrics: dict) -> list[str]:
     """The retrieval columns, then the verdicts of the run's questions."""
     names = {name: None for group in metrics.values() for name in group}
-    others = (*_retrieval_columns(), *_span_columns(), *NOT_COLUMNS)
+    others = (*_retrieval_columns(), *_document_columns(), *_span_columns(), *NOT_COLUMNS)
     verdicts = [name for name in names if name not in others]
     return [*_retrieval_columns(), *verdicts]
 
@@ -124,10 +128,7 @@ class Command(BaseCommand):
             comment=options["comment"],
         )
         self._print_run(dataset.name, runs, save_answers(runs, dataset))
-        self._print_metrics(_columns(record["metrics"]), record["metrics"])
-        if "parsed" in record["metrics"]["all"]:
-            self.stdout.write("\nExpected spans:")
-            self._print_metrics(_span_columns(), record["metrics"], latency=False)
+        self._print_scores(runs, record["metrics"])
         if failures:
             # The run lacks questions, so its scores are not those of the dataset.
             raise CommandError(
@@ -154,6 +155,16 @@ class Command(BaseCommand):
         tokens = sum(r.input_tokens for r in runs), sum(r.output_tokens for r in runs)
         self.stdout.write(f"Agent tokens: {tokens[0]} in, {tokens[1]} out (judge not counted)")
         self.stdout.write(f"Answers saved to {answers_path}")
+
+    def _print_scores(self, runs, metrics):
+        self._print_metrics(_columns(metrics), metrics)
+        # With one needed document, they repeat hit@k and found.
+        if any(len(run.gold_refs) > 1 for run in runs):
+            self.stdout.write("\nNeeded documents:")
+            self._print_metrics(_document_columns(), metrics, latency=False)
+        if "parsed" in metrics["all"]:
+            self.stdout.write("\nExpected spans:")
+            self._print_metrics(_span_columns(), metrics, latency=False)
 
     def _print_metrics(self, columns, metrics, latency=True):
         widths = [max(15, len(column) + 1) for column in columns]

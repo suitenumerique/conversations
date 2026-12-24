@@ -3,7 +3,7 @@
 import pytest
 
 from chat.rag_evals.agent_run import Search
-from chat.rag_evals.dataset import Question
+from chat.rag_evals.dataset import Question, Source
 from chat.rag_evals.spans import load_spans, span_scores
 
 PARSED = """# Bulletin n°3
@@ -21,12 +21,12 @@ Il est gratuit.
 """
 
 
-def _search(*chunks):
-    """A search that returned the (content, score) `chunks`, in rank order."""
+def _search(*chunks, document="b3.md"):
+    """A search that returned the (content, score) `chunks` of `document`, in rank order."""
     return Search(
         query="q",
         document_id=None,
-        refs=["b3.md"] * len(chunks),
+        refs=[document] * len(chunks),
         contents=[content for content, _ in chunks],
         scores=[score for _, score in chunks],
     )
@@ -35,8 +35,7 @@ def _search(*chunks):
 def _spans(tmp_path, **expected):
     (tmp_path / "b3.md.md").write_text(PARSED)
     questions = [
-        Question(name, "?", document="b3.md", expected_spans=(span,))
-        for name, span in expected.items()
+        Question(name, "?", sources=(Source("b3.md", (span,)),)) for name, span in expected.items()
     ]
     return load_spans(questions, tmp_path)
 
@@ -107,7 +106,7 @@ def test_a_long_span_is_held_by_the_chunks_it_is_cut_into(tmp_path):
         "complète."
     )
     (tmp_path / "guide.md.md").write_text(f"# Sauvegarde\n\n{span}\n")
-    question = Question("backup", "?", document="guide.md", expected_spans=(span,))
+    question = Question("backup", "?", sources=(Source("guide.md", (span,)),))
     off_topic = ("Il faut aussi nommer un responsable de la sécurité.", 0.9)
     cut = [
         ("Les sauvegardes doivent être chiffrées, testées chaque mois,", 0.7),
@@ -115,7 +114,8 @@ def test_a_long_span_is_held_by_the_chunks_it_is_cut_into(tmp_path):
         ("restaurées régulièrement afin de vérifier leur intégrité complète.", 0.5),
     ]
 
-    scores = span_scores(load_spans([question], tmp_path)["backup"], [_search(off_topic, *cut)])
+    search = _search(off_topic, *cut, document="guide.md")
+    scores = span_scores(load_spans([question], tmp_path)["backup"], [search])
 
     assert scores["span_recall@4"] == pytest.approx(0.6)
     assert (scores["span_mrr"], scores["relevant_score"]) == (0.5, 0.7)
@@ -128,15 +128,11 @@ def test_a_span_matches_through_links_and_wrapped_hyphens(tmp_path):
         "Le [service](https://exemple.fr) est gratuit pour le certificat de non-\ngage en ligne, "
         "sa mise en œuvre est simple."
     )
-    question = Question(
-        "q",
-        "?",
-        document="doc.md",
-        expected_spans=(
-            "Le service est gratuit pour le certificat de non-gage en ligne, sa mise en oeuvre "
-            "est simple.",
-        ),
+    span = (
+        "Le service est gratuit pour le certificat de non-gage en ligne, sa mise en oeuvre "
+        "est simple."
     )
+    question = Question("q", "?", sources=(Source("doc.md", (span,)),))
 
     assert load_spans([question], tmp_path)["q"].parsed == 1.0
 
@@ -148,9 +144,9 @@ def test_several_spans_are_all_needed(tmp_path):
     (tmp_path / "b3.md.md").write_text(PARSED)
     validity = "La loi ne prévoit pas de durée de validité pour l'extrait de casier judiciaire."
     lost = "Le bulletin est délivré par le service du casier judiciaire national à Nantes."
-    question = Question("q", "?", document="b3.md", expected_spans=(validity, "Il est gratuit."))
+    question = Question("q", "?", sources=(Source("b3.md", (validity, "Il est gratuit.")),))
     both = load_spans(
-        [question, Question("lost", "?", "b3.md", expected_spans=(validity, lost))], tmp_path
+        [question, Question("lost", "?", sources=(Source("b3.md", (validity, lost)),))], tmp_path
     )
     off_topic = ("## Sommaire", 0.9)
 
@@ -160,3 +156,28 @@ def test_several_spans_are_all_needed(tmp_path):
     assert scores["span_recall"] == pytest.approx(1 / 12)
     assert (scores["span_mrr"], scores["relevant_score"]) == (0.5, 0.5)
     assert span_scores(both["lost"], [_search((validity, 0.5))]) == {"parsed": 0.0}
+
+
+def test_a_span_only_counts_in_a_chunk_of_its_own_document(tmp_path):
+    """The same sentence in another document is not the expected one, and the spans of all
+    the sources are pooled. When a needed document has no spans, its chunks may be relevant:
+    nothing is ranked or called irrelevant."""
+    for name in ("a.md", "b.md", "c.md"):
+        (tmp_path / f"{name}.md").write_text("Il est gratuit.")
+    span = ("Il est gratuit.",)
+    sources = (Source("a.md", span), Source("b.md", span))
+    questions = [
+        Question("q", "?", sources=sources),
+        Question("no spans in c", "?", sources=(*sources, Source("c.md"))),
+    ]
+    expected = load_spans(questions, tmp_path)
+    chunk = ("Il est gratuit.", 0.5)
+
+    one = span_scores(expected["q"], [_search(chunk, document="a.md")])
+    other = span_scores(expected["q"], [_search(chunk, document="c.md")])
+    needed = span_scores(expected["no spans in c"], [_search(chunk, document="c.md")])
+
+    assert (one["span_recall"], one["span_mrr"]) == (0.5, 1.0)
+    assert (other["span_recall"], other["span_mrr"], other["irrelevant_score"]) == (0.0, 0.0, 0.5)
+    assert needed["span_recall"] == 0.0
+    assert not {"span_mrr", "irrelevant_score"} & needed.keys()
