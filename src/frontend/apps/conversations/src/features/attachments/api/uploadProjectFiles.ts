@@ -31,6 +31,27 @@ const createProjectAttachment = async (
   return response.json() as Promise<ConversationAttachment>;
 };
 
+/** Whether the backend still waits for the bytes of a file; false if unknown. */
+const isStillPending = async (
+  projectId: string,
+  attachmentId: string,
+): Promise<boolean> => {
+  try {
+    const response = await fetchAPI(
+      `projects/${projectId}/attachments/${attachmentId}/`,
+    );
+    if (!response.ok) {
+      return false;
+    }
+    const { upload_state } = (await response.json()) as {
+      upload_state: string;
+    };
+    return upload_state === 'pending';
+  } catch {
+    return false;
+  }
+};
+
 const uploadToPresignedUrl = (url: string, file: File): Promise<void> =>
   new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -118,11 +139,13 @@ export const uploadProjectFiles = async (
         file,
         replaces,
       );
+      let isFinalizing = false;
       try {
         if (!attachment.policy) {
           throw new Error('No policy found');
         }
         await uploadToPresignedUrl(attachment.policy, file);
+        isFinalizing = true;
         const resp = await fetchAPI(
           `projects/${projectId}/attachments/${attachment.id}/upload-ended/`,
           { method: 'POST' },
@@ -131,11 +154,15 @@ export const uploadProjectFiles = async (
           throw new Error(`Failed to finalize upload for ${file.name}`);
         }
       } catch (error) {
-        // Best effort: the upload failure is the one to report
-        await deleteProjectAttachment({
-          projectId,
-          attachmentId: attachment.id,
-        }).catch(() => undefined);
+        // The backend may have accepted the file although its answer was lost,
+        // and already deleted the one it replaces: only delete a pending file
+        if (!isFinalizing || (await isStillPending(projectId, attachment.id))) {
+          // Best effort: the upload failure is the one to report
+          await deleteProjectAttachment({
+            projectId,
+            attachmentId: attachment.id,
+          }).catch(() => undefined);
+        }
         throw error;
       }
     }

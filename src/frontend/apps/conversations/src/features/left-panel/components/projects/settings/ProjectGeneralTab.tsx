@@ -66,6 +66,8 @@ interface ProjectGeneralTabProps {
   focusName?: boolean;
   canDelete: boolean;
   canLeave: boolean;
+  /** Files are uploading: the project cannot be left or deleted meanwhile. */
+  isUploading: boolean;
   onDelete: () => void;
   onLeave: () => void;
 }
@@ -78,6 +80,7 @@ export const ProjectGeneralTab = ({
   focusName = false,
   canDelete,
   canLeave,
+  isUploading,
   onDelete,
   onLeave,
 }: ProjectGeneralTabProps) => {
@@ -170,6 +173,7 @@ export const ProjectGeneralTab = ({
               variant="bordered"
               size="small"
               icon={<Leave size={18} />}
+              disabled={isUploading}
               onClick={onLeave}
             >
               {t('Leave')}
@@ -194,6 +198,7 @@ export const ProjectGeneralTab = ({
               variant="bordered"
               size="small"
               icon={<Trash size={18} />}
+              disabled={isUploading}
               onClick={onDelete}
             >
               {t('Delete')}

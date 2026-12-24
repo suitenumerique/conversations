@@ -85,6 +85,7 @@ export const ProjectSettingsModal = ({
           focusName={!initialProject}
           canDelete={!!abilities?.destroy}
           canLeave={!!abilities?.leave}
+          isUploading={uploads.isUploading}
           onDelete={() => setConfirm('delete')}
           onLeave={() => setConfirm('leave')}
         />
