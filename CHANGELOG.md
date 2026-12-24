@@ -17,6 +17,8 @@ and this project adheres to
 - ✨(back) add, change and remove project accesses, leave a project
 - ✨(back) score the expected spans in the RAG eval
 - ✨(back) search users and invite people to a project by email
+- ✨(front) add project settings modal with tabs and per-role views
+- ✨(front) share a project with people, with roles and invitations
 
 ### Changed
 
@@ -31,6 +33,7 @@ and this project adheres to
   connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
 - 🚸(back) keep conversations when their project is deleted
+- 💄(back) adopt the La Suite email layout
 
 ### Security
 
@@ -52,6 +55,7 @@ and this project adheres to
 - 🐛(front) keep the input in place while a conversation loads
 - 🐛(back) merge repeated separators when exporting to Docs
 - 🐛(back) delete decks and files with their conversation on every delete path
+- 👷(ci) rebuild the mail templates when their sources change
 
 ## [0.0.32] - 2026-12-14
 
