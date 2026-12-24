@@ -6,6 +6,7 @@ import {
 
 import { APIError, errorCauses, fetchAPI } from '@/api';
 
+import { projectQueryKey } from './useProject';
 import { KEY_LIST_PROJECT } from './useProjects';
 
 interface UpdateProjectProps {
@@ -42,7 +43,14 @@ type UseUpdateProjectOptions = UseMutationOptions<
 export const useUpdateProject = (options?: UseUpdateProjectOptions) => {
   const queryClient = useQueryClient();
   return useMutation<void, APIError, UpdateProjectProps>({
-    mutationFn: updateProject,
+    mutationFn: async (variables) => {
+      // A first load still on its way would be reused by the invalidation
+      // below, and bring back the values from before the update
+      await queryClient.cancelQueries({
+        queryKey: projectQueryKey(variables.projectId),
+      });
+      return updateProject(variables);
+    },
     ...options,
     onSuccess: (data, variables, onMutateResult, context) => {
       void queryClient.invalidateQueries({

@@ -551,8 +551,14 @@ class Base(
     EMAIL_USE_TLS = values.BooleanValue(False)
     EMAIL_USE_SSL = values.BooleanValue(False)
     EMAIL_FROM = values.Value("from@example.com")
-    # Base URL of the links in emails; https:// and the current Site's domain when unset.
+    # Public URL of the frontend, with its scheme: the base of the links in emails.
+    # Required, see chat/checks.py.
     EMAIL_URL_APP = values.Value(None)
+    # Name of the application in the email layout shared by La Suite products
+    EMAIL_APP_NAME = values.Value("L'Assistant")
+    # Show the Marianne font and the government and La Suite logos in emails.
+    # Reserved to French government instances.
+    EMAIL_GOVERNMENT_BRANDING = values.BooleanValue(False)
 
     AUTH_USER_MODEL = "core.User"
 
