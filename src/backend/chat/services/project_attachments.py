@@ -1,6 +1,7 @@
 """Delete and replace project files."""
 
 from django.conf import settings
+from django.db import transaction
 from django.utils.module_loading import import_string
 
 import structlog
@@ -9,7 +10,7 @@ from core.file_upload.enums import AttachmentStatus
 
 from chat.agent_rag.indexing import is_indexable_for_rag
 from chat.enums import AttachmentIndexState
-from chat.models import ChatConversationAttachment
+from chat.models import ChatConversationAttachment, ChatProject
 from chat.services.storage import bulk_delete_s3_blobs
 
 logger = structlog.get_logger(__name__)
@@ -107,13 +108,24 @@ def finish_replacement(attachment):
     """
     if attachment.replaces_id is None or not is_usable(attachment):
         return
-    superseded = _superseded_by(attachment)
-    # Before the deletion, which clears `replaces`
-    ChatConversationAttachment.objects.filter(
-        project_id=attachment.project_id,
-        replaces__in=superseded,
-        created_at__gt=attachment.created_at,
-    ).update(replaces=attachment)
+    # One at a time per project: replacements of one file may finish together
+    with transaction.atomic():
+        ChatProject.objects.select_for_update().filter(pk=attachment.project_id).first()
+        try:
+            # Another replacement may have changed it during the indexing
+            attachment.refresh_from_db(fields=["replaces"])
+        except ChatConversationAttachment.DoesNotExist:
+            return
+        if attachment.replaces_id is None:
+            return
+        superseded = _superseded_by(attachment)
+        # Before the deletion, which clears `replaces`
+        ChatConversationAttachment.objects.filter(
+            project_id=attachment.project_id,
+            replaces__in=superseded,
+            created_at__gt=attachment.created_at,
+        ).update(replaces=attachment)
+    # Out of the transaction: this calls the storage and the RAG backend
     for replaced_id, replaced in superseded.items():
         delete_project_attachment(replaced)
         logger.info(

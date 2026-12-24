@@ -16,6 +16,7 @@ from core.file_upload.enums import AttachmentStatus
 from chat import factories, models
 from chat.enums import AttachmentIndexState
 from chat.malware_detection import project_unsafe_attachment_callback
+from chat.services.project_attachments import finish_replacement
 from chat.tasks import index_project_attachment_task
 
 pytestmark = pytest.mark.django_db
@@ -302,6 +303,36 @@ def test_replacement_finished_first_is_deleted_by_the_newer_one():
 
     assert list(project.attachments.all()) == [newer]
     default_storage.delete(newer.key)
+
+
+def test_replacements_indexed_at_the_same_time_leave_the_newer_one():
+    """The older one finishes while the newer one, already loaded, is being indexed."""
+    project = factories.ChatProjectFactory()
+    old = _stored(project, "old.png", b"old", content_type="image/png")
+    older = _stored(project, "older.png", b"older", content_type="image/png", replaces=old)
+    newer = _stored(project, "newer.png", b"newer", content_type="image/png", replaces=old)
+
+    finish_replacement(older)
+    # Still the instance loaded before: it names the first file, deleted since
+    assert newer.replaces_id == old.pk
+    finish_replacement(newer)
+
+    assert list(project.attachments.all()) == [newer]
+    default_storage.delete(newer.key)
+
+
+def test_replacement_deleted_while_it_was_indexed_deletes_nothing():
+    """A replacement the user deleted meanwhile leaves the old file in place."""
+    project = factories.ChatProjectFactory()
+    old = _stored(project, "old.png", b"old", content_type="image/png")
+    new = _stored(project, "new.png", b"new", content_type="image/png", replaces=old)
+    models.ChatConversationAttachment.objects.filter(pk=new.pk).delete()
+
+    finish_replacement(new)
+
+    assert list(project.attachments.all()) == [old]
+    default_storage.delete(old.key)
+    default_storage.delete(new.key)
 
 
 @respx.mock
