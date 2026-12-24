@@ -78,6 +78,9 @@ export const ProjectSettingsModal = ({
         <ProjectGeneralTab
           draft={settings.general}
           onChange={settings.setGeneral}
+          onSubmit={() => {
+            if (settings.canSaveGeneral) void settings.saveGeneral();
+          }}
           canEdit={canEdit}
           focusName={!initialProject}
           canDelete={!!abilities?.destroy}
@@ -92,7 +95,7 @@ export const ProjectSettingsModal = ({
       label: t('Instructions'),
       title: t('Instructions'),
       subtitle: t(
-        'Use this field to provide any additional context the Assistant may need. This feature is being tested. It may not work as expected.',
+        'Tell the Assistant how to behave in this project: tone, format, rules, or background info.',
       ),
       content: (
         <ProjectInstructionsTab

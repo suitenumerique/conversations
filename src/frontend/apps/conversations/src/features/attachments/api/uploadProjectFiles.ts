@@ -3,6 +3,8 @@ import { baseApiUrl, fetchAPI, getCSRFToken } from '@/api';
 import { ConversationAttachment } from '../types';
 import { getUploadContentType } from '../utils/fileTypes';
 
+import { deleteProjectAttachment } from './useDeleteProjectAttachment';
+
 interface BackendUploadResponse {
   key: string;
 }
@@ -95,6 +97,9 @@ const uploadToBackend = (
 /**
  * Upload files to a project. Supports both presigned URL and backend_to_s3 modes.
  *
+ * With presigned URLs, the file is created before its bytes are sent: when the
+ * upload then fails, it is deleted, or it would stay pending forever.
+ *
  * With `replaces`, the id of a project file, the backend deletes that file
  * once the uploaded one is usable (scanned, and indexed if it can be).
  */
@@ -113,16 +118,25 @@ export const uploadProjectFiles = async (
         file,
         replaces,
       );
-      if (!attachment.policy) {
-        throw new Error('No policy found');
-      }
-      await uploadToPresignedUrl(attachment.policy, file);
-      const resp = await fetchAPI(
-        `projects/${projectId}/attachments/${attachment.id}/upload-ended/`,
-        { method: 'POST' },
-      );
-      if (!resp.ok) {
-        throw new Error(`Failed to finalize upload for ${file.name}`);
+      try {
+        if (!attachment.policy) {
+          throw new Error('No policy found');
+        }
+        await uploadToPresignedUrl(attachment.policy, file);
+        const resp = await fetchAPI(
+          `projects/${projectId}/attachments/${attachment.id}/upload-ended/`,
+          { method: 'POST' },
+        );
+        if (!resp.ok) {
+          throw new Error(`Failed to finalize upload for ${file.name}`);
+        }
+      } catch (error) {
+        // Best effort: the upload failure is the one to report
+        await deleteProjectAttachment({
+          projectId,
+          attachmentId: attachment.id,
+        }).catch(() => undefined);
+        throw error;
       }
     }
   }

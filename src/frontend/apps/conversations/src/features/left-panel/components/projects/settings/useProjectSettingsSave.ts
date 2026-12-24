@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isRateLimitError, rateLimitMessage } from '@/api';
 import { useToast } from '@/components';
 import { useCreateProject } from '@/features/chat/api/useCreateProject';
+import { useProject } from '@/features/chat/api/useProject';
 import { useUpdateProject } from '@/features/chat/api/useUpdateProject';
 import { ChatProject } from '@/features/chat/types';
 
@@ -20,8 +21,8 @@ const generalOf = (project: ChatProject | null): GeneralDraft => ({
 });
 
 /**
- * A state update that puts the saved (trimmed) value in the draft, unless the
- * draft was edited again while the save was on its way: that edit stays.
+ * A state update that puts the saved (trimmed) or loaded value in the draft,
+ * unless the draft was edited meanwhile: that edit stays.
  */
 const keepNewer =
   <T>(submitted: T, saved: T) =>
@@ -34,6 +35,10 @@ const keepNewer =
  * Each tab keeps its own draft until "Save changes" sends it; switching tabs
  * keeps the drafts and closing the modal drops them. Files are not here: they
  * are uploaded and deleted at once. Autosave would only change this hook.
+ *
+ * The project given may be out of date (the sidebar is not refreshed when
+ * someone else edits it), so it is loaded again: fields not edited here follow,
+ * and only the edited ones are sent.
  *
  * Without a project, the first "Save changes" of either tab creates it with
  * both drafts; `project` is then the created one.
@@ -51,7 +56,9 @@ export const useProjectSettingsSave = (
   const isSaving = isUpdating || isCreating;
 
   const [created, setCreated] = useState<ChatProject | null>(null);
-  const project = initialProject ?? created;
+  const knownProject = initialProject ?? created;
+  const { data: loadedProject } = useProject(knownProject?.id);
+  const project = loadedProject ?? knownProject;
 
   const [savedGeneral, setSavedGeneral] = useState(() => generalOf(project));
   const [general, setGeneral] = useState(savedGeneral);
@@ -59,6 +66,21 @@ export const useProjectSettingsSave = (
     project?.llm_instructions || '',
   );
   const [instructions, setInstructions] = useState(savedInstructions);
+
+  const [syncedProject, setSyncedProject] = useState<ChatProject>();
+  if (loadedProject && loadedProject !== syncedProject) {
+    setSyncedProject(loadedProject);
+    const loadedGeneral = generalOf(loadedProject);
+    const loadedInstructions = loadedProject.llm_instructions || '';
+    setSavedGeneral(loadedGeneral);
+    setGeneral({
+      title: keepNewer(savedGeneral.title, loadedGeneral.title)(general.title),
+      icon: keepNewer(savedGeneral.icon, loadedGeneral.icon)(general.icon),
+      color: keepNewer(savedGeneral.color, loadedGeneral.color)(general.color),
+    });
+    setSavedInstructions(loadedInstructions);
+    setInstructions(keepNewer(savedInstructions, loadedInstructions));
+  }
 
   const isGeneralDirty =
     general.title !== savedGeneral.title ||
@@ -124,11 +146,18 @@ export const useProjectSettingsSave = (
 
   const saveGeneral = async () => {
     if (!project) return create();
-    const submitted = general;
-    const next = { ...general, title: general.title.trim() };
-    if (await save(project.id, next)) {
-      setSavedGeneral(next);
-      setGeneral(keepNewer(submitted, next));
+    const title = general.title.trim();
+    const changed: Partial<GeneralDraft> = {
+      ...(general.title !== savedGeneral.title && { title }),
+      ...(general.icon !== savedGeneral.icon && { icon: general.icon }),
+      ...(general.color !== savedGeneral.color && { color: general.color }),
+    };
+    if (await save(project.id, changed)) {
+      setSavedGeneral((current) => ({ ...current, ...changed }));
+      setGeneral((current) => ({
+        ...current,
+        title: keepNewer(general.title, title)(current.title),
+      }));
     }
   };
 

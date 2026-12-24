@@ -99,6 +99,10 @@ describe('ModalCreateProject', () => {
 
   it('creates the project with both drafts on the first save', async () => {
     fetchMock.post(`${API_BASE}projects/`, { status: 201, body: CREATED });
+    fetchMock.get(`${API_BASE}projects/new-id/`, {
+      status: 200,
+      body: CREATED,
+    });
     fetchMock.get(`${API_BASE}projects/new-id/attachments/`, {
       status: 200,
       body: [],
@@ -108,7 +112,7 @@ describe('ModalCreateProject', () => {
     await openTab('Instructions');
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     await userEvent.type(
-      screen.getByRole('textbox', { name: 'Instructions (experimental)' }),
+      screen.getByRole('textbox', { name: 'Instructions' }),
       ' Be brief ',
     );
     await openTab('General');
@@ -144,6 +148,10 @@ describe('ModalCreateProject', () => {
 
   it('creates the project from the Instructions tab once it has a name', async () => {
     fetchMock.post(`${API_BASE}projects/`, { status: 201, body: CREATED });
+    fetchMock.get(`${API_BASE}projects/new-id/`, {
+      status: 200,
+      body: CREATED,
+    });
     fetchMock.get(`${API_BASE}projects/new-id/attachments/`, {
       status: 200,
       body: [],
@@ -164,6 +172,42 @@ describe('ModalCreateProject', () => {
       color: 'color_6',
       llm_instructions: '',
     });
+  });
+
+  it('creates the project with Enter, then deletes it under its new name', async () => {
+    let title = 'Test';
+    fetchMock.post(`${API_BASE}projects/`, {
+      status: 201,
+      body: { ...CREATED, title },
+    });
+    fetchMock.get(`${API_BASE}projects/new-id/`, () => ({
+      status: 200,
+      body: { ...CREATED, title },
+    }));
+    fetchMock.patch(`${API_BASE}projects/new-id/`, () => {
+      title = 'Budget';
+      return { status: 200, body: {} };
+    });
+    fetchMock.get(`${API_BASE}projects/new-id/attachments/`, []);
+    render(<ModalCreateProject onClose={vi.fn()} />, { wrapper: Wrapper });
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.type(name, 'Test{Enter}');
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/chat'));
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Budget{Enter}');
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith(
+        'success',
+        'The project has been updated.',
+        undefined,
+        4000,
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Delete Budget')).toBeInTheDocument();
   });
 
   it('keeps the drafts and reports a failed creation', async () => {

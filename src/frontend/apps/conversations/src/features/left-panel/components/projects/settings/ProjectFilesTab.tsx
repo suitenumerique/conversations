@@ -18,7 +18,7 @@ import { useConfig } from '@/core';
 import { ProjectAttachment } from '@/features/attachments/api/useProjectAttachments';
 import { withMarkdownExtensions } from '@/features/attachments/utils/fileTypes';
 
-import { useProjectFileUploads } from './useProjectFileUploads';
+import { isListed, useProjectFileUploads } from './useProjectFileUploads';
 
 type FileStatus = 'busy' | 'failed' | 'rejected' | 'ready';
 
@@ -72,15 +72,33 @@ const FileRow = ({
       <FileIcon file={{ title: name, mimetype: contentType }} size={24} />
       <Text
         $size="sm"
-        $css="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;"
+        $display="block"
+        $css="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+        {...(status === 'busy' && {
+          $theme: 'neutral',
+          $variation: 'secondary',
+        })}
       >
         {name}
       </Text>
-      <Text $size="sm" $theme="neutral" $variation="secondary">
-        {size === null ? '' : formatBytes(size, 1)}
+      {/* Apart from the name, which may be cut */}
+      <Text
+        $size="sm"
+        $theme="neutral"
+        $variation="secondary"
+        $css="white-space: nowrap; flex: 1 0 auto;"
+      >
+        {status === 'busy' && `– ${t('Indexing')}`}
       </Text>
+      {status !== 'busy' && size !== null && (
+        <Text $size="sm" $theme="neutral" $variation="secondary">
+          {formatBytes(size, 1)}
+        </Text>
+      )}
       {status === 'busy' && (
-        <Loader size="small" aria-label={t('Processing file')} />
+        <Box $css="flex-shrink: 0;">
+          <Loader size="small" aria-label={t('Processing file')} />
+        </Box>
       )}
       {status === 'failed' && (
         <Text $theme="error" $display="inline-flex">
@@ -192,12 +210,7 @@ export const ProjectFilesTab = ({
           {uploading
             // Hide a finished upload already back in the list for a frame, not
             // one that still replaces a file of the same name
-            .filter(
-              ({ file, replaces }) =>
-                !attachments.some(
-                  (a) => a.file_name === file.name && a.id !== replaces,
-                ),
-            )
+            .filter((upload) => !isListed(upload, attachments))
             .map(({ file }) => (
               <FileRow
                 key={`uploading-${file.name}`}

@@ -36,7 +36,7 @@ export const ProjectInstructionsTab = ({
   return (
     <Box $direction="column" $css={canEdit ? undefined : readOnlyCss}>
       <TextArea
-        aria-label={t('Instructions (experimental)')}
+        aria-label={t('Instructions')}
         rows={10}
         maxLength={INSTRUCTIONS_MAX_LENGTH}
         value={value}

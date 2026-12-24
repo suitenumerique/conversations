@@ -28,6 +28,22 @@ export interface Upload {
 const isImage = (contentType?: string) =>
   typeof contentType === 'string' && contentType.startsWith('image/');
 
+/**
+ * Whether an upload is already in the list of files: a file of its name that
+ * is not the one it replaces.
+ */
+export const isListed = (
+  { file, replaces }: Upload,
+  attachments: ProjectAttachment[],
+): boolean =>
+  attachments.some((a) => a.file_name === file.name && a.id !== replaces);
+
+/** Whether a file is on its way to replace another, as the backend caps see it. */
+const isPendingReplacement = (a: ProjectAttachment): boolean =>
+  a.replaces !== null &&
+  ['pending', 'analyzing', 'ready'].includes(a.upload_state) &&
+  a.index_state !== 'failed';
+
 /** SHA-256 of a file, as the backend stores it in `content_hash`; '' when unavailable. */
 export const hashFile = async (file: File): Promise<string> => {
   try {
@@ -115,11 +131,14 @@ export const useProjectFileUploads = (
           conf?.FILE_UPLOAD_MODE,
           replaces,
         );
+      } catch {
+        showToast('error', t('Failed to upload file'), undefined, 4000);
+      }
+      try {
+        // After a failure too: the list may have shown the file meanwhile
         await queryClient.invalidateQueries({
           queryKey: [KEY_PROJECT_ATTACHMENTS, projectId],
         });
-      } catch {
-        showToast('error', t('Failed to upload file'), undefined, 4000);
       } finally {
         setUploads(uploadingRef.current.filter((u) => u.file !== file));
       }
@@ -127,7 +146,8 @@ export const useProjectFileUploads = (
     [projectId, conf?.FILE_UPLOAD_MODE, queryClient, showToast, t],
   );
 
-  // `replaced` does not count when of the same kind: the backend deletes it
+  // A file replaced by one of the same kind does not count, here (`replaced`)
+  // or by an upload still on its way: the backend deletes it
   const hasRoomFor = (file: File, replaced?: ProjectAttachment): boolean => {
     const image = isImage(file.type);
     const max = image
@@ -136,12 +156,20 @@ export const useProjectFileUploads = (
     if (max === undefined) {
       return true;
     }
+    const listed = attachmentsRef.current.filter(
+      (a) => isImage(a.content_type) === image,
+    );
+    const uploads = uploadingRef.current.filter(
+      (u) => isImage(u.file.type) === image,
+    );
+    const replacedIds = new Set([
+      replaced?.id,
+      ...uploads.map((u) => u.replaces),
+      ...listed.filter(isPendingReplacement).map((a) => a.replaces),
+    ]);
     const count =
-      attachmentsRef.current.filter((a) => isImage(a.content_type) === image)
-        .length +
-      uploadingRef.current.filter((u) => isImage(u.file.type) === image)
-        .length -
-      (replaced && isImage(replaced.content_type) === image ? 1 : 0);
+      listed.filter((a) => !replacedIds.has(a.id)).length +
+      uploads.filter((u) => !isListed(u, listed)).length;
     if (count < max) {
       return true;
     }
