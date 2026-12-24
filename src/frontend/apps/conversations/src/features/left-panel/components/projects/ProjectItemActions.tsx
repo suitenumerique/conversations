@@ -1,4 +1,4 @@
-import { GearRounded, More, Trash } from '@gouvfr-lasuite/ui-components/icons';
+import { GearRounded, More } from '@gouvfr-lasuite/ui-components/icons';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { css } from 'styled-components';
@@ -7,8 +7,6 @@ import { DropdownMenu, DropdownMenuOption, Icon } from '@/components';
 import { ChatProject } from '@/features/chat/types';
 import { useOwnModal } from '@/features/left-panel/hooks/useModalHook';
 
-import { ModalRemoveProject } from './ModalRemoveProject';
-import { getProjectAbilities } from './projectAbilities';
 import { ProjectSettingsModal } from './settings/ProjectSettingsModal';
 
 interface ProjectItemActionsProps {
@@ -18,33 +16,19 @@ interface ProjectItemActionsProps {
 export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
   const { t } = useTranslation();
 
-  const deleteModal = useOwnModal();
   const settingsModal = useOwnModal();
-
-  const canDelete = getProjectAbilities(project).destroy;
 
   const options: DropdownMenuOption[] = useMemo(
     () => [
       {
-        label: t('Project settings'),
+        label: t('Settings'),
         icon: GearRounded,
         callback: settingsModal.open,
         disabled: false,
         testId: `project-item-actions-settings-${project.id}`,
       },
-      ...(canDelete
-        ? [
-            {
-              label: t('Delete project'),
-              icon: Trash,
-              callback: deleteModal.open,
-              disabled: false,
-              testId: `project-item-actions-remove-${project.id}`,
-            },
-          ]
-        : []),
     ],
-    [t, project.id, settingsModal.open, deleteModal.open, canDelete],
+    [t, project.id, settingsModal.open],
   );
   const dropdownLabel = useMemo(
     () =>
@@ -87,9 +71,6 @@ export const ProjectItemActions = ({ project }: ProjectItemActionsProps) => {
         />
       </DropdownMenu>
 
-      {deleteModal.isOpen && (
-        <ModalRemoveProject onClose={deleteModal.close} project={project} />
-      )}
       {settingsModal.isOpen && (
         <ProjectSettingsModal onClose={settingsModal.close} project={project} />
       )}

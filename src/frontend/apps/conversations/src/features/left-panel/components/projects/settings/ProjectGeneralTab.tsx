@@ -59,6 +59,8 @@ const SettingsActionRow = ({
 interface ProjectGeneralTabProps {
   draft: GeneralDraft;
   onChange: (draft: GeneralDraft) => void;
+  /** Enter in the name. */
+  onSubmit: () => void;
   canEdit: boolean;
   /** Focus the name, for a project being created. */
   focusName?: boolean;
@@ -71,6 +73,7 @@ interface ProjectGeneralTabProps {
 export const ProjectGeneralTab = ({
   draft,
   onChange,
+  onSubmit,
   canEdit,
   focusName = false,
   canDelete,
@@ -117,7 +120,13 @@ export const ProjectGeneralTab = ({
           ) : (
             avatar
           )}
+          {/* Only the name: the buttons of the tab must not submit */}
           <Box
+            as="form"
+            onSubmit={(event: React.FormEvent) => {
+              event.preventDefault();
+              onSubmit();
+            }}
             $width="100%"
             // globals.css zeroes the input padding: restore the library's own
             $css={css`

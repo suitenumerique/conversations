@@ -111,7 +111,13 @@ const mockShowToast = vi.fn();
 const renderModal = (
   project: ChatProject,
   attachments: ProjectAttachment[] = [],
+  // What the API returns, when the sidebar project is out of date
+  current: ChatProject = project,
 ) => {
+  fetchMock.get(`${API_BASE}projects/${project.id}/`, {
+    status: 200,
+    body: current,
+  });
   fetchMock.get(`${API_BASE}projects/${project.id}/attachments/`, {
     status: 200,
     body: attachments,
@@ -122,6 +128,15 @@ const renderModal = (
   });
   return { onClose };
 };
+
+const wasPatched = () =>
+  fetchMock.called(`${API_BASE}projects/proj-1/`, 'PATCH');
+
+const patchBody = () =>
+  JSON.parse(
+    fetchMock.lastOptions(`${API_BASE}projects/proj-1/`, 'PATCH')
+      ?.body as unknown as string,
+  ) as object;
 
 const openTab = async (name: string) => {
   await userEvent.click(screen.getByRole('tab', { name }));
@@ -148,17 +163,74 @@ describe('ProjectSettingsModal', () => {
     await userEvent.type(name, 'Budget 2027');
     await userEvent.click(save);
 
-    await waitFor(() =>
-      expect(fetchMock.called(`${API_BASE}projects/proj-1/`)).toBe(true),
-    );
-    expect(
-      JSON.parse(fetchMock.lastOptions()?.body as unknown as string) as object,
-    ).toEqual({ title: 'Budget 2027', icon: 'folder', color: 'color_6' });
+    await waitFor(() => expect(wasPatched()).toBe(true));
+    expect(patchBody()).toEqual({ title: 'Budget 2027' });
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Save changes' }),
       ).toBeDisabled(),
     );
+  });
+
+  it('shows what others changed since the sidebar was loaded', async () => {
+    renderModal(PROJECT, [], {
+      ...PROJECT,
+      title: 'Budget by Bruno',
+      llm_instructions: 'Be thorough',
+    });
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await waitFor(() => expect(name).toHaveValue('Budget by Bruno'));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await openTab('Instructions');
+    expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+      'Be thorough',
+    );
+  });
+
+  it('keeps an edit made before the current project is loaded', async () => {
+    let respond: (value: object) => void = () => {};
+    fetchMock.get(
+      `${API_BASE}projects/proj-1/`,
+      new Promise((resolve) => {
+        respond = resolve;
+      }),
+    );
+    fetchMock.get(`${API_BASE}projects/proj-1/attachments/`, []);
+    render(<ProjectSettingsModal project={PROJECT} onClose={vi.fn()} />, {
+      wrapper: Wrapper,
+    });
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.type(name, ' 2027');
+    respond({
+      status: 200,
+      body: { ...PROJECT, title: 'Other', llm_instructions: 'Be thorough' },
+    });
+
+    await openTab('Instructions');
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+        'Be thorough',
+      ),
+    );
+    await openTab('General');
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue(
+      'Budget 2027',
+    );
+  });
+
+  it('saves the General tab with Enter, once it can be saved', async () => {
+    fetchMock.patch(`${API_BASE}projects/proj-1/`, { status: 200, body: {} });
+    renderModal(PROJECT);
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.type(name, '{Enter}');
+    expect(wasPatched()).toBe(false);
+
+    await userEvent.type(name, ' 2027{Enter}');
+    await waitFor(() => expect(wasPatched()).toBe(true));
+    expect(patchBody()).toEqual({ title: 'Budget 2027' });
   });
 
   it('cancel restores the saved values', async () => {
@@ -209,18 +281,14 @@ describe('ProjectSettingsModal', () => {
     await openTab('Instructions');
 
     const instructions = screen.getByRole('textbox', {
-      name: 'Instructions (experimental)',
+      name: 'Instructions',
     });
     await userEvent.clear(instructions);
     await userEvent.type(instructions, 'Answer in French');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    await waitFor(() =>
-      expect(fetchMock.called(`${API_BASE}projects/proj-1/`)).toBe(true),
-    );
-    expect(
-      JSON.parse(fetchMock.lastOptions()?.body as unknown as string) as object,
-    ).toEqual({ llm_instructions: 'Answer in French' });
+    await waitFor(() => expect(wasPatched()).toBe(true));
+    expect(patchBody()).toEqual({ llm_instructions: 'Answer in French' });
   });
 
   it('keeps what is typed while the save is on its way', async () => {
@@ -235,14 +303,12 @@ describe('ProjectSettingsModal', () => {
     await openTab('Instructions');
 
     const instructions = screen.getByRole('textbox', {
-      name: 'Instructions (experimental)',
+      name: 'Instructions',
     });
     await userEvent.clear(instructions);
     await userEvent.type(instructions, 'Answer in French');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() =>
-      expect(fetchMock.called(`${API_BASE}projects/proj-1/`)).toBe(true),
-    );
+    await waitFor(() => expect(wasPatched()).toBe(true));
     await userEvent.type(instructions, ', briefly');
     respond({ status: 200, body: {} });
 
@@ -287,7 +353,7 @@ describe('ProjectSettingsModal', () => {
     await openTab('Instructions');
     // Not disabled: long instructions must stay scrollable
     const instructions = screen.getByRole('textbox', {
-      name: 'Instructions (experimental)',
+      name: 'Instructions',
     });
     expect(instructions).toHaveAttribute('readonly');
     expect(instructions).toBeEnabled();
@@ -458,6 +524,90 @@ describe('ProjectSettingsModal', () => {
         'att-1',
       ),
     );
+  });
+
+  it('replaces two files at once at the files cap', async () => {
+    config.project_files_max_count = 2;
+    (uploadProjectFiles as Mock).mockReturnValue(new Promise(() => {}));
+    renderModal(PROJECT, [
+      attachment({ id: 'att-1', file_name: 'notes.txt' }),
+      attachment({ id: 'att-2', file_name: 'plan.txt' }),
+    ]);
+    await openTab('Files');
+    await screen.findByText('notes.txt');
+
+    await userEvent.upload(screen.getByTestId('project-files-input'), [
+      new File(['new notes'], 'notes.txt', { type: 'text/plain' }),
+      new File(['new plan'], 'plan.txt', { type: 'text/plain' }),
+    ]);
+    for (const count of [1, 2]) {
+      const dialog = await screen.findByRole('dialog', {
+        name: /^File already exists/,
+      });
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Import' }),
+      );
+      await waitFor(() =>
+        expect(uploadProjectFiles).toHaveBeenCalledTimes(count),
+      );
+    }
+  });
+
+  it('does not count a file whose replacement is being indexed', async () => {
+    config.project_files_max_count = 2;
+    renderModal(PROJECT, [
+      attachment({ id: 'att-1', file_name: 'notes.txt' }),
+      attachment({
+        id: 'att-2',
+        file_name: 'new.txt',
+        index_state: 'indexing',
+        replaces: 'att-1',
+      }),
+    ]);
+    await openTab('Files');
+    await screen.findByText('notes.txt');
+
+    await userEvent.upload(
+      screen.getByTestId('project-files-input'),
+      new File(['plan'], 'plan.txt', { type: 'text/plain' }),
+    );
+
+    await waitFor(() => expect(uploadProjectFiles).toHaveBeenCalled());
+  });
+
+  it('refreshes the list after a failed upload', async () => {
+    (uploadProjectFiles as Mock).mockRejectedValue(new Error('network'));
+    renderModal(PROJECT, [attachment({})]);
+    await openTab('Files');
+    await screen.findByText('notes.txt');
+    const listUrl = `${API_BASE}projects/proj-1/attachments/`;
+    expect(fetchMock.calls(listUrl)).toHaveLength(1);
+
+    await userEvent.upload(
+      screen.getByTestId('project-files-input'),
+      new File(['plan'], 'plan.txt', { type: 'text/plain' }),
+    );
+
+    await waitFor(() => expect(fetchMock.calls(listUrl)).toHaveLength(2));
+    expect(mockShowToast).toHaveBeenCalledWith(
+      'error',
+      'Failed to upload file',
+      undefined,
+      4000,
+    );
+  });
+
+  it('says that a file is being indexed', async () => {
+    renderModal(PROJECT, [
+      attachment({ id: 'att-1', index_state: 'indexing' }),
+      attachment({ id: 'att-2', file_name: 'plan.txt' }),
+    ]);
+    await openTab('Files');
+    await screen.findByText('notes.txt');
+
+    const [busy, ready] = screen.getAllByTestId('project-file-row');
+    expect(busy).toHaveTextContent(/notes.txt\s*– Indexing/);
+    expect(ready).not.toHaveTextContent('Indexing');
   });
 
   it('shows a same-name replacement as processing while it uploads', async () => {

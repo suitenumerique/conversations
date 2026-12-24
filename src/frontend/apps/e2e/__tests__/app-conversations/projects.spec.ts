@@ -76,7 +76,7 @@ test.describe('Projects', () => {
     await actionsButton.click();
 
     // Click settings
-    await page.getByText('Project settings').click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
 
     // Edit the name
     const settingsModal = page.getByRole('dialog', {
@@ -121,8 +121,12 @@ test.describe('Projects', () => {
       .hover();
     await page.getByLabel(`Actions list for project ${projectName}`).click();
 
-    // Click delete
-    await page.getByText('Delete project').click();
+    // Delete from the settings
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+    await page
+      .getByRole('dialog', { name: 'Project settings' })
+      .getByRole('button', { name: 'Delete' })
+      .click();
 
     // Confirm deletion
     const deleteModal = page.getByTestId('delete-project-confirm');
