@@ -116,6 +116,60 @@ def test_create_replacing_a_file_at_the_files_cap(api_client, settings):
     assert response.status_code == status.HTTP_201_CREATED
 
 
+def test_create_two_replacements_at_the_files_cap(api_client, settings):
+    """A file already being replaced does not count: two files can be replaced at once."""
+    settings.PROJECT_FILES_MAX_COUNT = 2
+    project = factories.ChatProjectFactory()
+    olds = factories.ChatProjectAttachmentFactory.create_batch(
+        2, project=project, content_type="application/pdf"
+    )
+    api_client.force_login(project.owner)
+
+    responses = [
+        api_client.post(
+            _url(project),
+            {
+                "file_name": f"new-{index}.pdf",
+                "content_type": "application/pdf",
+                "replaces": str(old.pk),
+            },
+            format="json",
+        )
+        for index, old in enumerate(olds)
+    ]
+
+    assert [response.status_code for response in responses] == [status.HTTP_201_CREATED] * 2
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"upload_state": AttachmentStatus.READY, "index_state": AttachmentIndexState.FAILED},
+        {"upload_state": AttachmentStatus.SUSPICIOUS},
+        {"upload_state": AttachmentStatus.PENDING, "content_type": "image/png"},
+    ],
+    ids=["failed", "rejected", "other_kind"],
+)
+def test_create_at_the_files_cap_counts_a_file_not_really_being_replaced(
+    api_client, settings, fields
+):
+    """A failed replacement deletes nothing, and one of another kind frees no room."""
+    settings.PROJECT_FILES_MAX_COUNT = 1
+    old = factories.ChatProjectAttachmentFactory(content_type="application/pdf")
+    factories.ChatProjectAttachmentFactory(
+        project=old.project, replaces=old, **{"content_type": "application/pdf", **fields}
+    )
+    api_client.force_login(old.project.owner)
+
+    response = api_client.post(
+        _url(old.project),
+        {"file_name": "other.pdf", "content_type": "application/pdf"},
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
 def test_create_replacing_an_image_by_a_file_at_the_files_cap(api_client, settings):
     """An image frees no room among files: the files cap still applies."""
     settings.PROJECT_FILES_MAX_COUNT = 1
@@ -202,6 +256,52 @@ def test_image_replacement_deletes_the_old_file_once_safe():
 
     assert not models.ChatConversationAttachment.objects.filter(pk=old.pk).exists()
     default_storage.delete(new.key)
+
+
+@pytest.mark.parametrize("replaces_first", [True, False], ids=["same_file", "chain"])
+def test_replacement_deletes_the_unfinished_one_before_it(replaces_first):
+    """Replacing again after a failed replacement leaves only the last version."""
+    project = factories.ChatProjectFactory()
+    first = _stored(project, "first.png", b"first", content_type="image/png")
+    failed = _stored(
+        project,
+        "failed.txt",
+        b"failed",
+        content_type="text/plain",
+        index_state=AttachmentIndexState.FAILED,
+        replaces=first,
+    )
+    last = _stored(
+        project,
+        "last.png",
+        b"last",
+        content_type="image/png",
+        replaces=first if replaces_first else failed,
+    )
+
+    index_project_attachment_task.delay(last.pk)
+
+    assert list(project.attachments.all()) == [last]
+    default_storage.delete(last.key)
+
+
+def test_replacement_finished_first_is_deleted_by_the_newer_one():
+    """Two replacements of one file, finished in order: the newer one wins."""
+    project = factories.ChatProjectFactory()
+    old = _stored(project, "old.png", b"old", content_type="image/png")
+    older = _stored(project, "older.png", b"older", content_type="image/png", replaces=old)
+    newer = _stored(project, "newer.png", b"newer", content_type="image/png", replaces=old)
+
+    index_project_attachment_task.delay(older.pk)
+
+    newer.refresh_from_db()
+    assert newer.replaces == older
+    assert set(project.attachments.all()) == {older, newer}
+
+    index_project_attachment_task.delay(newer.pk)
+
+    assert list(project.attachments.all()) == [newer]
+    default_storage.delete(newer.key)
 
 
 @respx.mock
