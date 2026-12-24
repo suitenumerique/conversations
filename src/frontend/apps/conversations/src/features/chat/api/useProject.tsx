@@ -5,6 +5,12 @@ import { ChatProject } from '@/features/chat/types';
 
 import { KEY_LIST_PROJECT } from './useProjects';
 
+export const projectQueryKey = (projectId?: string) => [
+  KEY_LIST_PROJECT,
+  'detail',
+  projectId,
+];
+
 export const getProject = async (projectId: string): Promise<ChatProject> => {
   const response = await fetchAPI(`projects/${projectId}/`);
   if (!response.ok) {
@@ -23,7 +29,7 @@ export const getProject = async (projectId: string): Promise<ChatProject> => {
  */
 export const useProject = (projectId?: string) =>
   useQuery<ChatProject, APIError>({
-    queryKey: [KEY_LIST_PROJECT, 'detail', projectId],
+    queryKey: projectQueryKey(projectId),
     queryFn: () => getProject(projectId as string),
     enabled: !!projectId,
     refetchOnMount: 'always',

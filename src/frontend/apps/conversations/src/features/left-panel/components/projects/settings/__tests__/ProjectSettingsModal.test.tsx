@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import fetchMock from 'fetch-mock';
 import { PropsWithChildren } from 'react';
@@ -217,6 +217,71 @@ describe('ProjectSettingsModal', () => {
     await openTab('General');
     expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue(
       'Budget 2027',
+    );
+  });
+
+  it('keeps a save made before the current project is loaded', async () => {
+    let respondFirst: (value: object) => void = () => {};
+    const first = new Promise<object>((resolve) => {
+      respondFirst = resolve;
+    });
+    const detailUrl = `${API_BASE}projects/proj-1/`;
+    let loads = 0;
+    fetchMock.get(detailUrl, () => {
+      loads += 1;
+      return loads === 1
+        ? first
+        : { status: 200, body: { ...PROJECT, title: 'Budget 2027' } };
+    });
+    fetchMock.patch(detailUrl, { status: 200, body: {} });
+    fetchMock.get(`${detailUrl}attachments/`, []);
+    render(<ProjectSettingsModal project={PROJECT} onClose={vi.fn()} />, {
+      wrapper: Wrapper,
+    });
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.type(name, ' 2027{Enter}');
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
+    // The answer from before the save arrives last
+    await act(async () => {
+      respondFirst({ status: 200, body: PROJECT });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(name).toHaveValue('Budget 2027');
+    expect(loads).toBe(2);
+  });
+
+  it.each([
+    ['Delete', PROJECT],
+    [
+      'Leave',
+      {
+        ...PROJECT,
+        abilities: { ...OWNER_ABILITIES, destroy: false, leave: true },
+      },
+    ],
+  ])('blocks %s while a file is uploading', async (action, project) => {
+    let finish: () => void = () => {};
+    (uploadProjectFiles as Mock).mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderModal(project);
+    await openTab('Files');
+    await userEvent.upload(
+      await screen.findByTestId('project-files-input'),
+      new File(['plan'], 'plan.txt', { type: 'text/plain' }),
+    );
+    await waitFor(() => expect(uploadProjectFiles).toHaveBeenCalled());
+
+    await openTab('General');
+    expect(screen.getByRole('button', { name: action })).toBeDisabled();
+
+    finish();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: action })).toBeEnabled(),
     );
   });
 
