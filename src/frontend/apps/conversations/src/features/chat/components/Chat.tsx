@@ -52,6 +52,7 @@ import {
 import {
   KEY_LIST_PROJECT,
   ProjectsResponse,
+  useInfiniteProjects,
 } from '@/features/chat/api/useProjects';
 import { ChatError, ChatErrorType } from '@/features/chat/components/ChatError';
 import { ImageProcessingUnavailableBanner } from '@/features/chat/components/ImageProcessingUnavailableBanner';
@@ -63,6 +64,7 @@ import {
   getReindexErrorMessage,
 } from '@/features/chat/components/reindexErrorMessages';
 import { markLastAnswerInterrupted } from '@/features/chat/utils/isMessageInterrupted';
+import { getProjectAbilities } from '@/features/left-panel/components/projects/projectAbilities';
 import { useSourcePanelAnchor } from '@/features/sources-panel';
 import { useClipboard } from '@/hook';
 import { useResponsiveStore } from '@/stores';
@@ -330,6 +332,16 @@ export const Chat = ({
   );
   const reindexAttachment = useReindexProjectAttachment(activeProjectId ?? '');
   const { mutate: reindexAttachments } = reindexAttachment;
+  // Re-indexing is for those who manage the files: members only see the notice
+  const { data: projectPages } = useInfiniteProjects({
+    page: 1,
+    page_size: 100,
+  });
+  const activeProject = projectPages?.pages
+    .flatMap((page) => page.results)
+    .find((p) => p.id === activeProjectId);
+  const canRetryIndexing =
+    !!activeProject && getProjectAbilities(activeProject).attachments_manage;
   const handleRetryFailedIndexing = useCallback(() => {
     reindexAttachments(failedIndexingIds);
   }, [failedIndexingIds, reindexAttachments]);
@@ -1369,7 +1381,9 @@ export const Chat = ({
           isUploadingFiles={isUploadingFiles}
           isIndexingFiles={isIndexingFiles}
           failedIndexingCount={failedIndexingIds.length}
-          onRetryFailedIndexing={handleRetryFailedIndexing}
+          onRetryFailedIndexing={
+            canRetryIndexing ? handleRetryFailedIndexing : undefined
+          }
           isRetryingIndexing={reindexAttachment.isPending}
           errorType={status === 'error' ? chatErrorType : undefined}
           cooldownUntil={cooldownUntil}

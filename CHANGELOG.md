@@ -17,6 +17,8 @@ and this project adheres to
 - ✨(back) add, change and remove project accesses, leave a project
 - ✨(back) score the expected spans in the RAG eval
 - ✨(back) search users and invite people to a project by email
+- ✨(front) add project settings modal with tabs and per-role views
+- ✨(front) share a project with people, with roles and invitations
 
 ### Changed
 
