@@ -8,6 +8,7 @@ from chat.rag_evals.dataset import (
     EXAMPLE,
     DatasetError,
     Question,
+    Source,
     document_names,
     load_dataset,
 )
@@ -27,30 +28,42 @@ def test_the_example_loads():
     """Every question of the example points to one of its documents."""
     dataset = load_dataset(EXAMPLE)
 
-    assert (dataset.name, len(dataset.questions)) == ("example", 5)
-    assert {q.document for q in dataset.questions} <= set(document_names(dataset.documents_dir))
+    assert (dataset.name, len(dataset.questions)) == ("example", 6)
+    documents = {source.document for q in dataset.questions for source in q.sources}
+    assert documents <= set(document_names(dataset.documents_dir))
     assert all(q.expected_answer for q in dataset.questions)
     assert dataset.unknown_fields == frozenset()
     assert dataset.output_dir == EXAMPLE / "output"
 
 
 def test_only_id_and_question_are_required(tmp_path):
-    """A BOM and blank lines are accepted, unknown fields are collected, hidden files are not
-    documents."""
+    """A BOM and blank lines are accepted, unknown fields are collected, also in a source,
+    hidden files are not documents. `document` and `expected_spans` are the short form of
+    one source."""
     lines = [
         {"id": "q1", "question": "?"},
         {"id": "q2", "question": "Et A ?", "document": "a.md", "expected_spans": ["A"], "extra": 1},
+        {
+            "id": "q3",
+            "question": "A et B ?",
+            "sources": [
+                {"document": "a.md", "expected_spans": ["A"], "spans": []},
+                {"document": "b.md"},
+            ],
+        },
     ]
     _write_dataset(tmp_path, "\n".join(json.dumps(line) for line in lines) + "\n\n")
+    (tmp_path / "documents" / "b.md").write_text("# B")
 
     dataset = load_dataset(tmp_path)
 
     assert dataset.questions == [
         Question("q1", "?"),
-        Question("q2", "Et A ?", document="a.md", expected_spans=("A",)),
+        Question("q2", "Et A ?", sources=(Source("a.md", ("A",)),)),
+        Question("q3", "A et B ?", sources=(Source("a.md", ("A",)), Source("b.md"))),
     ]
-    assert dataset.unknown_fields == {"extra"}
-    assert document_names(dataset.documents_dir) == ["a.md"]
+    assert dataset.unknown_fields == {"extra", "sources.spans"}
+    assert document_names(dataset.documents_dir) == ["a.md", "b.md"]
 
 
 @pytest.mark.parametrize(
@@ -71,6 +84,31 @@ def test_only_id_and_question_are_required(tmp_path):
         (None, '{"id": "a", "question": "?", "type": "all"}', "line 1: type all is reserved"),
         (None, '{"id": "a", "question": "?", "expected_spans": ["A"]}', "needs a document"),
         (None, '{"id": "a", "question": "?", "expected_spans": "A"}', "must be a list of strings"),
+        (
+            None,
+            '{"id": "a", "question": "?", "document": "a.md", "sources": [{"document": "a.md"}]}',
+            "line 1: use sources or document",
+        ),
+        (None, '{"id": "a", "question": "?", "document": []}', "is not a file"),
+        (None, '{"id": "a", "question": "?", "sources": []}', "sources must be a non-empty list"),
+        (None, '{"id": "a", "question": "?", "sources": ["a.md"]}', "non-empty list of objects"),
+        (
+            None,
+            '{"id": "a", "question": "?", "sources": [{"expected_spans": ["A"]}]}',
+            "needs a document",
+        ),
+        (None, '{"id": "a", "question": "?", "sources": [{"document": "b.md"}]}', "b.md is not a"),
+        (
+            None,
+            '{"id": "a", "question": "?", "sources": [{"document": "a.md"}, {"document": "a.md"}]}',
+            "a.md is listed twice",
+        ),
+        (
+            None,
+            '{"id": "a", "question": "?", '
+            '"sources": [{"document": "a.md", "expected_spans": "A"}]}',
+            "must be a list of strings",
+        ),
     ],
 )
 def test_a_broken_dataset_is_refused(tmp_path, dataset_json, questions, match):

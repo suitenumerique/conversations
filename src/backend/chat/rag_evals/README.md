@@ -52,11 +52,18 @@ Each line of `questions.jsonl` is a JSON object:
 | `id` | yes | a unique id |
 | `question` | yes | what the agent is asked |
 | `document` | no | the file in `documents/` that answers it: retrieval scores |
+| `sources` | no | instead of `document` and `expected_spans`, when the answer needs several documents |
 | `expected_answer` | no | the key facts of a right answer: the `correct` and `memory_correct` verdicts |
 | `expected_spans` | no | the excerpts of `document`, each copied word for word, that the answer needs (not the answer itself): span scores (needs `document`) |
 | `type` | no | a row of scores per type (any name but `all`) |
 
-All fields are strings, except `expected_spans`, a list of strings. Each score uses only the questions that have its fields. Unknown fields are ignored with a warning. The dataset `name` (default: the folder's name) and `--index-name` are plain file names, without `/`. Documents no question points to are indexed too: they make the search harder, as in a real conversation. See [`example/`](example/) for a complete dataset.
+With several documents, each source has its own optional `expected_spans`:
+
+```json
+{"id": "logs-compare", "question": "…", "sources": [{"document": "guide-a.pdf", "expected_spans": ["…"]}, {"document": "guide-b.pdf", "expected_spans": ["…"]}], "expected_answer": "…", "type": "Comparison"}
+```
+
+All fields are strings, except `expected_spans`, a list of strings, and `sources`. Each score uses only the questions that have its fields. Unknown fields are ignored with a warning. The dataset `name` (default: the folder's name) and `--index-name` are plain file names, without `/`. Documents no question points to are indexed too: they make the search harder, as in a real conversation. See [`example/`](example/) for a complete dataset.
 
 Then pass its path (absolute, or relative to the repository root); `make` mounts it in Docker as `/rag-eval-dataset`, so the paths printed under `/rag-eval-dataset/` are in your folder:
 
@@ -96,11 +103,13 @@ Start with these:
 | --- | --- |
 | `found` | Did any search return a chunk of the right document? |
 | `hit@4` | Was it in the 4 chunks of the agent's first search? |
+| `doc_recall` | What share of the needed documents did the searches return? |
+| `all_found` | Did they return every needed document? |
 | `span_recall@4` | How much of the expected spans was in those chunks, from 0 to 1? |
 | `correct` | Does the answer give the expected key facts? |
 | `memory_correct` | Is the answer without documents correct too? If it is close to `correct`, compare the answers question by question: the model may already know the dataset. |
 | `no_search` | How often did the agent answer without searching? |
-| `correct_without_span` | How often was the answer correct though the searches missed the expected spans? It came from memory or from another passage: compare with `memory_correct`. |
+| `correct_without_span` | How often was the answer correct though the searches missed the expected spans or a needed document? It came from memory or from another passage: compare with `memory_correct`. |
 
 The answers file has every answer, search query, chunk and judge's reason: read some before trusting the figures.
 
@@ -133,11 +142,14 @@ Limits of measuring production as it is:
 
 ### Metrics
 
-Each metric is a mean over the questions it applies to, overall and per question type. The latency (p50, p95) is that of a whole agent run, what the user waits for.
+Each metric is a mean over the questions it applies to, overall and per question type. `hit@k`, `found` and `mrr` only score questions with one needed document. `doc_recall` and `all_found` score them all, and are printed only when a question needs several. The latency (p50, p95) is that of a whole agent run, what the user waits for.
 
 - **hit@k**: share of questions with a chunk of the right document in the first k chunks of the first search (chunks, not distinct documents). k is 1, 4 and `RAG_SEARCH_RESULTS_COUNT`.
 - **found**: share of questions where any search returned a chunk of the right document.
 - **mrr**: mean of 1 / rank of the first right chunk in the first search, 0 past the `RAG_SEARCH_RESULTS_COUNT` chunks it returns (4 by default).
+- **doc_recall@k**: share of the needed documents with a chunk in the first k chunks of the first search. It stays low, like `span_recall@k`, when the agent rightly searches one document at a time: judge multi-document questions on `doc_recall` and `all_found`.
+- **doc_recall**: the same over every search.
+- **all_found**: share of questions whose searches returned every needed document.
 - **empty_rate**: share of questions that searched and got no chunk at all (counted as misses).
 - **no_search**: share of questions answered without a search.
 - **correct**: the answer gives the key facts of the expected answer.
@@ -165,16 +177,18 @@ Groups of 5 words are long enough not to match common phrases by chance. The cos
 
 The score counts text, not the answer: "…you can find the Eiffel" gets 0.25 without "Paris". So keep a span to the sentence that states the answer; whether the answer is right is `correct`'s job.
 
+A span only counts in a chunk of its own document.
+
 A chunk *holds* a span when it has at least half of the span's groups, or when at least half of the chunk is span text (a long span spread over several chunks).
 
-With several spans, the answer needs them all: their groups are pooled, so a span of 20 words weighs more than one of 6. A chunk holding any of them is relevant.
+With several spans, the answer needs them all: their groups are pooled, so a span of 20 words weighs more than one of 6. A chunk holding any of them is relevant. If a needed document has no expected spans, the question gets no `span_mrr` or `irrelevant_score`.
 
 - **parsed**: share of the span found in the parsed document, the lowest of its spans. Below 0.5, the parser lost it or it is not copied word for word: the question gets no other span score. Neither does a question answered without a search.
 - **span_recall@k**: share of the spans in the first k chunks of the first search (k as for `hit@k`), from 0 to 1. This is span-level recall, as [Chroma's token-level recall](https://research.trychroma.com/evaluating-chunking), not the BEIR/MTEB recall@k, which counts whole documents. Hence "span", not "passage": in IR, a passage is a whole retrieval unit.
 - **span_recall**: the same over every chunk of every search.
 - **span_mrr**: mean of 1 / rank of the first chunk holding a span in the first search, 0 past the chunks it returns. When one chunk holds a span, it equals the RAGAS context precision.
 - **relevant_score**, **irrelevant_score**: Albert's score of the best chunk holding a span, and of the best other chunk, in the first search. Compare them within one search method only. Each is averaged over the questions that have it, so their gap is not a per-question margin.
-- **correct_without_span**: the answer is correct though the searches returned less than half of the spans: from memory or from another passage.
+- **correct_without_span**: the answer is correct though the searches returned less than half of the spans, or missed a needed document: from memory or from another passage.
 
 ### Outputs
 
