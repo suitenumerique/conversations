@@ -2,6 +2,7 @@ import { type ReactNode, memo, useMemo } from 'react';
 
 import { Box } from '@/components';
 import { useCunninghamTheme } from '@/cunningham';
+import { useProject } from '@/features/chat/api/useProject';
 import { useInfiniteProjects } from '@/features/chat/api/useProjects';
 import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
 import {
@@ -22,12 +23,17 @@ export const ProjectWelcomeMessage = memo(function ProjectWelcomeMessage({
   const { colorsTokens } = useCunninghamTheme();
   const projects = useInfiniteProjects({ page: 1 });
 
-  const project = useMemo(() => {
+  const listedProject = useMemo(() => {
     if (!projectId) return undefined;
     return projects.data?.pages
       .flatMap((page) => page.results)
       .find((p) => p.id === projectId);
   }, [projectId, projects.data]);
+  // Opened from a link, it may be beyond the first page of the list
+  const { data: loadedProject } = useProject(
+    listedProject ? undefined : (projectId ?? undefined),
+  );
+  const project = listedProject ?? loadedProject;
 
   if (!project) {
     return <>{fallback}</>;

@@ -5,6 +5,7 @@ import {
   QueryClientProvider,
 } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import fetchMock from 'fetch-mock';
 
 import {
   KEY_LIST_PROJECT,
@@ -72,6 +73,8 @@ const renderWithCache = (
 
 describe('ProjectWelcomeMessage', () => {
   beforeEach(() => {
+    fetchMock.restore();
+    fetchMock.catch(404);
     usePendingChatStore.setState({
       projectId: null,
       input: '',
@@ -92,6 +95,16 @@ describe('ProjectWelcomeMessage', () => {
 
     expect(screen.getByText('Welcome fallback')).toBeInTheDocument();
     expect(screen.queryByText('Design System')).not.toBeInTheDocument();
+  });
+
+  it('loads a project missing from the first page of the list', async () => {
+    fetchMock.get('http://test.jest/api/v1.0/projects/proj-21/', {
+      status: 200,
+      body: makeProject({ id: 'proj-21', title: 'Shared by link' }),
+    });
+    renderWithCache('proj-21', [makeProject()]);
+
+    expect(await screen.findByText('Shared by link')).toBeInTheDocument();
   });
 
   it('renders fallback when projectId is null', () => {

@@ -83,8 +83,11 @@ const createChatConversationMock = vi.hoisted(() => vi.fn());
 vi.mock('@/features/chat/api/useCreateConversation', () => ({
   useCreateChatConversation: () => ({ mutate: createChatConversationMock }),
 }));
+const projectAttachments = vi.hoisted(() => ({
+  data: undefined as { id: string; index_state: string }[] | undefined,
+}));
 vi.mock('@/features/attachments/api/useProjectAttachments', () => ({
-  useProjectAttachments: () => ({ data: undefined }),
+  useProjectAttachments: () => projectAttachments,
 }));
 vi.mock('@/features/attachments/api/useReindexProjectAttachment', () => ({
   useReindexProjectAttachment: () => ({ mutate: vi.fn(), isPending: false }),
@@ -925,5 +928,54 @@ describe('a conversation that no longer exists', () => {
     expect(
       screen.queryByText('This conversation no longer exists.'),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('project files that failed to be indexed', () => {
+  const NOTICE =
+    '{{number}} project file(s) failed to index and are not searchable.';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getConversationMock.mockResolvedValue({ messages: [] });
+    projectAttachments.data = [{ id: 'att-1', index_state: 'failed' }];
+    // A project beyond the first page of the list
+    usePendingChatStore.setState({
+      input: '',
+      files: null,
+      projectId: 'p-101',
+    });
+  });
+
+  afterEach(() => {
+    projectAttachments.data = undefined;
+    usePendingChatStore.setState({ projectId: null });
+  });
+
+  it.each([
+    ['an admin', true],
+    ['a member', false],
+  ])('can be retried by %s: %s', async (_, canManage) => {
+    mockFetchAPI((url) => ({
+      ok: true,
+      json: () =>
+        Promise.resolve(
+          url === 'projects/p-101/'
+            ? { id: 'p-101', abilities: { attachments_manage: canManage } }
+            : { count: 0, results: [], next: null, previous: null },
+        ),
+    }));
+    render(withProviders(<Chat initialConversationId={undefined} />));
+
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchAPIMock).toHaveBeenCalledWith('projects/p-101/'),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryAllByRole('button', { name: 'Retry' })).toHaveLength(
+      canManage ? 1 : 0,
+    );
   });
 });

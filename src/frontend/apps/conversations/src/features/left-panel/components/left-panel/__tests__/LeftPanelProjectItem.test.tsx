@@ -107,6 +107,18 @@ describe('LeftPanelProjectItem', () => {
     ).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('says that a project is shared in the name of its button', () => {
+    renderWithProviders(
+      <LeftPanelProjectItem project={makeProject({ accesses_count: 3 })} />,
+    );
+
+    expect(
+      screen.getByRole('button', {
+        name: /^Start new conversation in Design System\. Shared with/,
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('clicking project title starts a new conversation', async () => {
     const user = userEvent.setup();
     renderWithProviders(<LeftPanelProjectItem project={makeProject()} />);

@@ -17,14 +17,17 @@ const Page = () => {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const setProjectId = usePendingChatStore((s) => s.setProjectId);
-  const { data: project, error } = useProject(id);
+  const { data: project, error, isFetchedAfterMount } = useProject(id);
+  // A project kept from an earlier visit does not tell whether the user still
+  // has access: wait for the answer to this one
+  const accessibleId = isFetchedAfterMount && !error ? project?.id : undefined;
 
   useEffect(() => {
-    if (project) {
-      setProjectId(project.id);
+    if (accessibleId) {
+      setProjectId(accessibleId);
       void navigate('/chat', { replace: true });
     }
-  }, [project, setProjectId, navigate]);
+  }, [accessibleId, setProjectId, navigate]);
 
   if (!error) {
     return <Loader />;
@@ -42,7 +45,7 @@ const Page = () => {
             )
           : t('An error occurred, please try again.')}
       </Text>
-      <StyledLink href="/">
+      <StyledLink href="/" onClick={() => setProjectId(null)}>
         <Button icon={<Icon icon={House} $color="white" />}>{t('Home')}</Button>
       </StyledLink>
     </Box>

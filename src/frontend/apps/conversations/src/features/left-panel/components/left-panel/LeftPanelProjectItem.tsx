@@ -184,7 +184,12 @@ export const LeftPanelProjectItem = memo(function LeftPanelProjectItem({
             as="button"
             type="button"
             onClick={handleNewConversation}
-            aria-label={`Start new conversation in ${project.title}`}
+            // The tooltip below is out of reach of keyboards and screen readers
+            aria-label={
+              isShared
+                ? `Start new conversation in ${project.title}. ${sharedLabel}`
+                : `Start new conversation in ${project.title}`
+            }
             $direction="row"
             $align="center"
             $gap="2px"

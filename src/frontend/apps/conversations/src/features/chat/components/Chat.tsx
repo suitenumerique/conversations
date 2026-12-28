@@ -49,10 +49,10 @@ import {
   LLMModel,
   useLLMConfiguration,
 } from '@/features/chat/api/useLLMConfiguration';
+import { useProject } from '@/features/chat/api/useProject';
 import {
   KEY_LIST_PROJECT,
   ProjectsResponse,
-  useInfiniteProjects,
 } from '@/features/chat/api/useProjects';
 import { ChatError, ChatErrorType } from '@/features/chat/components/ChatError';
 import { ImageProcessingUnavailableBanner } from '@/features/chat/components/ImageProcessingUnavailableBanner';
@@ -333,13 +333,9 @@ export const Chat = ({
   const reindexAttachment = useReindexProjectAttachment(activeProjectId ?? '');
   const { mutate: reindexAttachments } = reindexAttachment;
   // Re-indexing is for those who manage the files: members only see the notice
-  const { data: projectPages } = useInfiniteProjects({
-    page: 1,
-    page_size: 100,
-  });
-  const activeProject = projectPages?.pages
-    .flatMap((page) => page.results)
-    .find((p) => p.id === activeProjectId);
+  const { data: activeProject } = useProject(
+    failedIndexingIds.length > 0 ? activeProjectId : undefined,
+  );
   const canRetryIndexing =
     !!activeProject && getProjectAbilities(activeProject).attachments_manage;
   const handleRetryFailedIndexing = useCallback(() => {
