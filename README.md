@@ -89,9 +89,11 @@ username: conversations
 password: conversations
 ```
 
-To test sharing between users, log in as `alice`, `bruno` or `chloe` (the password is the username) in a private window. They belong to the same organization as `conversations`, so once they have logged in, they can be found by their name. Before their first login, share with their full email (`alice@conversations.world`) to send them an invitation.
+To test sharing between users, set `FEATURE_FLAG_PROJECT_SHARING=ENABLED` in `env.d/development/common` (sharing is off by default) and run `make run` again. Then log in as `alice`, `bruno` or `chloe` (the password is the username) in a private window. They belong to the same organization as `conversations`, so once they have logged in, they can be found by their name. Before their first login, share with their full email (`alice@conversations.world`) to send them an invitation.
 
-Keycloak only imports `docker/auth/realm.json` when its database is empty. If your Keycloak was created before these users were added, recreate it:
+Keycloak only imports `docker/auth/realm.json` when its database is empty. If your Keycloak was created before these users were added, recreate it.
+
+⚠️ This deletes the local Keycloak database, with any user or setting you added to it:
 
 ```shellscript
 $ docker compose rm -sfv keycloak kc_postgresql
