@@ -552,7 +552,7 @@ class Base(
     EMAIL_USE_SSL = values.BooleanValue(False)
     EMAIL_FROM = values.Value("from@example.com")
     # Public URL of the frontend, with its scheme: the base of the links in emails.
-    # Required, see chat/checks.py.
+    # Required unless project sharing is disabled, see chat/checks.py.
     EMAIL_URL_APP = values.Value(None)
 
     AUTH_USER_MODEL = "core.User"

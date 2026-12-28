@@ -39,8 +39,7 @@ export interface ProjectInvitation {
   abilities: ShareAbilities;
 }
 
-// The member cap (PROJECT_MAX_MEMBERS) is 100, accesses and invitations
-// included: one page always holds them all.
+// One page holds everyone with the default member cap (PROJECT_MAX_MEMBERS)
 const PAGE_SIZE = 100;
 
 // The backend refuses shorter searches (API_USERS_SEARCH_QUERY_MIN_LENGTH,
@@ -63,29 +62,43 @@ const request = async <T,>(
   return (response.status === 204 ? undefined : response.json()) as Promise<T>;
 };
 
+/** The results of every page: the member cap is a setting, with no upper limit. */
+const requestAll = async <T,>(
+  url: string,
+  errorMessage: string,
+): Promise<T[]> => {
+  const results: T[] = [];
+  for (let page = 1; ; page++) {
+    const { results: pageResults, next } = await request<APIList<T>>(
+      `${url}?page_size=${PAGE_SIZE}&page=${page}`,
+      errorMessage,
+    );
+    results.push(...pageResults);
+    if (!next) {
+      return results;
+    }
+  }
+};
+
 export const useProjectAccesses = (projectId: string, enabled: boolean) =>
   useQuery<ProjectAccess[], APIError>({
     queryKey: [KEY_PROJECT_ACCESSES, projectId],
-    queryFn: async () =>
-      (
-        await request<APIList<ProjectAccess>>(
-          `projects/${projectId}/accesses/?page_size=${PAGE_SIZE}`,
-          'Failed to get the project accesses',
-        )
-      ).results,
+    queryFn: () =>
+      requestAll<ProjectAccess>(
+        `projects/${projectId}/accesses/`,
+        'Failed to get the project accesses',
+      ),
     enabled,
   });
 
 export const useProjectInvitations = (projectId: string, enabled: boolean) =>
   useQuery<ProjectInvitation[], APIError>({
     queryKey: [KEY_PROJECT_INVITATIONS, projectId],
-    queryFn: async () =>
-      (
-        await request<APIList<ProjectInvitation>>(
-          `projects/${projectId}/invitations/?page_size=${PAGE_SIZE}`,
-          'Failed to get the project invitations',
-        )
-      ).results,
+    queryFn: () =>
+      requestAll<ProjectInvitation>(
+        `projects/${projectId}/invitations/`,
+        'Failed to get the project invitations',
+      ),
     enabled,
   });
 

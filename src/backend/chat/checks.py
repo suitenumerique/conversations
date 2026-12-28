@@ -1,6 +1,7 @@
 """System checks for the chat application, run by `manage.py check` and `migrate`.
 
-E001: the links of sharing emails are built on EMAIL_URL_APP.
+E001: the links of sharing emails are built on EMAIL_URL_APP, required unless
+project sharing is disabled.
 
 E101: a deployment that declares a connector the registry would refuse must not
 ship: at runtime the declaration is only logged and left out, so nobody would
@@ -18,7 +19,12 @@ from chat.connectors.registry import read_declarations
 
 @checks.register()
 def check_email_url_app(app_configs=None, **kwargs):  # pylint: disable=unused-argument
-    """EMAIL_URL_APP must be a full URL: the links of sharing emails are built on it."""
+    """EMAIL_URL_APP must be a full URL: the links of sharing emails are built on it.
+
+    Only the sharing endpoints send emails: nothing is required when they are disabled.
+    """
+    if settings.FEATURE_FLAGS.project_sharing.is_always_disabled:
+        return []
     url = urlparse(settings.EMAIL_URL_APP or "")
     if url.scheme in ("http", "https") and url.netloc:
         return []

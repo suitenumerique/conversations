@@ -27,6 +27,7 @@ and this project adheres to
 - ⬆️(front) move to the La Suite ui-components library
 - ➖(front) use icons from La Suite instead of Material Symbols
 - 💄(front) markdown css enhancement
+- 🔧(back) require DJANGO_EMAIL_URL_APP unless project sharing is disabled
 
 ### Removed
 

@@ -7,6 +7,8 @@ from django.core.management.base import SystemCheckError
 
 import pytest
 
+from core.feature_flags.flags import FeatureToggle
+
 from chat.checks import check_connector_declarations, check_email_url_app
 
 OTHER = {
@@ -26,16 +28,27 @@ def _ids(issues):
 
 
 @pytest.mark.parametrize("url", [None, "", "example.com", "ftp://example.com", "https://"])
-def test_check_email_url_app_refuses_what_is_not_a_full_url(settings, url):
+@pytest.mark.parametrize("toggle", [FeatureToggle.ENABLED, FeatureToggle.DYNAMIC])
+def test_check_email_url_app_refuses_what_is_not_a_full_url(settings, feature_flags, toggle, url):
     """Without a scheme and a host, the links of sharing emails go nowhere."""
+    feature_flags.project_sharing = toggle
     settings.EMAIL_URL_APP = url
 
     assert [error.id for error in check_email_url_app(None)] == ["chat.E001"]
 
 
+def test_check_email_url_app_not_required_without_sharing(settings, feature_flags):
+    """No sharing, no email: an instance that does not use it needs no URL to migrate."""
+    feature_flags.project_sharing = FeatureToggle.DISABLED
+    settings.EMAIL_URL_APP = None
+
+    assert not check_email_url_app(None)
+
+
 @pytest.mark.parametrize("url", ["https://assistant.example.com", "http://localhost:3000/"])
-def test_check_email_url_app_accepts_a_full_url(settings, url):
+def test_check_email_url_app_accepts_a_full_url(settings, feature_flags, url):
     """A URL with its scheme and host passes."""
+    feature_flags.project_sharing = FeatureToggle.ENABLED
     settings.EMAIL_URL_APP = url
 
     assert not check_email_url_app(None)

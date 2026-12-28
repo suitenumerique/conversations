@@ -143,11 +143,11 @@ const renderModal = (
     invitations = [INVITATION],
   }: { accesses?: ProjectAccess[]; invitations?: ProjectInvitation[] } = {},
 ) => {
-  fetchMock.get(`${ACCESSES_URL}?page_size=100`, {
+  fetchMock.get(`${ACCESSES_URL}?page_size=100&page=1`, {
     status: 200,
     body: page(accesses),
   });
-  fetchMock.get(`${INVITATIONS_URL}?page_size=100`, {
+  fetchMock.get(`${INVITATIONS_URL}?page_size=100&page=1`, {
     status: 200,
     body: page(invitations),
   });
@@ -161,6 +161,15 @@ const renderModal = (
 const openRoleMenu = async (name: string) => {
   await userEvent.click(
     within(screen.getByTestId('members-list')).getByRole('button', { name }),
+  );
+};
+
+const confirmRemoval = async () => {
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Remove Max Member',
+  });
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: 'Remove access' }),
   );
 };
 
@@ -204,9 +213,7 @@ describe('ProjectShareModal', () => {
     await screen.findByText('Max Member');
 
     await openRoleMenu('Member');
-    await userEvent.click(
-      screen.getByRole('menuitem', { name: /Administrator/ }),
-    );
+    await userEvent.click(screen.getByRole('menuitem', { name: /Admin/ }));
 
     await waitFor(() =>
       expect(fetchMock.called(`${ACCESSES_URL}acc-member/`)).toBe(true),
@@ -265,6 +272,118 @@ describe('ProjectShareModal', () => {
     ).toEqual({ email: 'someone@example.org', role: 'member' });
   });
 
+  it('removes an access only once confirmed', async () => {
+    const url = `${ACCESSES_URL}acc-member/`;
+    fetchMock.delete(url, 204);
+    renderModal();
+    await screen.findByText('Max Member');
+    const askRemoval = async () => {
+      await openRoleMenu('Member');
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: /Remove access/ }),
+      );
+      return screen.findByRole('dialog', { name: 'Remove Max Member' });
+    };
+
+    const dialog = await askRemoval();
+    expect(dialog).toHaveTextContent('Remove Max Member');
+    expect(dialog).toHaveTextContent('will not bring those chats back');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(fetchMock.called(url)).toBe(false);
+
+    await askRemoval();
+    await confirmRemoval();
+    await waitFor(() => expect(fetchMock.called(url, 'DELETE')).toBe(true));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Remove Max Member' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('lists the people of every page', async () => {
+    fetchMock.get(`${ACCESSES_URL}?page_size=100&page=2`, {
+      status: 200,
+      body: page([MEMBER_ACCESS]),
+    });
+    fetchMock.get(`${ACCESSES_URL}?page_size=100&page=1`, {
+      status: 200,
+      body: {
+        ...page([OWNER_ACCESS]),
+        next: `${ACCESSES_URL}?page=2&page_size=100`,
+      },
+    });
+    fetchMock.get(`${INVITATIONS_URL}?page_size=100&page=1`, page([]));
+    render(<ProjectShareModal project={PROJECT} onClose={vi.fn()} />, {
+      wrapper: AppWrapper,
+    });
+
+    expect(await screen.findByText('Max Member')).toBeInTheDocument();
+    expect(screen.getByText('Olga Owner')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['accesses', 500, 200],
+    ['invitations', 200, 500],
+  ])(
+    'says that the %s could not be loaded',
+    async (_, accessesStatus, invitationsStatus) => {
+      fetchMock.get(`${ACCESSES_URL}?page_size=100&page=1`, {
+        status: accessesStatus,
+        body: page([OWNER_ACCESS]),
+      });
+      fetchMock.get(`${INVITATIONS_URL}?page_size=100&page=1`, {
+        status: invitationsStatus,
+        body: page([INVITATION]),
+      });
+      render(<ProjectShareModal project={PROJECT} onClose={vi.fn()} />, {
+        wrapper: AppWrapper,
+      });
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'could not be loaded',
+      );
+    },
+  );
+
+  it('uses the texts of the design', async () => {
+    renderModal();
+    await screen.findByText('Max Member');
+
+    expect(screen.getByText('Budget')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search for...')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await openRoleMenu('Member');
+    expect(
+      screen.getByText('Can start chats in the project'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Can edit the project and manage access'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not send the last owner to Leave, which they do not have', async () => {
+    mockMe = { id: 'u-owner' };
+    renderModal(
+      {
+        ...PROJECT,
+        user_role: 'owner',
+        abilities: { ...ADMIN_ABILITIES, destroy: true, leave: false },
+      },
+      { accesses: [OWNER_ACCESS, MEMBER_ACCESS] },
+    );
+    await screen.findByText('Olga Owner');
+
+    await openRoleMenu('Owner');
+
+    expect(
+      screen.getByText('A project needs at least one owner.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/use Leave/)).not.toBeInTheDocument();
+  });
+
   it('reports a refused change', async () => {
     fetchMock.delete(`${ACCESSES_URL}acc-member/`, {
       status: 403,
@@ -277,6 +396,7 @@ describe('ProjectShareModal', () => {
     await userEvent.click(
       screen.getByRole('menuitem', { name: /Remove access/ }),
     );
+    await confirmRemoval();
 
     await waitFor(() =>
       expect(mockShowToast).toHaveBeenCalledWith(
@@ -320,6 +440,16 @@ describe('ProjectShareModal', () => {
 
     expect(
       await screen.findByText('new@example.org (expired)'),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(screen.getByTestId('invitations-list')).getByRole('button', {
+        name: 'Member',
+      }),
+    );
+    expect(
+      screen.getByText(
+        'This invitation has expired: invite this email again to renew it.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -365,7 +495,7 @@ describe('ProjectShareModal', () => {
     renderModal(PROJECT, { accesses: [OWNER_ACCESS, ADMIN_SELF_ACCESS] });
     await screen.findByText('Ada Admin');
 
-    await openRoleMenu('Administrator');
+    await openRoleMenu('Admin');
 
     expect(
       screen.getByText('To leave the project, use Leave in its settings.'),
@@ -386,7 +516,7 @@ describe('ProjectShareModal', () => {
     });
     await screen.findByText('Ada Admin');
 
-    await openRoleMenu('Administrator');
+    await openRoleMenu('Admin');
     await userEvent.click(screen.getByRole('menuitem', { name: /Member/ }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
