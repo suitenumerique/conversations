@@ -21,15 +21,15 @@ export const ModalLeaveProject = ({
   const { showToast } = useToast();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const pendingProjectId = usePendingChatStore((s) => s.projectId);
-  const setPendingProjectId = usePendingChatStore((s) => s.setProjectId);
 
   const { mutate: leaveProject, isPending } = useLeaveProject({
     onSuccess: () => {
       showToast('success', t('You left the project.'), undefined, 4000);
       // A new chat started in the project would be refused once it is left
-      if (pendingProjectId === project.id) {
-        setPendingProjectId(null);
+      // (read now: another project may have been picked during the request)
+      const { projectId, setProjectId } = usePendingChatStore.getState();
+      if (projectId === project.id) {
+        setProjectId(null);
       }
       onLeft();
       if (pathname.replace(/\/+$/, '') !== '') {

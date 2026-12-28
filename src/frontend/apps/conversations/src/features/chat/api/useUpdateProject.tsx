@@ -61,6 +61,10 @@ export const useUpdateProject = (options?: UseUpdateProjectOptions) => {
       }
     },
     onError: (error, variables, onMutateResult, context) => {
+      // The load cancelled above would otherwise never happen
+      void queryClient.invalidateQueries({
+        queryKey: projectQueryKey(variables.projectId),
+      });
       if (options?.onError) {
         void options.onError(error, variables, onMutateResult, context);
       }

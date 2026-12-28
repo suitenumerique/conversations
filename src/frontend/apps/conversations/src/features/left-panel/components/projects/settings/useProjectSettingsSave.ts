@@ -68,7 +68,8 @@ export const useProjectSettingsSave = (
   const [instructions, setInstructions] = useState(savedInstructions);
 
   const [syncedProject, setSyncedProject] = useState<ChatProject>();
-  if (loadedProject && loadedProject !== syncedProject) {
+  // Not during a save: a draft typed back to the old value would look unedited
+  if (loadedProject && loadedProject !== syncedProject && !isSaving) {
     setSyncedProject(loadedProject);
     const loadedGeneral = generalOf(loadedProject);
     const loadedInstructions = loadedProject.llm_instructions || '';

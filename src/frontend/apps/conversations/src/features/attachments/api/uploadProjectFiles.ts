@@ -3,8 +3,6 @@ import { baseApiUrl, fetchAPI, getCSRFToken } from '@/api';
 import { ConversationAttachment } from '../types';
 import { getUploadContentType } from '../utils/fileTypes';
 
-import { deleteProjectAttachment } from './useDeleteProjectAttachment';
-
 interface BackendUploadResponse {
   key: string;
 }
@@ -31,25 +29,15 @@ const createProjectAttachment = async (
   return response.json() as Promise<ConversationAttachment>;
 };
 
-/** Whether the backend still waits for the bytes of a file; false if unknown. */
-const isStillPending = async (
+/** Delete a file whose upload failed; the backend refuses once it accepted it. */
+const cancelUpload = async (
   projectId: string,
   attachmentId: string,
-): Promise<boolean> => {
-  try {
-    const response = await fetchAPI(
-      `projects/${projectId}/attachments/${attachmentId}/`,
-    );
-    if (!response.ok) {
-      return false;
-    }
-    const { upload_state } = (await response.json()) as {
-      upload_state: string;
-    };
-    return upload_state === 'pending';
-  } catch {
-    return false;
-  }
+): Promise<void> => {
+  await fetchAPI(
+    `projects/${projectId}/attachments/${attachmentId}/cancel-upload/`,
+    { method: 'POST' },
+  );
 };
 
 const uploadToPresignedUrl = (url: string, file: File): Promise<void> =>
@@ -119,7 +107,7 @@ const uploadToBackend = (
  * Upload files to a project. Supports both presigned URL and backend_to_s3 modes.
  *
  * With presigned URLs, the file is created before its bytes are sent: when the
- * upload then fails, it is deleted, or it would stay pending forever.
+ * upload then fails, it is cancelled, or it would stay pending forever.
  *
  * With `replaces`, the id of a project file, the backend deletes that file
  * once the uploaded one is usable (scanned, and indexed if it can be).
@@ -139,13 +127,11 @@ export const uploadProjectFiles = async (
         file,
         replaces,
       );
-      let isFinalizing = false;
       try {
         if (!attachment.policy) {
           throw new Error('No policy found');
         }
         await uploadToPresignedUrl(attachment.policy, file);
-        isFinalizing = true;
         const resp = await fetchAPI(
           `projects/${projectId}/attachments/${attachment.id}/upload-ended/`,
           { method: 'POST' },
@@ -155,14 +141,9 @@ export const uploadProjectFiles = async (
         }
       } catch (error) {
         // The backend may have accepted the file although its answer was lost,
-        // and already deleted the one it replaces: only delete a pending file
-        if (!isFinalizing || (await isStillPending(projectId, attachment.id))) {
-          // Best effort: the upload failure is the one to report
-          await deleteProjectAttachment({
-            projectId,
-            attachmentId: attachment.id,
-          }).catch(() => undefined);
-        }
+        // and already deleted the one it replaces: it then keeps the file.
+        // Best effort: the upload failure is the one to report
+        await cancelUpload(projectId, attachment.id).catch(() => undefined);
         throw error;
       }
     }

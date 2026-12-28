@@ -1,3 +1,5 @@
+import { CunninghamProvider } from '@gouvfr-lasuite/ui-components';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import fetchMock from 'fetch-mock';
@@ -8,6 +10,7 @@ import type { Mock } from 'vitest';
 import { useToast } from '@/components';
 import { uploadProjectFiles } from '@/features/attachments/api/uploadProjectFiles';
 import { ProjectAttachment } from '@/features/attachments/api/useProjectAttachments';
+import { projectQueryKey } from '@/features/chat/api/useProject';
 import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
 import { ChatProject, ChatProjectAbilities } from '@/features/chat/types';
 import { AppWrapper } from '@/tests/utils';
@@ -123,10 +126,11 @@ const renderModal = (
     body: attachments,
   });
   const onClose = vi.fn();
-  render(<ProjectSettingsModal project={project} onClose={onClose} />, {
-    wrapper: Wrapper,
-  });
-  return { onClose };
+  const { unmount } = render(
+    <ProjectSettingsModal project={project} onClose={onClose} />,
+    { wrapper: Wrapper },
+  );
+  return { onClose, unmount };
 };
 
 const wasPatched = () =>
@@ -250,6 +254,85 @@ describe('ProjectSettingsModal', () => {
 
     expect(name).toHaveValue('Budget 2027');
     expect(loads).toBe(2);
+  });
+
+  it('keeps a name typed again while its replacement is being saved', async () => {
+    const detailUrl = `${API_BASE}projects/proj-1/`;
+    let title = 'Budget';
+    fetchMock.get(detailUrl, () => ({
+      status: 200,
+      body: { ...PROJECT, title },
+    }));
+    let respond: (value: object) => void = () => {};
+    fetchMock.patch(
+      detailUrl,
+      new Promise<object>((resolve) => {
+        respond = resolve;
+      }),
+    );
+    fetchMock.get(`${detailUrl}attachments/`, []);
+    const queryClient = new QueryClient();
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <CunninghamProvider>
+            <ProjectSettingsModal project={PROJECT} onClose={vi.fn()} />
+          </CunninghamProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    const isLoaded = () =>
+      queryClient.getQueryData(projectQueryKey('proj-1')) !== undefined;
+    await waitFor(() => expect(isLoaded()).toBe(true));
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.type(name, ' 2027{Enter}');
+    await waitFor(() => expect(wasPatched()).toBe(true));
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Budget');
+    // The page gets the focus back: the project is loaded again, already updated
+    title = 'Budget 2027';
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: projectQueryKey('proj-1') });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(name).toHaveValue('Budget');
+    await act(async () => {
+      respond({ status: 200, body: {} });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(name).toHaveValue('Budget');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('loads the project again when a save fails before it was loaded', async () => {
+    const detailUrl = `${API_BASE}projects/proj-1/`;
+    let loads = 0;
+    fetchMock.get(detailUrl, () => {
+      loads += 1;
+      return loads === 1
+        ? new Promise<object>(() => {})
+        : { status: 200, body: { ...PROJECT, llm_instructions: 'By Bruno' } };
+    });
+    fetchMock.patch(detailUrl, 500);
+    fetchMock.get(`${detailUrl}attachments/`, []);
+    render(<ProjectSettingsModal project={PROJECT} onClose={vi.fn()} />, {
+      wrapper: Wrapper,
+    });
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Project name' }),
+      ' 2027{Enter}',
+    );
+
+    await waitFor(() => expect(loads).toBe(2));
+    await openTab('Instructions');
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+        'By Bruno',
+      ),
+    );
   });
 
   it.each([
@@ -461,6 +544,31 @@ describe('ProjectSettingsModal', () => {
     );
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(usePendingChatStore.getState().projectId).toBeNull();
+  });
+
+  it('leaving forgets a new chat started in the project meanwhile', async () => {
+    let respond: (status: number) => void = () => {};
+    fetchMock.post(
+      `${API_BASE}projects/proj-1/leave/`,
+      new Promise<number>((resolve) => {
+        respond = resolve;
+      }),
+    );
+    usePendingChatStore.getState().setProjectId(null);
+    const { unmount } = renderModal(MEMBER_PROJECT);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    const dialog = await screen.findByRole('dialog', { name: /Leave/ });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Leave' }),
+    );
+
+    // The settings can be closed before the answer
+    unmount();
+    usePendingChatStore.getState().setProjectId('proj-1');
+    respond(204);
+
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
     expect(usePendingChatStore.getState().projectId).toBeNull();
   });
 

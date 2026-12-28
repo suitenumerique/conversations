@@ -21,15 +21,15 @@ export const ModalRemoveProject = ({
   const { showToast } = useToast();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const pendingProjectId = usePendingChatStore((s) => s.projectId);
-  const setPendingProjectId = usePendingChatStore((s) => s.setProjectId);
 
   const { mutate: removeProject, isPending: isRemoving } = useRemoveProject({
     onSuccess: () => {
       showToast('success', t('The project has been deleted.'), undefined, 4000);
       // A new chat started in the project would be refused once it is deleted
-      if (pendingProjectId === project.id) {
-        setPendingProjectId(null);
+      // (read now: another project may have been picked during the request)
+      const { projectId, setProjectId } = usePendingChatStore.getState();
+      if (projectId === project.id) {
+        setProjectId(null);
       }
       onRemoved?.();
       if (pathname.replace(/\/+$/, '') === '') {

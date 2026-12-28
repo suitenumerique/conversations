@@ -176,4 +176,36 @@ describe('ModalRemoveProject', () => {
     await waitFor(() => expect(mockOnClose).toHaveBeenCalled());
     expect(usePendingChatStore.getState().projectId).toBe('other-project');
   });
+
+  it.each([
+    ['drops the deleted project', 'other-project', 'proj-123', null],
+    ['keeps another project', 'proj-123', 'other-project', 'other-project'],
+  ])(
+    '%s when it was picked during the deletion',
+    async (_, before, during, after) => {
+      const user = userEvent.setup();
+      usePendingChatStore.getState().setProjectId(before);
+      let respond: (status: number) => void = () => {};
+      fetchMock.delete(
+        `${API_BASE}projects/proj-123/`,
+        new Promise<number>((resolve) => {
+          respond = resolve;
+        }),
+      );
+      const { unmount } = renderWithProviders(
+        <ModalRemoveProject onClose={mockOnClose} project={project} />,
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Confirm deletion' }),
+      );
+      // The dialog can be dismissed before the answer
+      unmount();
+      usePendingChatStore.getState().setProjectId(during);
+      respond(204);
+
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
+      expect(usePendingChatStore.getState().projectId).toBe(after);
+    },
+  );
 });
