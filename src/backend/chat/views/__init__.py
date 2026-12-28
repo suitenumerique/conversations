@@ -9,6 +9,7 @@ from chat.views.attachments import (
     ChatConversationAttachmentViewSet,
     ChatProjectAttachmentViewSet,
 )
+from chat.views.connector_config import ConnectorConfigurationView
 from chat.views.conversations import ChatAttachmentMixin, ChatCooldownView, ChatViewSet
 from chat.views.edit_in_docs import EditInDocsMixin
 from chat.views.files import FileStreamView
@@ -29,6 +30,7 @@ __all__ = [
     "ChatProjectAttachmentViewSet",
     "ChatProjectViewSet",
     "ChatViewSet",
+    "ConnectorConfigurationView",
     "EditInDocsMixin",
     "FileStreamView",
     "LLMConfigurationView",
