@@ -14,7 +14,7 @@ The backend and the worker both call the LLM providers and the Albert API: the b
 | App API | Django app (`core`, `chat`). Auth, conversations, projects, attachments, and the LLM agent that runs each chat turn and its tools. |
 | Django admin | Back office for staff, served by the same Django app. |
 | Celery worker | Off-request work: document parsing and RAG indexing, conversation summarization, tabular queries. See [celery.md](celery.md). |
-| Celery beat | Schedules periodic tasks (model health polling, inactive collection cleanup, tabular result purge). |
+| Celery beat | Schedules periodic tasks (model health polling, inactive collection cleanup, tabular result purge, expired invitation purge). |
 | PostgreSQL | Users, conversations, messages, projects, attachment metadata. |
 | Redis | Django cache, rate limiting state, Celery broker and result backend. |
 | S3 storage | Attachment files. See [file-upload-modes.md](file-upload-modes.md). |

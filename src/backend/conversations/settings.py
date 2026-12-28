@@ -818,6 +818,13 @@ class Base(
         environ_name="PROJECT_INVITATION_VALIDITY_DURATION",
         environ_prefix=None,
     )
+    # Days an expired invitation stays listed for the project's admins, before
+    # the purge (PROJECT_INVITATIONS_PURGE_CRON) deletes it.
+    PROJECT_INVITATION_RETENTION_DAYS = values.PositiveIntegerValue(
+        default=30,
+        environ_name="PROJECT_INVITATION_RETENTION_DAYS",
+        environ_prefix=None,
+    )
     # User search, to share projects
     API_USERS_LIST_LIMIT = values.PositiveIntegerValue(
         default=5,

@@ -624,13 +624,15 @@ def test_revoke_cancels_the_invitations_whose_role_they_changed():
     assert project.invitations.exists() is False
 
 
-def test_purge_deletes_invitations_expired_for_30_days(settings):
-    """Expired invitations stay listed for 30 days, then their email is not kept."""
+@pytest.mark.parametrize("retention_days", [30, 10])
+def test_purge_deletes_invitations_expired_for_the_retention(settings, retention_days):
+    """Expired invitations stay listed for a while, then their email is not kept."""
     settings.PROJECT_INVITATION_VALIDITY_DURATION = 7 * 24 * 3600
+    settings.PROJECT_INVITATION_RETENTION_DAYS = retention_days
     now = timezone.now()
-    with freeze_time(now - timedelta(days=38)):
+    with freeze_time(now - timedelta(days=7 + retention_days + 1)):
         ChatProjectInvitationFactory()
-    with freeze_time(now - timedelta(days=36)):
+    with freeze_time(now - timedelta(days=7 + retention_days - 1)):
         recently_expired = ChatProjectInvitationFactory()
     valid = ChatProjectInvitationFactory()
 

@@ -9,6 +9,7 @@ import (`chat.apps` -> `chat.signals` -> `chat.services.project_accesses`).
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 
 import structlog
@@ -20,9 +21,6 @@ from conversations.celery_app import app
 logger = structlog.get_logger(__name__)
 
 User = get_user_model()
-
-# How long an expired invitation stays listed for the project's admins
-EXPIRED_INVITATION_RETENTION = timedelta(days=30)
 
 
 @app.task(ignore_result=True)
@@ -63,12 +61,14 @@ def send_project_invitation_email_task(invitation_id, issuer_id):
 
 @app.task(ignore_result=True)
 def purge_expired_invitations_task():
-    """Delete the invitations expired for EXPIRED_INVITATION_RETENTION. Run by Celery beat.
+    """Delete the invitations expired for PROJECT_INVITATION_RETENTION_DAYS.
+
+    Run by Celery beat.
 
     They hold the email of people who never created an account: it must not be
     kept indefinitely.
     """
     count, _ = ChatProjectInvitation.objects.expired(
-        for_at_least=EXPIRED_INVITATION_RETENTION
+        for_at_least=timedelta(days=settings.PROJECT_INVITATION_RETENTION_DAYS)
     ).delete()
     logger.info("expired_project_invitations_purged", count=count)

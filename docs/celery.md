@@ -149,11 +149,18 @@ endpoint to poll and RAG collections to clean. Three env settings control them:
 - `DEINDEX_INACTIVE_COLLECTIONS_CRON` — default `""` (off). A five-field cron
   string turns on the de-index entry.
 
-A third entry, `purge-expired-invitations`, is on by default. It runs
-`chat.sharing_tasks.purge_expired_invitations_task` every day at 03:41 and
-deletes the project invitations expired for 30 days. Set
-`PROJECT_INVITATIONS_PURGE_CRON` to change its schedule, or to `""` to turn it
-off.
+Two purges are on by default. Set their cron string to change the schedule, or
+to `""` to turn them off:
+
+- `purge-tabular-results` runs `chat.tasks.purge_tabular_results_task` every
+  hour, at minute 23. It deletes the spreadsheet analysis outputs and
+  presentation exchange files left for an hour. Schedule:
+  `TABULAR_RESULTS_PURGE_CRON`.
+- `purge-expired-invitations` runs
+  `chat.sharing_tasks.purge_expired_invitations_task` every day at 03:41. It
+  deletes the project invitations expired for
+  `PROJECT_INVITATION_RETENTION_DAYS` (default 30). Schedule:
+  `PROJECT_INVITATIONS_PURGE_CRON`.
 
 The cron string and the interval are both evaluated in UTC: `TIME_ZONE =
 "UTC"` in `conversations/settings.py`, and `CELERY_TIMEZONE` is not set, so
@@ -194,7 +201,7 @@ untracked file after every local run.
 
 ### Queues
 
-Both periodic tasks run on the default queue, the same queue as the
+All periodic tasks run on the default queue, the same queue as the
 conversation document-parse task that a chat turn awaits. A long de-index run
 can delay a parse behind it. To isolate them, route the periodic tasks to
 their own queue with `CELERY_TASK_ROUTES` and add a second
