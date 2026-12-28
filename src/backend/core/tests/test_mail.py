@@ -141,7 +141,9 @@ def test_mail_send_templated_email_government_branding(mailoutbox):
     assert 'url("https://chat.example.com/assets/fonts/Marianne-Regular.woff2")' in html
     assert 'url("https://chat.example.com/assets/fonts/Marianne-Bold.woff2")' in html
     assert "font-family:Marianne, Arial, Helvetica, sans-serif" in html
-    assert "The Chat team" in email.body
+    # Not "The Chat team": the name may hold its own article, as "L'Assistant"
+    assert "Chat team" in email.body
+    assert "The Chat team" not in email.body
 
 
 @pytest.mark.usefixtures("no_branding")

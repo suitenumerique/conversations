@@ -16,7 +16,7 @@
             <p>{% trans "See you soon," %}</p>
             <p style="padding-top: 12px">
                 {% blocktrans trimmed %}
-                    The {{ app_name }} team
+                    {{ app_name }} team
                 {% endblocktrans %}
             </p>
         </mj-text>

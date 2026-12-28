@@ -28,6 +28,8 @@ and this project adheres to
 - ➖(front) use icons from La Suite instead of Material Symbols
 - 💄(front) markdown css enhancement
 - 🔧(back) require DJANGO_EMAIL_URL_APP unless project sharing is disabled
+- 💄(back) adopt the La Suite email layout
+- 🔧(back) name the instance in emails with DJANGO_EMAIL_APP_NAME
 
 ### Removed
 
@@ -35,7 +37,6 @@ and this project adheres to
   connectors file with the `datagouv` slug (see
   docs/tools.md#upgrading-from-datagouv_connector_)
 - 🚸(back) keep conversations when their project is deleted
-- 💄(back) adopt the La Suite email layout
 
 ### Security
 
