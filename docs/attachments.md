@@ -277,11 +277,12 @@ Cleanup is set-based: the per-attachment delete path collects every key schedule
 
 ### Deletion lifecycle
 
-Three paths drop project attachments and each one cleans up the side effects in a defined order:
+Four paths drop project attachments and each one cleans up the side effects in a defined order:
 
 | Path | Order | Notes |
 |---|---|---|
 | Per-attachment delete (`DELETE /projects/{p}/attachments/{a}/`) | RAG document → S3 blob → companion row → original row | Each step is best-effort; failures are logged but never block the user-facing delete. Companion is matched by `(project_id, conversion_from = original.key)`. |
+| Cancelled upload (`POST /projects/{p}/attachments/{a}/cancel-upload/`) | Same as above | Only while the upload is `PENDING`, checked under a row lock: a client that lost the answer of `upload-ended` cannot delete a file already accepted (400). |
 | Conversation delete (`DELETE /chats/{c}/`) | RAG collection → DB cascade → stored files (after commit) | Collection drop covers all per-doc state in one call, so per-attachment `delete_document` is not iterated. |
 | Project delete (`DELETE /projects/{p}/`, `delete_project`) | Detach conversations + delete the project row (one transaction) → project RAG collection → project's stored files (after commit) | Conversations are kept: they move to "Your chats" with their own attachments, decks and collections. |
 

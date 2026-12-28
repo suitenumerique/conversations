@@ -17,7 +17,9 @@ from chat import factories, models
 from chat.enums import AttachmentIndexState
 from chat.malware_detection import project_unsafe_attachment_callback
 from chat.services.project_attachments import finish_replacement
+from chat.services.storage import bulk_delete_s3_blobs
 from chat.tasks import index_project_attachment_task
+from chat.views.attachments import inspect_stored_file
 
 pytestmark = pytest.mark.django_db
 
@@ -210,6 +212,36 @@ def test_backend_upload_records_the_file_it_replaces(_mock_malware, api_client, 
     default_storage.delete(new.key)
 
 
+@mock.patch("chat.views.attachments.malware_detection.analyse_file")
+def test_backend_upload_refuses_a_file_deleted_during_the_upload(mock_malware, api_client):
+    """The replaced file may go while the new bytes are stored: nothing is left behind."""
+    old = factories.ChatProjectAttachmentFactory(content_type="application/pdf")
+    project = old.project
+    api_client.force_login(project.owner)
+    file_obj = BytesIO(b"%PDF-1.4 new bytes")
+    file_obj.name = "new.pdf"
+    stored_keys = []
+
+    def delete_old_then_inspect(key, with_hash):
+        stored_keys.append(key)
+        models.ChatConversationAttachment.objects.filter(pk=old.pk).delete()
+        return inspect_stored_file(key, with_hash)
+
+    with mock.patch("chat.views.attachments.inspect_stored_file", delete_old_then_inspect):
+        response = api_client.post(
+            _url(project, "backend-upload/"),
+            {"file": file_obj, "file_name": "new.pdf", "replaces": str(old.pk)},
+            format="multipart",
+        )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.json() == {"replaces": ["Unknown file."]}
+    assert not project.attachments.exists()
+    assert len(stored_keys) == 1
+    assert not default_storage.exists(stored_keys[0])
+    mock_malware.assert_not_called()
+
+
 # ------------------------------------------------------------------ #
 # Finishing the replacement
 # ------------------------------------------------------------------ #
@@ -319,6 +351,61 @@ def test_replacements_indexed_at_the_same_time_leave_the_newer_one():
 
     assert list(project.attachments.all()) == [newer]
     default_storage.delete(newer.key)
+
+
+def test_replacement_uploaded_during_the_cleanup_replaces_the_new_file():
+    """A file still listed while it is cleaned up can be replaced: that upload follows."""
+    project = factories.ChatProjectFactory()
+    old = _stored(project, "old.png", b"old", content_type="image/png")
+    new = _stored(project, "new.png", b"new", content_type="image/png", replaces=old)
+    uploaded = []
+
+    def upload_during_cleanup(keys):
+        uploaded.append(
+            _stored(project, "last.png", b"last", content_type="image/png", replaces=old)
+        )
+        bulk_delete_s3_blobs(keys)
+
+    with mock.patch(
+        "chat.services.project_attachments.bulk_delete_s3_blobs", upload_during_cleanup
+    ):
+        finish_replacement(new)
+
+    last = uploaded[0]
+    last.refresh_from_db()
+    assert last.replaces == new
+
+    finish_replacement(last)
+
+    assert list(project.attachments.all()) == [last]
+    default_storage.delete(last.key)
+
+
+def test_replacement_deleted_during_the_cleanup():
+    """Files uploaded on top of a replacement deleted meanwhile stand on their own."""
+    project = factories.ChatProjectFactory()
+    old = _stored(project, "old.png", b"old", content_type="image/png")
+    new = _stored(project, "new.png", b"new", content_type="image/png", replaces=old)
+    uploaded = []
+
+    def upload_during_cleanup(keys):
+        uploaded.append(
+            _stored(project, "last.png", b"last", content_type="image/png", replaces=old)
+        )
+        models.ChatConversationAttachment.objects.filter(pk=new.pk).delete()
+        bulk_delete_s3_blobs(keys)
+
+    with mock.patch(
+        "chat.services.project_attachments.bulk_delete_s3_blobs", upload_during_cleanup
+    ):
+        finish_replacement(new)
+
+    last = uploaded[0]
+    last.refresh_from_db()
+    assert last.replaces is None
+    assert list(project.attachments.all()) == [last]
+    default_storage.delete(new.key)
+    default_storage.delete(last.key)
 
 
 def test_replacement_deleted_while_it_was_indexed_deletes_nothing():

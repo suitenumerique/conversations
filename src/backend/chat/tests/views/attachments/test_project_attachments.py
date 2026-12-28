@@ -18,6 +18,7 @@ from core.file_upload.enums import AttachmentStatus, FileUploadMode
 from chat import factories, models
 from chat.enums import AttachmentIndexState
 from chat.tests.conftest import PIXEL_PNG
+from chat.views.attachments import inspect_stored_file
 
 pytestmark = pytest.mark.django_db
 
@@ -377,6 +378,56 @@ def test_project_upload_ended_not_pending(api_client):
     assert response.json() == {
         "attachment": "This action is only available for items in PENDING state."
     }
+
+
+@mock.patch("chat.views.attachments.malware_detection.analyse_file")
+def test_project_upload_ended_cancelled_meanwhile(mock_analyse_file, api_client):
+    """An upload cancelled while its file is read is not brought back."""
+    attachment = factories.ChatProjectAttachmentFactory(upload_state=AttachmentStatus.PENDING)
+    default_storage.save(attachment.key, BytesIO(b"notes"))
+    api_client.force_login(attachment.project.owner)
+    url = f"/api/v1.0/projects/{attachment.project.pk}/attachments/{attachment.pk!s}/"
+
+    def inspect_then_cancel(key, with_hash):
+        inspected = inspect_stored_file(key, with_hash)
+        assert api_client.post(f"{url}cancel-upload/").status_code == 204
+        return inspected
+
+    with mock.patch("chat.views.attachments.inspect_stored_file", inspect_then_cancel):
+        response = api_client.post(f"{url}upload-ended/")
+
+    assert response.status_code == 400
+    assert not models.ChatConversationAttachment.objects.filter(pk=attachment.pk).exists()
+    mock_analyse_file.assert_not_called()
+
+
+def test_project_cancel_upload_deletes_a_pending_file(api_client):
+    """Cancelling removes the file and the bytes already sent."""
+    attachment = factories.ChatProjectAttachmentFactory(upload_state=AttachmentStatus.PENDING)
+    default_storage.save(attachment.key, BytesIO(b"notes"))
+    api_client.force_login(attachment.project.owner)
+
+    response = api_client.post(
+        f"/api/v1.0/projects/{attachment.project.pk}/attachments/{attachment.pk!s}/cancel-upload/"
+    )
+
+    assert response.status_code == 204
+    assert not models.ChatConversationAttachment.objects.filter(pk=attachment.pk).exists()
+    assert not default_storage.exists(attachment.key)
+
+
+@pytest.mark.parametrize("upload_state", [AttachmentStatus.ANALYZING, AttachmentStatus.READY])
+def test_project_cancel_upload_keeps_an_accepted_file(api_client, upload_state):
+    """An accepted file may already have replaced another one: it stays."""
+    attachment = factories.ChatProjectAttachmentFactory(upload_state=upload_state)
+    api_client.force_login(attachment.project.owner)
+
+    response = api_client.post(
+        f"/api/v1.0/projects/{attachment.project.pk}/attachments/{attachment.pk!s}/cancel-upload/"
+    )
+
+    assert response.status_code == 400
+    assert models.ChatConversationAttachment.objects.filter(pk=attachment.pk).exists()
 
 
 def test_project_upload_ended_not_owner(api_client):

@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.utils.translation import gettext_lazy as _
@@ -29,6 +30,7 @@ from chat.constants import IMAGE_MIME_PREFIX
 from chat.enums import AttachmentIndexState
 from chat.permissions import NestedProjectPermission
 from chat.services.project_attachments import delete_project_attachment
+from chat.services.storage import bulk_delete_s3_blobs
 from chat.tasks import index_project_attachment_task
 
 logger = structlog.get_logger(__name__)
@@ -54,6 +56,14 @@ def inspect_stored_file(key, with_hash):
                 digest.update(chunk)
     mimetype = magic.Magic(mime=True).from_buffer(head)
     return mimetype, size, digest.hexdigest() if digest is not None else ""
+
+
+def upload_not_pending_error():
+    """The error of the actions that only apply to an upload still on its way."""
+    return ValidationError(
+        {"attachment": "This action is only available for items in PENDING state."},
+        code="upload-state-not-pending",
+    )
 
 
 class BaseAttachmentViewSet(
@@ -108,6 +118,10 @@ class BaseAttachmentViewSet(
         """Extra fields of the attachments this viewset creates."""
         return {}
 
+    def _create_attachment(self, **fields):
+        """Create the attachment of a file already stored."""
+        return models.ChatConversationAttachment.objects.create(**fields)
+
     def get_queryset(self):
         """Return attachments scoped to a holder the current user is allowed on."""
         return (
@@ -152,20 +166,24 @@ class BaseAttachmentViewSet(
         attachment = self.get_object()
 
         if attachment.upload_state != AttachmentStatus.PENDING:
-            raise ValidationError(
-                {"attachment": "This action is only available for items in PENDING state."},
-                code="upload-state-not-pending",
-            )
+            raise upload_not_pending_error()
 
         mimetype, size, content_hash = inspect_stored_file(attachment.key, self.hash_uploads)
         # libmagic cannot tell most CSV files from plain text: trust the .csv name.
         mimetype = resolve_csv_content_type(attachment.file_name, mimetype)
 
-        attachment.upload_state = AttachmentStatus.ANALYZING
-        attachment.content_type = mimetype
-        attachment.size = size
-        attachment.content_hash = content_hash
-        attachment.save(update_fields=["upload_state", "content_type", "size", "content_hash"])
+        # Only if still pending: the upload may have been cancelled meanwhile
+        updated = models.ChatConversationAttachment.objects.filter(
+            pk=attachment.pk, upload_state=AttachmentStatus.PENDING
+        ).update(
+            upload_state=AttachmentStatus.ANALYZING,
+            content_type=mimetype,
+            size=size,
+            content_hash=content_hash,
+        )
+        if not updated:
+            raise upload_not_pending_error()
+        attachment.refresh_from_db()
 
         malware_detection.analyse_file(
             attachment.key,
@@ -229,7 +247,7 @@ class BaseAttachmentViewSet(
 
         mimetype, file_size, content_hash = inspect_stored_file(key, self.hash_uploads)
 
-        attachment = models.ChatConversationAttachment.objects.create(
+        attachment = self._create_attachment(
             **{self.holder_id_field: self._holder_pk},
             **self._create_fields(),
             uploaded_by=request.user,
@@ -342,6 +360,28 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         """Link the new attachment to the file it replaces, if any."""
         return {"replaces": self.replaced}
 
+    def _lock_replaced(self):
+        """Keep the replaced file from being deleted before the new one links to it.
+
+        To be called in a transaction. Raise a 400 when it is already gone, e.g.
+        because another replacement finished.
+        """
+        if self.replaced is None:
+            return
+        locked = models.ChatConversationAttachment.objects.select_for_update()
+        if locked.filter(pk=self.replaced.pk).first() is None:
+            raise ValidationError({"replaces": [_("Unknown file.")]})
+
+    def _create_attachment(self, **fields):
+        """Drop the stored file when the one it replaces went during the upload."""
+        try:
+            with transaction.atomic():
+                self._lock_replaced()
+                return super()._create_attachment(**fields)
+        except ValidationError:
+            bulk_delete_s3_blobs([fields["key"]])
+            raise
+
     def _enforce_caps(self, content_type: str | None) -> None:
         """Reject the upload if the project is at the per-type cap.
 
@@ -409,7 +449,9 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         """Override to enforce per-project file/image caps before record creation."""
         self.replaced = self._replaced_attachment()
         self._enforce_caps(serializer.validated_data.get("content_type"))
-        super().perform_create(serializer)
+        with transaction.atomic():
+            self._lock_replaced()
+            super().perform_create(serializer)
 
     @decorators.action(
         detail=False,
@@ -426,6 +468,26 @@ class ChatProjectAttachmentViewSet(  # pylint: disable=too-many-ancestors
         self.replaced = self._replaced_attachment()
         self._enforce_caps(claimed_type)
         return super().backend_upload_attachment(request, *args, **kwargs)
+
+    @decorators.action(detail=True, methods=["post"], url_path="cancel-upload")
+    def cancel_upload(self, request, *args, **kwargs):
+        """Delete a file whose upload failed, unless the upload was accepted after all.
+
+        A client that lost the answer of `upload-ended` cannot tell. Once accepted,
+        the file may already have replaced another one, so it must stay.
+        """
+        attachment = self.get_object()
+        with transaction.atomic():
+            # The lock makes `upload-ended` wait, then find the file gone
+            pending = (
+                models.ChatConversationAttachment.objects.select_for_update()
+                .filter(pk=attachment.pk, upload_state=AttachmentStatus.PENDING)
+                .first()
+            )
+            if pending is None:
+                raise upload_not_pending_error()
+            delete_project_attachment(pending)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @decorators.action(detail=True, methods=["post"], url_path="reindex")
     def reindex(self, request, *args, **kwargs):

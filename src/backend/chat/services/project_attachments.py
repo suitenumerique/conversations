@@ -16,7 +16,7 @@ from chat.services.storage import bulk_delete_s3_blobs
 logger = structlog.get_logger(__name__)
 
 
-def delete_project_attachment(attachment):
+def delete_project_attachment(attachment, replaced_by=None):
     """Delete a project attachment, its companion markdown row, S3 blob, and RAG document.
 
     Order: RAG document → S3 (original + companion blobs) → companion DB
@@ -32,6 +32,9 @@ def delete_project_attachment(attachment):
     that still share a key with the original); the companion DB row is
     then dropped explicitly so it doesn't outlive the original. Text-only
     uploads have no companion - the bulk filter below is a no-op for them.
+
+    `replaced_by` is the file taking its place, if any: uploads that started to
+    replace `attachment` during this cleanup now replace that file instead.
     """
     if attachment.rag_document_id and attachment.project and attachment.project.collection_id:
         try:
@@ -64,7 +67,21 @@ def delete_project_attachment(attachment):
             attachment_id=attachment.pk,
             key=attachment.key,
         )
-    attachment.delete()
+
+    with transaction.atomic():
+        # The lock waits for an upload being created to replace this file, whose
+        # link the deletion would clear
+        locked = (
+            ChatConversationAttachment.objects.select_for_update()
+            .filter(pk__in=[file.pk for file in (attachment, replaced_by) if file])
+            .order_by("pk")
+            .in_bulk()
+        )
+        if replaced_by and replaced_by.pk in locked:
+            ChatConversationAttachment.objects.filter(
+                replaces=attachment, created_at__gt=replaced_by.created_at
+            ).update(replaces=replaced_by)
+        attachment.delete()
 
 
 def is_usable(attachment):
@@ -127,7 +144,7 @@ def finish_replacement(attachment):
         ).update(replaces=attachment)
     # Out of the transaction: this calls the storage and the RAG backend
     for replaced_id, replaced in superseded.items():
-        delete_project_attachment(replaced)
+        delete_project_attachment(replaced, replaced_by=attachment)
         logger.info(
             "project_attachment_replaced",
             attachment_id=attachment.pk,

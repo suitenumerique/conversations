@@ -108,6 +108,22 @@ def test_upload_ended_by_member_is_forbidden(api_client):
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
+def test_cancel_upload_by_member_is_forbidden(api_client):
+    """A member cannot cancel an upload."""
+    project, member = _project_with(ProjectRoleChoices.MEMBER)
+    attachment = ChatProjectAttachmentFactory(
+        project=project, uploaded_by=project.owner, upload_state=AttachmentStatus.PENDING
+    )
+    api_client.force_login(member)
+
+    response = api_client.post(
+        f"/api/v1.0/projects/{project.pk}/attachments/{attachment.pk}/cancel-upload/"
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert ChatConversationAttachment.objects.filter(pk=attachment.pk).exists()
+
+
 def test_reindex_by_member_is_forbidden(api_client):
     """A member cannot retry a failed indexing."""
     project, member = _project_with(ProjectRoleChoices.MEMBER)
