@@ -28,6 +28,8 @@ and this project adheres to
 - ⬆️(front) move to the La Suite ui-components library
 - ➖(front) use icons from La Suite instead of Material Symbols
 - 💄(front) markdown css enhancement
+- ⚡️(front) shiki: highlight
+  code as it streams, with all languages, code-splitted
 - 🔧(back) require DJANGO_EMAIL_URL_APP unless project sharing is disabled
 - 💄(back) adopt the La Suite email layout
 - 🔧(back) name the instance in emails with DJANGO_EMAIL_APP_NAME

@@ -23,7 +23,6 @@
     "@gouvfr-lasuite/ui-components": "2.0.1",
     "@gouvfr-lasuite/ui-tokens": "3.2.1",
     "@sentry/react": "10.75.0",
-    "@shikijs/rehype": "^4.6.0",
     "@tanstack/react-query": "5.108.3",
     "ai": "5.0.238",
     "chart.js": "4.6.1",
