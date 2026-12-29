@@ -1,33 +1,42 @@
 import { createHighlighterCore } from 'shiki/core';
 import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
-import langBash from 'shiki/langs/bash.mjs';
-import langCss from 'shiki/langs/css.mjs';
-import langHtml from 'shiki/langs/html.mjs';
-import langJavascript from 'shiki/langs/javascript.mjs';
-import langJson from 'shiki/langs/json.mjs';
-import langMarkdown from 'shiki/langs/markdown.mjs';
-import langPython from 'shiki/langs/python.mjs';
-import langSql from 'shiki/langs/sql.mjs';
-import langTypescript from 'shiki/langs/typescript.mjs';
-import langYaml from 'shiki/langs/yaml.mjs';
-import themeDimmed from 'shiki/themes/ayu-dark.mjs';
+import { type BundledLanguage, bundledLanguages } from 'shiki/langs';
+import wasmUrl from 'shiki/onig.wasm?url';
+import themeDark from 'shiki/themes/ayu-dark.mjs';
 import themeLight from 'shiki/themes/ayu-light.mjs';
 
-export const getHighlighter = () =>
-  createHighlighterCore({
-    themes: [themeDimmed, themeLight],
-    langs: [
-      langJavascript,
-      langTypescript,
-      langPython,
-      langBash,
-      langJson,
-      langHtml,
-      langCss,
-      langSql,
-      langYaml,
-      langMarkdown,
-    ],
+// WebAssembly runs the big grammars (C++…) several times faster. Workstations
+// that disable it get the JavaScript engine, where `forgiving` skips the few
+// patterns older browsers cannot run.
+const createEngine = async () => {
+  try {
+    return await createOnigurumaEngine(
+      fetch(wasmUrl).then((response) => response.arrayBuffer()),
+    );
+  } catch {
+    const { createJavaScriptRegexEngine } =
+      await import('shiki/engine/javascript');
+    return createJavaScriptRegexEngine({ forgiving: true });
+  }
+};
 
-    engine: createOnigurumaEngine(import('shiki/wasm')),
-  });
+// Imported only when a message first shows a code block.
+const highlighterPromise = createHighlighterCore({
+  themes: [themeDark, themeLight],
+  langs: [],
+  engine: createEngine(),
+});
+
+const isBundled = (lang: string): lang is BundledLanguage =>
+  Object.hasOwn(bundledLanguages, lang);
+
+// Each grammar is a chunk of its own, downloaded the first time a block uses
+// it. Resolves to null for a language Shiki does not know.
+export const loadLanguage = async (lang: string) => {
+  if (!isBundled(lang)) {
+    return null;
+  }
+  const highlighter = await highlighterPromise;
+  await highlighter.loadLanguage(bundledLanguages[lang]);
+  return highlighter;
+};

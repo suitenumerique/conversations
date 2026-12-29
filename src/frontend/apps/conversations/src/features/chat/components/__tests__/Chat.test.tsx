@@ -57,10 +57,6 @@ vi.mock('react-i18next', () => ({
 vi.mock('react-markdown', () => ({
   default: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock('@shikijs/rehype/core', () => ({ default: () => {} }));
-vi.mock('../../utils/shiki', () => ({
-  getHighlighter: () => Promise.resolve({}),
-}));
 vi.mock('rehype-katex', () => ({ default: () => {} }));
 vi.mock('remark-gfm', () => ({ default: () => {} }));
 vi.mock('remark-math', () => ({ default: () => {} }));

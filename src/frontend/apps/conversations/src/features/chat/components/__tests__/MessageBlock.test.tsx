@@ -18,10 +18,6 @@ vi.mock('react-markdown', () => ({
 }));
 
 // Mock rehype/remark plugins
-vi.mock('@shikijs/rehype/core', () => ({ default: () => {} }));
-vi.mock('../../utils/shiki', () => ({
-  getHighlighter: () => Promise.resolve({}),
-}));
 vi.mock('rehype-katex', () => ({ default: () => {} }));
 vi.mock('remark-gfm', () => ({ default: () => {} }));
 vi.mock('remark-math', () => ({ default: () => {} }));
