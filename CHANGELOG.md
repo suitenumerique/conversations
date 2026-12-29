@@ -64,6 +64,7 @@ and this project adheres to
 - 🐛(back) merge repeated separators when exporting to Docs
 - 🐛(back) delete decks and files with their conversation on every delete path
 - 👷(ci) rebuild the mail templates when their sources change
+- 🚸(front) show the message and the upload progress while files upload
 
 ## [0.0.32] - 2026-12-14
 

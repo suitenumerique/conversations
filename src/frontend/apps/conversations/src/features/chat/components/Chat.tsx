@@ -5,6 +5,7 @@ import {
   FileUIPart,
   SourceUrlUIPart,
   UIMessage,
+  generateId,
   getToolName,
   isToolUIPart,
 } from 'ai';
@@ -99,8 +100,7 @@ const imagesBannerStorageKey = (conversationId: string) =>
 const joinDrafts = (...texts: (string | undefined)[]) =>
   texts.filter((text) => text?.trim()).join('\n\n');
 
-// The files of a sent message stay in the composer for a moment after the
-// send: the same file in both lists is kept once.
+// The same file in several lists is kept once.
 const mergeFiles = (
   ...lists: (FileList | null | undefined)[]
 ): FileList | null => {
@@ -112,6 +112,24 @@ const mergeFiles = (
   files.forEach((file) => dataTransfer.items.add(file));
   return dataTransfer.files;
 };
+
+const toUserMessage = (
+  text: string,
+  attachments: Attachment[],
+  id = generateId(),
+): UIMessage => ({
+  id,
+  role: 'user',
+  parts: [
+    ...attachments.map<FileUIPart>((attachment) => ({
+      type: 'file',
+      url: attachment.url,
+      mediaType: attachment.contentType ?? 'application/octet-stream',
+      filename: attachment.name,
+    })),
+    { type: 'text', text },
+  ],
+});
 
 // Define Attachment type locally (mirroring backend structure)
 export interface Attachment {
@@ -197,6 +215,14 @@ export const Chat = ({
   const navigate = useNavigate();
   const [files, setFiles] = useState<FileList | null>(null);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  // Share of the files already uploaded, all together, from 0 to 100.
+  const [uploadProgress, setUploadProgress] = useState(0);
+  // The message whose files are being uploaded. It is only sent afterwards,
+  // but shown right away: a large file takes several seconds.
+  const [uploadingMessage, setUploadingMessage] = useState<{
+    conversationId: string;
+    message: UIMessage;
+  } | null>(null);
   // Project of an already-loaded conversation (new chats use pendingProjectId).
   const [conversationProjectId, setConversationProjectId] = useState<
     string | null
@@ -280,9 +306,6 @@ export const Chat = ({
   // carries the whole list: it is taken off at the next send, or the next
   // message would be refused with it.
   const dropRefusedMessageRef = useRef(false);
-  // The files of a sent message are cleared shortly after the send; a refused
-  // send gives them back, and that clearing must not take them away again.
-  const filesCleanupTimeoutRef = useRef<number | null>(null);
   // Whether anything has been sent into the conversation currently loaded. Once
   // it has, the client is authoritative and a fetched snapshot must not replace
   // it. Reset when the conversation changes, below.
@@ -428,10 +451,6 @@ export const Chat = ({
       lastSubmissionRef.current
     ) {
       const { input: lastInput, files: lastFiles } = lastSubmissionRef.current;
-      if (filesCleanupTimeoutRef.current !== null) {
-        window.clearTimeout(filesCleanupTimeoutRef.current);
-        filesCleanupTimeoutRef.current = null;
-      }
       setInput(lastInput);
       setFiles(lastFiles);
       dropRefusedMessageRef.current = true;
@@ -508,6 +527,17 @@ export const Chat = ({
     onImagesSkipped,
     onConnectorUnavailable,
   });
+
+  // Once sent, the message is in the list under the same id.
+  const displayedMessages = useMemo(
+    () =>
+      uploadingMessage &&
+      uploadingMessage.conversationId === conversationId &&
+      !messages.some(({ id }) => id === uploadingMessage.message.id)
+        ? [...messages, uploadingMessage.message]
+        : messages,
+    [messages, uploadingMessage, conversationId],
+  );
 
   const stopGeneration = useCallback(async () => {
     await stopChat();
@@ -658,7 +688,7 @@ export const Chat = ({
 
   // Calculer la hauteur pour le message de streaming
   const calculateStreamingHeight = useCallback(() => {
-    if (messages.length <= 2) {
+    if (displayedMessages.length <= 2) {
       return;
     }
 
@@ -666,7 +696,9 @@ export const Chat = ({
       const container = chatContainerRef.current;
       const containerHeight = container.clientHeight;
 
-      const userMessages = messages.filter((msg) => msg.role === 'user');
+      const userMessages = displayedMessages.filter(
+        (msg) => msg.role === 'user',
+      );
       const lastUserMessage = userMessages[userMessages.length - 1];
 
       if (lastUserMessage) {
@@ -690,7 +722,7 @@ export const Chat = ({
         }
       }
     }
-  }, [messages]);
+  }, [displayedMessages]);
 
   const lastResumeErrorMessageIdRef = useRef<string | null>(null);
 
@@ -779,7 +811,7 @@ export const Chat = ({
       return;
     }
 
-    const userMessages = messages.filter((msg) => msg.role === 'user');
+    const userMessages = displayedMessages.filter((msg) => msg.role === 'user');
     const lastUserMessage = userMessages[userMessages.length - 1];
 
     if (
@@ -791,22 +823,27 @@ export const Chat = ({
       }
       lastUserMessageIdRef.current = lastUserMessage.id;
     }
-  }, [messages, status]);
+  }, [displayedMessages, status]);
 
   useLayoutEffect(() => {
-    if (status === 'submitted' || status === 'streaming') {
+    if (isUploadingFiles || status === 'submitted' || status === 'streaming') {
       calculateStreamingHeight();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [status, isUploadingFiles]);
 
   // Scroller vers la question au moment du submit
   useEffect(() => {
-    if (status !== 'submitted' || !chatContainerRef.current) {
+    if (
+      (!isUploadingFiles && status !== 'submitted') ||
+      !chatContainerRef.current
+    ) {
       return;
     }
 
-    const lastUserMessage = messages.filter((msg) => msg.role === 'user').pop();
+    const lastUserMessage = displayedMessages.findLast(
+      (msg) => msg.role === 'user',
+    );
     if (!lastUserMessage) {
       return;
     }
@@ -826,7 +863,7 @@ export const Chat = ({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [status, isUploadingFiles]);
 
   // Scroll to bottom when conversation_resume tool appears so the illustration is fully visible
   useEffect(() => {
@@ -1091,7 +1128,7 @@ export const Chat = ({
 
   // An open conversation keeps its layout while its messages load: the welcome
   // screen in between moved the input to the middle and back.
-  const isNewChat = !initialConversationId && messages.length === 0;
+  const isNewChat = !initialConversationId && displayedMessages.length === 0;
 
   // Before the paint: a frame drawn first shows the top of the conversation.
   useLayoutEffect(() => {
@@ -1122,27 +1159,100 @@ export const Chat = ({
     return !!project?.llm_instructions?.trim();
   }, [pendingProjectId, queryClient]);
 
-  const toFileParts = (attachments: Attachment[]): FileUIPart[] =>
-    attachments.map((attachment) => ({
-      type: 'file',
-      url: attachment.url,
-      mediaType: attachment.contentType ?? 'application/octet-stream',
-      filename: attachment.name,
-    }));
-
-  const send = (text: string, attachments: Attachment[]) => {
-    hasSentRef.current = true;
-    if (dropRefusedMessageRef.current) {
-      dropRefusedMessageRef.current = false;
-      setMessages((current) => {
-        const lastUserIndex = current.findLastIndex(
-          (msg) => msg.role === 'user',
-        );
-        return lastUserIndex === -1 ? current : current.slice(0, lastUserIndex);
-      });
+  const dropRefusedMessage = () => {
+    if (!dropRefusedMessageRef.current) {
+      return;
     }
-    void sendMessage({ text, files: toFileParts(attachments) });
+    dropRefusedMessageRef.current = false;
+    setMessages((current) => {
+      const lastUserIndex = current.findLastIndex((msg) => msg.role === 'user');
+      return lastUserIndex === -1 ? current : current.slice(0, lastUserIndex);
+    });
+  };
+
+  const send = (message: UIMessage) => {
+    // The user may have opened another conversation during the upload: the
+    // message still goes to its own, and the one on screen is left alone.
+    if (activeConversationIdRef.current !== conversationId) {
+      void sendMessage(message);
+      return;
+    }
+    hasSentRef.current = true;
+    dropRefusedMessage();
+    void sendMessage(message);
     setInput('');
+  };
+
+  // Uploads the files of a message, shown meanwhile as if it was sent. Returns
+  // null when an upload failed: the message is then back in the composer.
+  const uploadAttachments = async (
+    filesToUpload: File[],
+    messageId: string,
+    targetConversationId: string,
+  ): Promise<Attachment[] | null> => {
+    const describe = (file: File, url: string): Attachment => ({
+      name: file.name,
+      contentType: getUploadContentType(file),
+      url,
+    });
+    const totalSize = filesToUpload.reduce((sum, { size }) => sum + size, 0);
+    const percents = filesToUpload.map(() => 0);
+    // A failed file does not stop the others: what they still report must not
+    // reach the progress of the next send.
+    let isOver = false;
+    const onFileProgress = (index: number, percent: number) => {
+      if (isOver) {
+        return;
+      }
+      percents[index] = percent;
+      const done = filesToUpload.reduce(
+        (sum, { size }, i) => sum + size * percents[i],
+        0,
+      );
+      setUploadProgress(totalSize > 0 ? Math.floor(done / totalSize) : percent);
+    };
+
+    dropRefusedMessage();
+    setUploadProgress(0);
+    setIsUploadingFiles(true);
+    setUploadingMessage({
+      conversationId: targetConversationId,
+      message: toUserMessage(
+        input,
+        filesToUpload.map((file) => describe(file, '')),
+        messageId,
+      ),
+    });
+    // Only what is being sent: a retry leaves the user's own draft there.
+    setInput((current) => (current === input ? '' : current));
+    setFiles((current) => (current === files ? null : current));
+
+    try {
+      return await Promise.all(
+        filesToUpload.map(async (file, index) =>
+          describe(
+            file,
+            await uploadFile(file, (percent) => onFileProgress(index, percent)),
+          ),
+        ),
+      );
+    } catch (error) {
+      console.error('File upload error:', error);
+      setUploadingMessage(null);
+      // Not into the composer of a conversation opened since.
+      if (activeConversationIdRef.current === targetConversationId) {
+        setInput((current) => joinDrafts(input, current));
+        setFiles((current) => mergeFiles(files, current));
+      }
+      setChatErrorModal({
+        title: t('Upload Error'),
+        message: <Text>{t('Failed to upload files. Please try again.')}</Text>,
+      });
+      return null;
+    } finally {
+      isOver = true;
+      setIsUploadingFiles(false);
+    }
   };
 
   // Custom submit to include attachments and handle chat creation
@@ -1177,32 +1287,18 @@ export const Chat = ({
     }
 
     // Upload files to server and get URLs
+    const messageId = generateId();
     let attachments: Attachment[] = [];
     if (files && files.length > 0 && conversationId) {
-      try {
-        setIsUploadingFiles(true);
-        const uploadPromises = Array.from(files).map(async (file) => {
-          const url = await uploadFile(file);
-
-          return {
-            name: file.name,
-            contentType: getUploadContentType(file),
-            url: url,
-          };
-        });
-        attachments = await Promise.all(uploadPromises);
-        setIsUploadingFiles(false);
-      } catch (error) {
-        setIsUploadingFiles(false);
-        console.error('File upload error:', error);
-        setChatErrorModal({
-          title: t('Upload Error'),
-          message: (
-            <Text>{t('Failed to upload files. Please try again.')}</Text>
-          ),
-        });
+      const uploaded = await uploadAttachments(
+        Array.from(files),
+        messageId,
+        conversationId,
+      );
+      if (!uploaded) {
         return;
       }
+      attachments = uploaded;
     }
 
     if (!conversationId) {
@@ -1233,8 +1329,10 @@ export const Chat = ({
             setTimeout(() => {
               if (pendingFirstMessage) {
                 send(
-                  pendingFirstMessage.input,
-                  pendingFirstMessage.attachments ?? [],
+                  toUserMessage(
+                    pendingFirstMessage.input,
+                    pendingFirstMessage.attachments ?? [],
+                  ),
                 );
                 setFiles(null);
                 if (fileInputRef.current) {
@@ -1276,15 +1374,8 @@ export const Chat = ({
     setChatErrorType('generic');
     lastSubmissionRef.current = { input, files };
 
-    send(input, attachments);
-    // Attendre un peu avant de vider les fichiers pour s'assurer qu'ils sont traités
-    filesCleanupTimeoutRef.current = window.setTimeout(() => {
-      filesCleanupTimeoutRef.current = null;
-      setFiles(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }, 100);
+    send(toUserMessage(input, attachments, messageId));
+    setUploadingMessage(null);
   };
 
   return (
@@ -1315,9 +1406,9 @@ export const Chat = ({
           max-height: ${isNewChat ? '0' : 'calc(100vh - 75px)'};
         `}
       >
-        {messages.length > 0 && (
+        {displayedMessages.length > 0 && (
           <MessageList
-            messages={messages}
+            messages={displayedMessages}
             isAprilFoolsActive={aprilFools.isActive}
             aprilFoolsText={aprilFools.displayedText}
             streamingMessageHeight={streamingMessageHeight}
@@ -1353,7 +1444,11 @@ export const Chat = ({
             <Loader />
             <Text $theme="neutral" $variation="tertiary" $size="md">
               {(() => {
-                if (isUploadingFiles) return t('Uploading files...');
+                // Uploaded files are still checked by the backend.
+                if (isUploadingFiles)
+                  return uploadProgress < 100
+                    ? `${t('Uploading files...')} ${uploadProgress}%`
+                    : t('Checking files...');
                 if (isReadingInstructions)
                   return t('Reading project instructions...');
                 return t('Thinking...');
@@ -1388,7 +1483,7 @@ export const Chat = ({
           <ImageProcessingUnavailableBanner onDismiss={dismissImagesBanner} />
         )}
         <InputChat
-          messagesLength={messages.length}
+          messagesLength={displayedMessages.length}
           isNewChat={isNewChat}
           input={input}
           handleInputChange={handleInputChange}

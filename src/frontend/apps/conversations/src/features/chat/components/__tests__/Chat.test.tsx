@@ -5,7 +5,14 @@ import { deserialize, serialize } from 'node:v8';
 
 import { CunninghamProvider } from '@gouvfr-lasuite/ui-components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
@@ -97,9 +104,10 @@ vi.mock('@/features/attachments/api/useProjectAttachments', () => ({
 vi.mock('@/features/attachments/api/useReindexProjectAttachment', () => ({
   useReindexProjectAttachment: () => ({ mutate: vi.fn(), isPending: false }),
 }));
+const uploadFileMock = vi.hoisted(() => vi.fn());
 vi.mock('@/features/attachments/hooks/useUploadFile', () => ({
   useUploadFile: () => ({
-    uploadFile: vi.fn(),
+    uploadFile: uploadFileMock,
     isErrorAttachment: false,
     errorAttachment: undefined,
   }),
@@ -231,6 +239,33 @@ const askTooLarge = async (text: string) => {
     await ask(text);
   });
   await screen.findByText(TOO_LONG_NOTICE);
+};
+
+// What jsdom lacks to attach a file in the composer.
+const stubFileAPIs = () => {
+  // jsdom has no DataTransfer, which the composer builds its FileList with.
+  vi.stubGlobal(
+    'DataTransfer',
+    class {
+      private list: File[] = [];
+      items = { add: (file: File) => this.list.push(file) };
+      get files() {
+        return this.list;
+      }
+    },
+  );
+  // Nor object URLs, which the attachment preview asks for.
+  const createObjectURL = vi
+    .spyOn(URL, 'createObjectURL')
+    .mockReturnValue('blob:notes');
+  const revokeObjectURL = vi
+    .spyOn(URL, 'revokeObjectURL')
+    .mockImplementation(() => {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
 };
 
 describe('a turn that runs without us', () => {
@@ -529,29 +564,7 @@ describe('Chat message ownership', () => {
   it('keeps the files of a message refused as too large', async () => {
     // The files are cleared shortly after a send; a refusal arriving first
     // gives them back, and that clearing used to take them away again.
-    // jsdom has no DataTransfer, which the composer builds its FileList with.
-    vi.stubGlobal(
-      'DataTransfer',
-      class {
-        private list: File[] = [];
-        items = { add: (file: File) => this.list.push(file) };
-        get files() {
-          return this.list;
-        }
-      },
-    );
-    // Nor object URLs, which the attachment preview asks for.
-    const createObjectURL = vi
-      .spyOn(URL, 'createObjectURL')
-      .mockReturnValue('blob:notes');
-    const revokeObjectURL = vi
-      .spyOn(URL, 'revokeObjectURL')
-      .mockImplementation(() => {});
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-      createObjectURL.mockRestore();
-      revokeObjectURL.mockRestore();
-    });
+    stubFileAPIs();
     await renderHistory();
 
     await userEvent.upload(
@@ -632,6 +645,186 @@ describe('Chat message ownership', () => {
         'Assistant IA replied: An answer.',
       ]),
     );
+  });
+});
+
+describe('sending a message with files', () => {
+  // An upload the test drives: how far it is, then how it ends.
+  let progress: (percent: number) => void;
+  let finishUpload: (url: string) => void;
+  let failUpload: (error: Error) => void;
+
+  const composer = () => screen.getByRole('textbox').closest('form')!;
+
+  const askWithFile = async () => {
+    await userEvent.upload(
+      screen.getByTestId('chat-file-input'),
+      new File(['some notes'], 'notes.txt', { type: 'text/plain' }),
+    );
+    await within(composer()).findByText('notes.txt');
+    await ask('Sum this up');
+    await waitFor(() => expect(uploadFileMock).toHaveBeenCalledTimes(1));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePendingChatStore.setState({ input: '', files: null });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(ANSWER_STREAM) }));
+    stubFileAPIs();
+    uploadFileMock.mockImplementation(
+      (_file: File, onProgress?: (percent: number) => void) => {
+        progress = (percent) => onProgress?.(percent);
+        return new Promise<string>((resolve, reject) => {
+          finishUpload = resolve;
+          failUpload = reject;
+        });
+      },
+    );
+  });
+
+  afterEach(() => {
+    uploadFileMock.mockReset();
+  });
+
+  it('shows the message and how far the upload is before it is sent', async () => {
+    await renderHistory();
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo');
+    onTestFinished(() => scrollTo.mockRestore());
+
+    await askWithFile();
+
+    expect(messageTexts()).toHaveLength(3);
+    expect(messageTexts()[2]).toContain('notes.txt');
+    expect(messageTexts()[2]).toContain('Sum this up');
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(within(composer()).queryByText('notes.txt')).toBeNull();
+    // Brought into view now, not once the upload is over.
+    await waitFor(() =>
+      expect(scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'smooth' }),
+      ),
+    );
+    expect(chatPostCount(fetchAPIMock)).toBe(0);
+
+    act(() => progress(45));
+    expect(screen.getByText('Uploading files... 45%')).toBeInTheDocument();
+    act(() => progress(100));
+    expect(screen.getByText('Checking files...')).toBeInTheDocument();
+  });
+
+  it('sends the message once uploaded, without showing it twice', async () => {
+    await renderHistory();
+    await askWithFile();
+    const bubble = [...document.querySelectorAll('[data-message-id]')].at(-1);
+
+    await act(async () => finishUpload('/media-key/notes.txt'));
+
+    await waitFor(() => expect(messageTexts()).toHaveLength(4));
+    await waitFor(() =>
+      expect(messageTexts()[3]).toBe('Assistant IA replied: An answer.'),
+    );
+    // The same element all along: a remount would make it flash.
+    expect(document.querySelectorAll('[data-message-id]')[2]).toBe(bubble);
+    expect(chatPostCount(fetchAPIMock)).toBe(1);
+    const post = fetchAPIMock.mock.calls.find((call) =>
+      String(call[0]).includes('/conversation/'),
+    )!;
+    expect(
+      (
+        JSON.parse((post[1] as RequestInit).body as string) as {
+          message: unknown;
+        }
+      ).message,
+    ).toMatchObject({
+      role: 'user',
+      parts: [
+        { type: 'file', url: '/media-key/notes.txt', filename: 'notes.txt' },
+        { type: 'text', text: 'Sum this up' },
+      ],
+    });
+  });
+
+  it('gives the message and its files back when the upload fails', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    onTestFinished(() => consoleError.mockRestore());
+    await renderHistory();
+    await askWithFile();
+
+    await act(async () => failUpload(new Error('boom')));
+
+    await screen.findByText('Failed to upload files. Please try again.');
+    expect(messageTexts()).toEqual(HISTORY_TEXTS);
+    // Not by role: the error modal hides the page from the accessibility tree.
+    const textarea = document.querySelector('textarea')!;
+    expect(textarea).toHaveValue('Sum this up');
+    expect(
+      within(textarea.closest('form')!).getByText('notes.txt'),
+    ).toBeInTheDocument();
+    expect(chatPostCount(fetchAPIMock)).toBe(0);
+  });
+
+  it('ignores the progress of an upload left over from a failed send', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    onTestFinished(() => consoleError.mockRestore());
+    await renderHistory();
+    await askWithFile();
+    // One file failing does not stop the others: they keep reporting.
+    const leftoverProgress = progress;
+    await act(async () => failUpload(new Error('boom')));
+    await screen.findByText('Failed to upload files. Please try again.');
+
+    await act(async () => {
+      fireEvent.submit(document.querySelector('textarea')!.closest('form')!);
+    });
+    await waitFor(() => expect(uploadFileMock).toHaveBeenCalledTimes(2));
+    act(() => progress(9));
+    act(() => leftoverProgress(100));
+
+    expect(screen.getByText('Uploading files... 9%')).toBeInTheDocument();
+  });
+
+  it('leaves the conversation opened during the upload alone', async () => {
+    getConversationMock.mockResolvedValue({ messages: HISTORY });
+    const { rerender } = render(chatTree('conv-1'));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+    await askWithFile();
+
+    let resolveHistory: (value: { messages: typeof HISTORY }) => void;
+    getConversationMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveHistory = resolve;
+      }),
+    );
+    rerender(chatTree('conv-2'));
+    await waitFor(() => expect(messageTexts()).toEqual([]));
+    await userEvent.upload(
+      screen.getByTestId('chat-file-input'),
+      new File(['a draft'], 'draft.txt', { type: 'text/plain' }),
+    );
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'A draft' },
+    });
+
+    await act(async () => finishUpload('/media-key/notes.txt'));
+    // Long enough for anything the send would still clear afterwards.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    const posts = fetchAPIMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes('/conversation/'));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain('chats/conv-1/');
+    expect(screen.getByRole('textbox')).toHaveValue('A draft');
+    expect(within(composer()).getByText('draft.txt')).toBeInTheDocument();
+
+    await act(async () => resolveHistory({ messages: HISTORY }));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
   });
 });
 
