@@ -100,8 +100,7 @@ const imagesBannerStorageKey = (conversationId: string) =>
 const joinDrafts = (...texts: (string | undefined)[]) =>
   texts.filter((text) => text?.trim()).join('\n\n');
 
-// The files of a sent message stay in the composer for a moment after the
-// send: the same file in both lists is kept once.
+// The same file in several lists is kept once.
 const mergeFiles = (
   ...lists: (FileList | null | undefined)[]
 ): FileList | null => {
@@ -304,9 +303,6 @@ export const Chat = ({
   // carries the whole list: it is taken off at the next send, or the next
   // message would be refused with it.
   const dropRefusedMessageRef = useRef(false);
-  // The files of a sent message are cleared shortly after the send; a refused
-  // send gives them back, and that clearing must not take them away again.
-  const filesCleanupTimeoutRef = useRef<number | null>(null);
   // Whether anything has been sent into the conversation currently loaded. Once
   // it has, the client is authoritative and a fetched snapshot must not replace
   // it. Reset when the conversation changes, below.
@@ -452,10 +448,6 @@ export const Chat = ({
       lastSubmissionRef.current
     ) {
       const { input: lastInput, files: lastFiles } = lastSubmissionRef.current;
-      if (filesCleanupTimeoutRef.current !== null) {
-        window.clearTimeout(filesCleanupTimeoutRef.current);
-        filesCleanupTimeoutRef.current = null;
-      }
       setInput(lastInput);
       setFiles(lastFiles);
       dropRefusedMessageRef.current = true;
@@ -846,9 +838,9 @@ export const Chat = ({
       return;
     }
 
-    const lastUserMessage = displayedMessages
-      .filter((msg) => msg.role === 'user')
-      .pop();
+    const lastUserMessage = displayedMessages.findLast(
+      (msg) => msg.role === 'user',
+    );
     if (!lastUserMessage) {
       return;
     }
@@ -1144,6 +1136,12 @@ export const Chat = ({
   };
 
   const send = (message: UIMessage) => {
+    // The user may have opened another conversation during the upload: the
+    // message still goes to its own, and the one on screen is left alone.
+    if (activeConversationIdRef.current !== conversationId) {
+      void sendMessage(message);
+      return;
+    }
     hasSentRef.current = true;
     dropRefusedMessage();
     void sendMessage(message);
@@ -1164,7 +1162,13 @@ export const Chat = ({
     });
     const totalSize = filesToUpload.reduce((sum, { size }) => sum + size, 0);
     const percents = filesToUpload.map(() => 0);
+    // A failed file does not stop the others: what they still report must not
+    // reach the progress of the next send.
+    let isOver = false;
     const onFileProgress = (index: number, percent: number) => {
+      if (isOver) {
+        return;
+      }
       percents[index] = percent;
       const done = filesToUpload.reduce(
         (sum, { size }, i) => sum + size * percents[i],
@@ -1211,6 +1215,7 @@ export const Chat = ({
       });
       return null;
     } finally {
+      isOver = true;
       setIsUploadingFiles(false);
     }
   };
@@ -1336,14 +1341,6 @@ export const Chat = ({
 
     send(toUserMessage(input, attachments, messageId));
     setUploadingMessage(null);
-    // Attendre un peu avant de vider les fichiers pour s'assurer qu'ils sont traités
-    filesCleanupTimeoutRef.current = window.setTimeout(() => {
-      filesCleanupTimeoutRef.current = null;
-      setFiles(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }, 100);
   };
 
   return (

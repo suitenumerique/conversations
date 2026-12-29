@@ -5,7 +5,14 @@ import { deserialize, serialize } from 'node:v8';
 
 import { CunninghamProvider } from '@gouvfr-lasuite/ui-components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
@@ -751,6 +758,68 @@ describe('sending a message with files', () => {
       within(textarea.closest('form')!).getByText('notes.txt'),
     ).toBeInTheDocument();
     expect(chatPostCount(fetchAPIMock)).toBe(0);
+  });
+
+  it('ignores the progress of an upload left over from a failed send', async () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    onTestFinished(() => consoleError.mockRestore());
+    await renderHistory();
+    await askWithFile();
+    // One file failing does not stop the others: they keep reporting.
+    const leftoverProgress = progress;
+    await act(async () => failUpload(new Error('boom')));
+    await screen.findByText('Failed to upload files. Please try again.');
+
+    await act(async () => {
+      fireEvent.submit(document.querySelector('textarea')!.closest('form')!);
+    });
+    await waitFor(() => expect(uploadFileMock).toHaveBeenCalledTimes(2));
+    act(() => progress(9));
+    act(() => leftoverProgress(100));
+
+    expect(screen.getByText('Uploading files... 9%')).toBeInTheDocument();
+  });
+
+  it('leaves the conversation opened during the upload alone', async () => {
+    getConversationMock.mockResolvedValue({ messages: HISTORY });
+    const { rerender } = render(chatTree('conv-1'));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+    await askWithFile();
+
+    let resolveHistory: (value: { messages: typeof HISTORY }) => void;
+    getConversationMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveHistory = resolve;
+      }),
+    );
+    rerender(chatTree('conv-2'));
+    await waitFor(() => expect(messageTexts()).toEqual([]));
+    await userEvent.upload(
+      screen.getByTestId('chat-file-input'),
+      new File(['a draft'], 'draft.txt', { type: 'text/plain' }),
+    );
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'A draft' },
+    });
+
+    await act(async () => finishUpload('/media-key/notes.txt'));
+    // Long enough for anything the send would still clear afterwards.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    const posts = fetchAPIMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes('/conversation/'));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain('chats/conv-1/');
+    expect(screen.getByRole('textbox')).toHaveValue('A draft');
+    expect(within(composer()).getByText('draft.txt')).toBeInTheDocument();
+
+    await act(async () => resolveHistory({ messages: HISTORY }));
+    await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
   });
 });
 
