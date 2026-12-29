@@ -235,10 +235,21 @@ class LLModelSerializer(serializers.Serializer):  # pylint: disable=abstract-met
         default=False,
     )
 
+    # A boolean only: the search engine behind it must not be exposed.
+    supports_web_search = serializers.SerializerMethodField(
+        help_text="Whether the model has a web search backend.",
+    )
+
     # Computed field to indicate if the model is the default model
     is_default = serializers.SerializerMethodField(
         help_text="Indicates if the model is the default model.",
     )
+
+    @staticmethod
+    @extend_schema_field(serializers.BooleanField)
+    def get_supports_web_search(obj) -> bool:
+        """Check if the model has a web search backend."""
+        return bool(obj.web_search)
 
     @staticmethod
     @extend_schema_field(serializers.BooleanField)
@@ -404,10 +415,19 @@ class ChatConversationRetrieveSerializer(ChatConversationSerializer):
             " than call it lost."
         ),
     )
+    supports_web_search = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the conversation's pinned model has a web search backend. Null until the"
+            " first message pins a model: the one selected by the user applies until then."
+        ),
+    )
 
     class Meta(ChatConversationSerializer.Meta):  # pylint: disable=missing-class-docstring
-        fields = ChatConversationSerializer.Meta.fields + ["is_streaming"]
-        read_only_fields = ChatConversationSerializer.Meta.read_only_fields + ["is_streaming"]
+        fields = ChatConversationSerializer.Meta.fields + ["is_streaming", "supports_web_search"]
+        read_only_fields = ChatConversationSerializer.Meta.read_only_fields + [
+            "is_streaming",
+            "supports_web_search",
+        ]
 
     @staticmethod
     def _chunks(obj):
@@ -432,6 +452,15 @@ class ChatConversationRetrieveSerializer(ChatConversationSerializer):
     def get_is_streaming(self, obj) -> bool:
         """True while a turn keeps appending chunks for this conversation."""
         return stream_chunks.is_live(self._chunks(obj))
+
+    @staticmethod
+    @extend_schema_field(serializers.BooleanField(allow_null=True))
+    def get_supports_web_search(obj) -> bool | None:
+        """Check if the pinned model has a web search backend, None if not pinned yet."""
+        if not obj.model_hrid:
+            return None
+        model_config = settings.LLM_CONFIGURATIONS.get(obj.model_hrid)
+        return bool(model_config and model_config.web_search)
 
 
 class ChatConversationListSerializer(serializers.ModelSerializer):

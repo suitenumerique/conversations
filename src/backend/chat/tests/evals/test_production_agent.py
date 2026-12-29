@@ -87,6 +87,7 @@ def test_self_documentation_eval_uses_production_wiring():
     conversation = ChatConversationFactory(owner=user)
     reference = AIAgentService(conversation, user=user, model_hrid="default-model")
     reference._setup_self_documentation_tool()
+    reference._setup_web_search_tool()
 
     assert SELF_DOCUMENTATION_SYSTEM_PROMPT in _instruction_texts(agent)
     assert _instruction_texts(agent) == _instruction_texts(reference.conversation_agent)

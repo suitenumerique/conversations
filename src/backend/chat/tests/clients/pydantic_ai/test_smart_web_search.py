@@ -5,9 +5,16 @@
 import pytest
 from pydantic_ai.models.test import TestModel
 
+from core.feature_flags.flags import FeatureToggle
+
 from chat.clients.pydantic_ai import AIAgentService
 from chat.factories import ChatConversationFactory, UserFactory
 from chat.llm_configuration import LLModel, LLMProvider
+from chat.tools.descriptions import (
+    WEB_SEARCH_OFF_PROMPT,
+    WEB_SEARCH_ON_PROMPT,
+    WEB_SEARCH_UNAVAILABLE_PROMPT,
+)
 
 pytestmark = pytest.mark.django_db()
 
@@ -98,3 +105,56 @@ def test_force_websearch_overrides_smart_search_disabled(_llm_config_with_websea
     with service.conversation_agent.override(model=TestModel(), deps=service._context_deps):
         response = service.conversation_agent.run_sync("Search the web for something.")
         assert "web_search" in response.output
+
+
+@pytest.mark.parametrize(
+    ("smart_search", "force_web_search", "expected"),
+    [
+        (False, False, WEB_SEARCH_OFF_PROMPT),
+        (True, False, WEB_SEARCH_ON_PROMPT),
+        (False, True, WEB_SEARCH_ON_PROMPT),
+    ],
+)
+def test_web_search_status_is_given_to_the_model(
+    _llm_config_with_websearch, smart_search, force_web_search, expected
+):
+    """The model is told the status of the current message, which may have just changed."""
+    user = UserFactory(allow_smart_web_search=smart_search)
+    service = AIAgentService(ChatConversationFactory(owner=user), user=user)
+    service._setup_web_search_tool()
+    service._setup_web_search(force_web_search)
+
+    with service.conversation_agent.override(
+        model=TestModel(call_tools=[]), deps=service._context_deps
+    ):
+        response = service.conversation_agent.run_sync("Do you have web access?")
+
+    instructions = response.all_messages()[0].instructions
+    assert expected in instructions
+
+
+@pytest.mark.parametrize("force_web_search", [False, True])
+@pytest.mark.parametrize("missing", ["backend", "feature"])
+def test_web_search_unavailable_is_given_to_the_model(
+    _llm_config_with_websearch, settings, feature_flags, missing, force_web_search
+):
+    """Without a search backend or the feature, no user setting can turn web search on."""
+    if missing == "backend":
+        settings.LLM_CONFIGURATIONS["default-model"].web_search = None
+    else:
+        feature_flags.web_search = FeatureToggle.DISABLED
+    user = UserFactory(allow_smart_web_search=True)
+    service = AIAgentService(ChatConversationFactory(owner=user), user=user)
+    service._setup_web_search_tool()
+    service._setup_web_search(force_web_search)
+
+    assert service._context_deps.web_search_enabled is False
+    with service.conversation_agent.override(
+        model=TestModel(call_tools=[]), deps=service._context_deps
+    ):
+        response = service.conversation_agent.run_sync("Do you have web access?")
+
+    instructions = response.all_messages()[0].instructions
+    assert WEB_SEARCH_UNAVAILABLE_PROMPT in instructions
+    assert WEB_SEARCH_ON_PROMPT not in instructions
+    assert WEB_SEARCH_OFF_PROMPT not in instructions
