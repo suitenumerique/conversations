@@ -47,7 +47,7 @@ test.describe('Voice prompt', () => {
 
     await chatInput(page).fill('Typed text');
     await startRecording(page);
-    await page.getByRole('button', { name: 'Confirm recording' }).click();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
 
     await expect(chatInput(page)).toHaveValue('Typed text dictated text');
     await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();

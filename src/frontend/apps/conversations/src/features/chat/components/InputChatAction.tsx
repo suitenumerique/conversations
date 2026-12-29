@@ -56,7 +56,7 @@ interface InputChatActionsProps {
   onStop?: () => void;
   /** Voice prompt control, rendered next to the send button - hidden if undefined */
   voicePrompt?: ReactNode;
-  /** Voice prompt recording bar - when set, it replaces every action of the row but Stop */
+  /** Voice prompt recording bar - when set, it replaces every action of the row but Send/Stop */
   recordingBar?: ReactNode;
 }
 
@@ -199,12 +199,15 @@ export const InputChatActions = memo(
           $css={ACTIONS_OPACITY_CSS}
         >
           {recordingBar}
-          {/* A reply may still be streaming: keep the way to stop it. */}
-          {(status === 'submitted' || status === 'streaming') && (
-            <Box $padding={STYLES.horizontalPadding}>
-              <SendButton status={status} onClick={onStop} />
-            </Box>
-          )}
+          {/* Sends the dictation, or stops a reply that is still streaming. */}
+          <Box $padding={STYLES.horizontalPadding}>
+            <SendButton
+              status={status}
+              disabled={isUploadingFiles || sendDisabled}
+              canSendAfterError={canSendAfterError}
+              onClick={onStop}
+            />
+          </Box>
         </Box>
       );
     }

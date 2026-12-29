@@ -360,8 +360,13 @@ const InputChatComponent = ({
   const voicePromptMaxDuration =
     conf?.voice_prompt_max_duration ?? DEFAULT_VOICE_PROMPT_MAX_DURATION;
 
+  // Send was clicked while recording: the message goes once transcribed.
+  const sendTranscriptRef = useRef(false);
+  const isTranscriptToSendRef = useRef(false);
+
   const handleTranscript = useCallback(
     (transcript: string) => {
+      isTranscriptToSendRef.current = sendTranscriptRef.current;
       // Functional update: the user may have kept typing while transcribing.
       setInput((current) => appendTranscript(current, transcript));
       requestAnimationFrame(() => {
@@ -409,7 +414,8 @@ const InputChatComponent = ({
   // follow the user into another conversation.
   useEffect(() => voicePrompt.cancel, [conversationId, voicePrompt.cancel]);
   // Sending mid-dictation would lose the Transcript on its way.
-  const isVoicePromptBusy = voicePrompt.state !== 'idle';
+  const { state: voicePromptState, stop: stopVoicePrompt } = voicePrompt;
+  const isVoicePromptBusy = voicePromptState !== 'idle';
 
   // During a cooldown the textarea stays enabled so the user can still draft a
   // message; only sending is blocked (see handleTextareaKeyDown + the send
@@ -423,9 +429,31 @@ const InputChatComponent = ({
     isAssistantBlocked ||
     isInputBlockingError;
 
-  const textareaPlaceholder = isInputBlockingError
-    ? getChatErrorMessage(t, errorType)
-    : undefined;
+  const canSend =
+    !isInputDisabled &&
+    status !== 'streaming' &&
+    status !== 'submitted' &&
+    (status !== 'error' || errorType === 'request_too_large') &&
+    cooldownRemaining <= 0;
+
+  // Runs once the input holds the transcript, so that it is part of what is
+  // sent. If sending got blocked meanwhile, the text stays in the input.
+  useEffect(() => {
+    if (!isTranscriptToSendRef.current || isVoicePromptBusy) {
+      return;
+    }
+    isTranscriptToSendRef.current = false;
+    if (canSend) {
+      textareaRef.current?.form?.requestSubmit();
+    }
+  }, [input, isVoicePromptBusy, canSend]);
+
+  let textareaPlaceholder: string | undefined;
+  if (isInputBlockingError) {
+    textareaPlaceholder = getChatErrorMessage(t, errorType);
+  } else if (voicePrompt.state === 'recording') {
+    textareaPlaceholder = t('Listening…');
+  }
 
   const containerCss = useMemo(
     () => `
@@ -470,9 +498,17 @@ const InputChatComponent = ({
         e.preventDefault();
         return;
       }
+      if (voicePromptState !== 'idle') {
+        e.preventDefault();
+        if (voicePromptState === 'recording') {
+          sendTranscriptRef.current = true;
+          stopVoicePrompt();
+        }
+        return;
+      }
       handleSubmit(e);
     },
-    [handleSubmit, isAssistantBlocked],
+    [handleSubmit, isAssistantBlocked, voicePromptState, stopVoicePrompt],
   );
 
   const handlePaste = useCallback(
@@ -688,6 +724,7 @@ const InputChatComponent = ({
 
               {!input &&
                 !textareaPlaceholder &&
+                !isVoicePromptBusy &&
                 cooldownRemaining <= 0 &&
                 !isIndexingFiles &&
                 failedIndexingCount === 0 && (
@@ -741,14 +778,19 @@ const InputChatComponent = ({
                 selectedModel={selectedModel || null}
                 status={status}
                 inputHasContent={Boolean(input?.trim())}
-                sendDisabled={cooldownRemaining > 0 || isVoicePromptBusy}
+                sendDisabled={
+                  cooldownRemaining > 0 || voicePrompt.state === 'transcribing'
+                }
                 canSendAfterError={errorType === 'request_too_large'}
                 onStop={onStop}
                 voicePrompt={
                   voicePromptEnabled ? (
                     <VoicePromptButton
                       disabled={isInputDisabled}
-                      onStart={() => void voicePrompt.start()}
+                      onStart={() => {
+                        sendTranscriptRef.current = false;
+                        void voicePrompt.start();
+                      }}
                     />
                   ) : undefined
                 }

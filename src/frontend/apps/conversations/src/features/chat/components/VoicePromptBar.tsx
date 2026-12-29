@@ -1,5 +1,5 @@
 import { Button } from '@gouvfr-lasuite/ui-components';
-import { Checkmark2, XMark } from '@gouvfr-lasuite/ui-components/icons';
+import { StopFilled, XMark } from '@gouvfr-lasuite/ui-components/icons';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -160,8 +160,9 @@ export const VoicePromptBar = ({
           type="button"
           color="neutral"
           variant="tertiary"
-          aria-label={t('Confirm recording')}
-          icon={<Icon icon={Checkmark2} />}
+          aria-label={t('Stop recording')}
+          title={t('Stop recording')}
+          icon={<Icon icon={StopFilled} />}
           onClick={onConfirm}
         />
       </Box>

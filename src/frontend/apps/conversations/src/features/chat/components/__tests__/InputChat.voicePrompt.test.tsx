@@ -101,15 +101,19 @@ const stopTrack = vi.fn();
 const getUserMedia = vi.fn();
 const handleSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
 const onStop = vi.fn();
+// The input as the submit handler saw it.
+const sentInputs: string[] = [];
 
 const Harness = ({
   initialInput = '',
   conversationId = 'conversation-a',
   status = 'ready',
+  cooldownUntil = null,
 }: {
   initialInput?: string;
   conversationId?: string;
   status?: string;
+  cooldownUntil?: number | null;
 }) => {
   const [input, setInput] = useState(initialInput);
   return (
@@ -119,12 +123,16 @@ const Harness = ({
       input={input}
       setInput={setInput}
       handleInputChange={(e) => setInput(e.target.value)}
-      handleSubmit={handleSubmit}
+      handleSubmit={(e) => {
+        handleSubmit(e);
+        sentInputs.push(input);
+      }}
       status={status}
       onStop={onStop}
       files={null}
       setFiles={vi.fn()}
       conversationId={conversationId}
+      cooldownUntil={cooldownUntil}
     />
   );
 };
@@ -136,13 +144,14 @@ const startRecording = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(
     screen.getByRole('button', { name: 'Dictate your message' }),
   );
-  await screen.findByRole('button', { name: 'Confirm recording' });
+  await screen.findByRole('button', { name: 'Stop recording' });
 };
 
 describe('InputChat voice prompt', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchMock.restore();
+    sentInputs.length = 0;
     FakeMediaRecorder.instances = [];
     enabledFeatures.clear();
     enabledFeatures.add('voice-prompt');
@@ -229,7 +238,7 @@ describe('InputChat voice prompt', () => {
 
     await user.type(textbox(), 'Compare:');
     await startRecording(user);
-    await user.click(screen.getByRole('button', { name: 'Confirm recording' }));
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
 
     await waitFor(() =>
       expect(textbox()).toHaveValue('Compare: bonjour le monde'),
@@ -247,7 +256,7 @@ describe('InputChat voice prompt', () => {
     Object.defineProperty(textbox(), 'scrollHeight', { value: 120 });
 
     await startRecording(user);
-    await user.click(screen.getByRole('button', { name: 'Confirm recording' }));
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
 
     await waitFor(() => expect(textbox()).toHaveStyle({ height: '120px' }));
   });
@@ -278,15 +287,10 @@ describe('InputChat voice prompt', () => {
     render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
 
     await startRecording(user);
-    expect(
-      screen.queryByRole('button', { name: 'Send' }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm recording' }));
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
     await screen.findByRole('status', { name: 'Transcribing…' });
 
-    expect(
-      screen.queryByRole('button', { name: 'Send' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     await user.type(textbox(), ' there{Enter}');
     expect(handleSubmit).not.toHaveBeenCalled();
 
@@ -294,6 +298,66 @@ describe('InputChat voice prompt', () => {
 
     await waitFor(() => expect(textbox()).toHaveValue('Hello there world'));
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('sends the typed text with the transcript when Send is clicked while recording', async () => {
+    fetchMock.post(TRANSCRIPTIONS_URL, { text: 'world' });
+    const user = userEvent.setup();
+    render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
+
+    await startRecording(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(sentInputs).toEqual(['Hello world']));
+    expect(stopTrack).toHaveBeenCalled();
+    expect(fetchMock.calls(TRANSCRIPTIONS_URL)).toHaveLength(1);
+  });
+
+  it.each([
+    ['fails', 502],
+    ['is empty', { text: '' }],
+  ])(
+    'sends nothing after Send when the transcription %s, nor on the next dictation',
+    async (_case, response) => {
+      fetchMock.postOnce(TRANSCRIPTIONS_URL, response);
+      const user = userEvent.setup();
+      render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
+
+      await startRecording(user);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
+      expect(textbox()).toHaveValue('Hello');
+
+      fetchMock.postOnce(
+        TRANSCRIPTIONS_URL,
+        { text: 'world' },
+        { overwriteRoutes: true },
+      );
+      await startRecording(user);
+      await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+      await waitFor(() => expect(textbox()).toHaveValue('Hello world'));
+      expect(handleSubmit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the transcript in the input when a cooldown started before it came back', async () => {
+    let release: (value: { text: string }) => void = () => {};
+    fetchMock.post(
+      TRANSCRIPTIONS_URL,
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />, { wrapper: AppWrapper });
+
+    await startRecording(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    rerender(<Harness cooldownUntil={Date.now() + 60_000} />);
+    act(() => release({ text: 'world' }));
+
+    await waitFor(() => expect(textbox()).toHaveValue('world'));
+    expect(handleSubmit).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -308,31 +372,45 @@ describe('InputChat voice prompt', () => {
       'Escape',
       (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}'),
     ],
-  ])('cancels a transcription with %s', async (_case, cancel) => {
-    let release: (value: { text: string }) => void = () => {};
-    fetchMock.post(
-      TRANSCRIPTIONS_URL,
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-    );
+  ])(
+    'cancels a transcription about to be sent with %s',
+    async (_case, cancel) => {
+      let release: (value: { text: string }) => void = () => {};
+      fetchMock.post(
+        TRANSCRIPTIONS_URL,
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      const user = userEvent.setup();
+      render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
+
+      await startRecording(user);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByRole('status', { name: 'Transcribing…' });
+      await cancel(user);
+
+      await screen.findByRole('button', { name: 'Dictate your message' });
+      expect((fetchMock.lastOptions() as RequestInit).signal?.aborted).toBe(
+        true,
+      );
+      await act(async () => {
+        release({ text: 'world' });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(textbox()).toHaveValue('Hello');
+      expect(handleSubmit).not.toHaveBeenCalled();
+      expect(mockShowToast).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says it is listening while recording', async () => {
     const user = userEvent.setup();
-    render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
+    render(<Harness />, { wrapper: AppWrapper });
 
     await startRecording(user);
-    await user.click(screen.getByRole('button', { name: 'Confirm recording' }));
-    await screen.findByRole('status', { name: 'Transcribing…' });
-    await cancel(user);
 
-    await screen.findByRole('button', { name: 'Dictate your message' });
-    expect((fetchMock.lastOptions() as RequestInit).signal?.aborted).toBe(true);
-    await act(async () => {
-      release({ text: 'world' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(textbox()).toHaveValue('Hello');
-    expect(handleSubmit).not.toHaveBeenCalled();
-    expect(mockShowToast).not.toHaveBeenCalled();
+    expect(textbox()).toHaveAttribute('placeholder', 'Listening…');
   });
 
   it('cancels with Escape without transcribing', async () => {
@@ -389,9 +467,7 @@ describe('InputChat voice prompt', () => {
       render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
 
       await startRecording(user);
-      await user.click(
-        screen.getByRole('button', { name: 'Confirm recording' }),
-      );
+      await user.click(screen.getByRole('button', { name: 'Stop recording' }));
 
       await waitFor(() =>
         expect(mockShowToast).toHaveBeenCalledWith('error', message),
@@ -406,7 +482,7 @@ describe('InputChat voice prompt', () => {
     render(<Harness initialInput="Hello" />, { wrapper: AppWrapper });
 
     await startRecording(user);
-    await user.click(screen.getByRole('button', { name: 'Confirm recording' }));
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
 
     await waitFor(() =>
       expect(mockShowToast).toHaveBeenCalledWith(
@@ -518,7 +594,7 @@ describe('InputChat voice prompt', () => {
     });
 
     await startRecording(user);
-    await user.click(screen.getByRole('button', { name: 'Confirm recording' }));
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
     await screen.findByRole('status', { name: 'Transcribing…' });
     rerender(<Harness initialInput="Hello" conversationId="conversation-b" />);
 
@@ -563,7 +639,7 @@ describe('InputChat voice prompt', () => {
 
     expect(onStop).toHaveBeenCalled();
     expect(
-      screen.getByRole('button', { name: 'Confirm recording' }),
+      screen.getByRole('button', { name: 'Stop recording' }),
     ).toBeInTheDocument();
   });
 
@@ -582,7 +658,7 @@ describe('InputChat voice prompt', () => {
     await user.click(mic);
     act(() => grant({ getTracks: () => [{ stop: stopTrack }] }));
 
-    await screen.findByRole('button', { name: 'Confirm recording' });
+    await screen.findByRole('button', { name: 'Stop recording' });
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(FakeMediaRecorder.instances).toHaveLength(1);
   });
