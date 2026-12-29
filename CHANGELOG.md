@@ -24,6 +24,7 @@ and this project adheres to
 ### Changed
 
 - 🚸(front) enhance Markdown response display
+- 💄(front) make the selected model stand out in the model list
 - 🔧(back) set document search method, threshold and result count by env
 - ⬆️(front) move to the La Suite ui-components library
 - ➖(front) use icons from La Suite instead of Material Symbols
