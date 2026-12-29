@@ -13,6 +13,7 @@ import {
 import { useUserUpdate } from '@/core/api/useUserUpdate';
 import { useFeatureEnabled } from '@/core/config';
 import { useAuthQuery } from '@/features/auth/api';
+import { useIsWebSearchAvailable } from '@/features/chat/hooks/useIsWebSearchAvailable';
 import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 import { useResponsiveStore } from '@/stores/useResponsiveStore';
 
@@ -29,6 +30,8 @@ export const SettingsModal = ({ onClose, isOpen }: SettingsModalProps) => {
   const { data: user } = useAuthQuery();
   const { mutateAsync: updateUser, isPending } = useUserUpdate();
   const isDatagouvConnectorEnabled = useFeatureEnabled('datagouv-connector');
+  // Only once known: the message must not flash while the models load.
+  const isWebSearchUnavailable = useIsWebSearchAvailable() === false;
   const themeModePreference = useChatPreferencesStore(
     (state) => state.themeModePreference,
   );
@@ -202,11 +205,18 @@ export const SettingsModal = ({ onClose, isOpen }: SettingsModalProps) => {
 
         <SettingsToggleRow
           title={t('Smart web search')}
-          description={t(
-            'The assistant automatically decides when to search the web. If you turn this off, it won’t go online unless you click “Research on the web.”',
-          )}
-          checked={user?.allow_smart_web_search ?? false}
-          disabled={isPending}
+          description={
+            isWebSearchUnavailable
+              ? t('Web search is not available at the moment.')
+              : t(
+                  'The assistant automatically decides when to search the web. If you turn this off, it won’t go online unless you click “Research on the web.”',
+                )
+          }
+          // Shown off when unavailable; the saved choice is left untouched.
+          checked={
+            !isWebSearchUnavailable && (user?.allow_smart_web_search ?? false)
+          }
+          disabled={isPending || isWebSearchUnavailable}
           onToggle={() => void handleToggleChange('allow_smart_web_search')}
           aria-label={t('Automatic web search')}
         />

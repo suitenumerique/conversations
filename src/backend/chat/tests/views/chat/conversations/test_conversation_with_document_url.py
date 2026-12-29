@@ -42,6 +42,7 @@ from chat.tools.descriptions import (
     DOCUMENT_SEARCH_RAG_SYSTEM_PROMPT,
     DOCUMENT_SUMMARIZE_SYSTEM_PROMPT,
     SELF_DOCUMENTATION_SYSTEM_PROMPT,
+    WEB_SEARCH_UNAVAILABLE_PROMPT,
 )
 
 # enable database transactions for tests:
@@ -497,7 +498,8 @@ def test_post_conversation_with_local_document_url_in_history(  # pylint: disabl
         "Answer in english.\n\n"
         f"{PREVENT_URL_HALLUCINATION_INSTRUCTION}\n\n"
         f"{SELF_DOCUMENTATION_SYSTEM_PROMPT}\n\n"
-        f"{CALCULATE_SYSTEM_PROMPT}"
+        f"{CALCULATE_SYSTEM_PROMPT}\n\n"
+        f"{WEB_SEARCH_UNAVAILABLE_PROMPT}"
     )
 
     chat_conversation = ChatConversationFactory(

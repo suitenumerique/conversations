@@ -151,6 +151,27 @@ Examples that MUST trigger this tool, once a deck was generated:
 - "Ajoute une slide sur le budget"
 """
 
+_WEB_SEARCH_STATUS_CHANGES = (
+    " The user can change this between messages: this status replaces anything said about "
+    "web access earlier in the conversation, including by you or by the self_documentation "
+    "tool."
+)
+WEB_SEARCH_ON_PROMPT = (
+    "Web search is ON for the current message: you have web access, through the web_search "
+    "tool." + _WEB_SEARCH_STATUS_CHANGES
+)
+WEB_SEARCH_OFF_PROMPT = (
+    "Web search is OFF for the current message: you have NO web access now, even if you "
+    "searched the web or said you had access earlier. If asked, answer that it is off."
+    + _WEB_SEARCH_STATUS_CHANGES
+)
+WEB_SEARCH_UNAVAILABLE_PROMPT = (
+    "Web search is NOT AVAILABLE for the current message: you have NO web access now, even "
+    "if you searched the web or said you had access earlier. If asked, answer that it is not "
+    "available, and do not suggest turning it on. This status replaces anything said about "
+    "web access earlier in the conversation."
+)
+
 SELF_DOCUMENTATION_SYSTEM_PROMPT = (
     "For meta questions about THIS assistant itself (identity, model, "
     "capabilities, limitations, privacy, internet access, accepted files, "

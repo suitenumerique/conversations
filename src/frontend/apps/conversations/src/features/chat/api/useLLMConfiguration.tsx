@@ -9,6 +9,7 @@ export interface LLMModel {
   is_default: boolean;
   model_name: string;
   is_active?: boolean;
+  supports_web_search?: boolean;
 }
 
 export interface LLMConfigurationResponse {

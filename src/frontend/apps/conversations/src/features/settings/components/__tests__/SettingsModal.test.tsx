@@ -43,6 +43,11 @@ vi.mock('@/core/config', () => ({
   useFeatureEnabled: (key: string) => mockFeatureEnabled(key) as boolean,
 }));
 
+const mockModels = vi.fn();
+vi.mock('@/features/chat/api/useLLMConfiguration', () => ({
+  useLLMConfiguration: () => ({ data: mockModels() as unknown }),
+}));
+
 const user: User = {
   id: 'user-1',
   email: 'jane@test.fr',
@@ -57,6 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockUser.mockReturnValue(user);
   mockFeatureEnabled.mockReturnValue(false);
+  mockModels.mockReturnValue(undefined);
 });
 
 // The General tab holds a StyledLink, which needs a router in context.
@@ -108,5 +114,44 @@ describe('SettingsModal connectors tab', () => {
       id: 'user-1',
       allow_datagouv_connector: false,
     });
+  });
+});
+
+describe('SettingsModal smart web search', () => {
+  const UNAVAILABLE = 'Web search is not available at the moment.';
+
+  it.each([
+    ['no model can search', true, { models: [{ supports_web_search: false }] }],
+    ['the feature is off', false, { models: [{ supports_web_search: true }] }],
+  ])(
+    'is greyed out, off, with the reason when %s',
+    async (_case, flag, models) => {
+      mockFeatureEnabled.mockReturnValue(flag);
+      mockModels.mockReturnValue(models);
+      renderModal();
+
+      const toggle = screen.getByLabelText('Automatic web search');
+      expect(toggle).toHaveAttribute('aria-disabled', 'true');
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
+
+      // The saved choice must survive.
+      await userEvent.click(toggle);
+      expect(mockUpdateUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a model can search', { models: [{ supports_web_search: true }] }],
+    ['the models are loading', undefined],
+  ])('reflects the user choice when %s', (_case, models) => {
+    mockFeatureEnabled.mockReturnValue(true);
+    mockModels.mockReturnValue(models);
+    renderModal();
+
+    const toggle = screen.getByLabelText('Automatic web search');
+    expect(toggle).toHaveAttribute('aria-disabled', 'false');
+    expect(toggle).toBeChecked();
+    expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
   });
 });

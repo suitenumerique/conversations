@@ -45,6 +45,7 @@ const defaultProps = {
   isUploadingFiles: false,
   isMobile: false,
   forceWebSearch: false,
+  smartWebSearch: false,
   datagouvEnabled: false,
   forceDatagouv: false,
   onAttachClick: vi.fn(),
@@ -101,76 +102,20 @@ describe('InputChatActions', () => {
     expect(screen.getByRole('button', { name: 'Attach file' })).toBeDisabled();
   });
 
-  it('should render a separator before the web search option', () => {
+  it('should show the web search button, off, outside the menu', () => {
     render(<InputChatActions {...defaultProps} onWebSearchToggle={vi.fn()} />);
 
-    expect(screen.getByTestId('separator')).toBeInTheDocument();
-  });
-
-  it('should not render a separator when onWebSearchToggle is undefined', () => {
-    render(
-      <InputChatActions {...defaultProps} onWebSearchToggle={undefined} />,
-    );
-
-    expect(screen.queryByTestId('separator')).not.toBeInTheDocument();
-  });
-
-  it('should render web search option when onWebSearchToggle is provided', () => {
-    const onWebSearchToggle = vi.fn();
-    render(
-      <InputChatActions
-        {...defaultProps}
-        onWebSearchToggle={onWebSearchToggle}
-      />,
-    );
-
-    expect(
-      screen.getByRole('menuitemcheckbox', { name: 'Research on the web' }),
-    ).toBeInTheDocument();
-  });
-
-  it('should not render web search option when onWebSearchToggle is undefined', () => {
-    render(
-      <InputChatActions {...defaultProps} onWebSearchToggle={undefined} />,
-    );
-
+    const button = screen.getByRole('button', { name: 'Research on the web' });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveTextContent('Research on the web');
     expect(
       screen.queryByRole('menuitemcheckbox', { name: 'Research on the web' }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('separator')).not.toBeInTheDocument();
   });
 
-  it('should call onWebSearchToggle when web search option is clicked', async () => {
-    const user = userEvent.setup();
-    const onWebSearchToggle = vi.fn();
-    render(
-      <InputChatActions
-        {...defaultProps}
-        onWebSearchToggle={onWebSearchToggle}
-      />,
-    );
-
-    await user.click(
-      screen.getByRole('menuitemcheckbox', { name: 'Research on the web' }),
-    );
-
-    expect(onWebSearchToggle).toHaveBeenCalledTimes(1);
-  });
-
-  it('should disable web search option when webSearchEnabled is false', () => {
-    render(
-      <InputChatActions
-        {...defaultProps}
-        webSearchEnabled={false}
-        onWebSearchToggle={vi.fn()}
-      />,
-    );
-
-    expect(
-      screen.getByRole('menuitemcheckbox', { name: 'Research on the web' }),
-    ).toBeDisabled();
-  });
-
-  it('should mark menu option as checked and show chip when forceWebSearch is active', () => {
+  it('should show the web search button as pressed when forceWebSearch is active', () => {
     render(
       <InputChatActions
         {...defaultProps}
@@ -179,20 +124,124 @@ describe('InputChatActions', () => {
       />,
     );
 
-    expect(
-      screen.getByRole('menuitemcheckbox', { name: 'Research on the web' }),
-    ).toHaveAttribute('aria-checked', 'true');
     expect(
       screen.getByRole('button', { name: 'Research on the web' }),
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('should show "Web" chip text on mobile when forceWebSearch is active', () => {
+  it('should show web search as auto when smart web search is on', async () => {
+    const user = userEvent.setup();
+    const onWebSearchToggle = vi.fn();
+    render(
+      <InputChatActions
+        {...defaultProps}
+        smartWebSearch={true}
+        onWebSearchToggle={onWebSearchToggle}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Web search: auto' });
+    expect(button).toHaveTextContent('Web search: auto');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveAccessibleDescription(
+      'The assistant decides when to search the web. Click to search for every message.',
+    );
+
+    await user.click(button);
+    expect(onWebSearchToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('should show "Web: auto" on mobile when smart web search is on', () => {
     render(
       <InputChatActions
         {...defaultProps}
         isMobile={true}
+        smartWebSearch={true}
+        onWebSearchToggle={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Web: auto')).toBeInTheDocument();
+  });
+
+  it('should show web search as forced, not auto, when both are on', () => {
+    render(
+      <InputChatActions
+        {...defaultProps}
         forceWebSearch={true}
+        smartWebSearch={true}
+        onWebSearchToggle={vi.fn()}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Research on the web' });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button).not.toHaveAttribute('title');
+  });
+
+  it('should not render the web search button when onWebSearchToggle is undefined', () => {
+    render(
+      <InputChatActions {...defaultProps} onWebSearchToggle={undefined} />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'Research on the web' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('should not render the web search button when webSearchEnabled is false', () => {
+    render(
+      <InputChatActions
+        {...defaultProps}
+        webSearchEnabled={false}
+        forceWebSearch={true}
+        onWebSearchToggle={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'Research on the web' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('should grey out the web search button when the model cannot search', () => {
+    render(
+      <InputChatActions
+        {...defaultProps}
+        webSearchUnsupportedReason="Web search is not available."
+        forceWebSearch={true}
+        smartWebSearch={true}
+        onWebSearchToggle={vi.fn()}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Research on the web' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // Still focusable, so that the reason can be read.
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveAccessibleDescription('Web search is not available.');
+  });
+
+  it('should disable the web search button while files are uploading', () => {
+    render(
+      <InputChatActions
+        {...defaultProps}
+        isUploadingFiles={true}
+        onWebSearchToggle={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Research on the web' }),
+    ).toBeDisabled();
+  });
+
+  it('should show "Web" on the web search button on mobile', () => {
+    render(
+      <InputChatActions
+        {...defaultProps}
+        isMobile={true}
         onWebSearchToggle={vi.fn()}
       />,
     );
@@ -200,27 +249,26 @@ describe('InputChatActions', () => {
     expect(screen.getByText('Web')).toBeInTheDocument();
   });
 
-  it('should call onWebSearchToggle when chip is clicked', async () => {
-    const user = userEvent.setup();
-    const onWebSearchToggle = vi.fn();
-    render(
-      <InputChatActions
-        {...defaultProps}
-        forceWebSearch={true}
-        onWebSearchToggle={onWebSearchToggle}
-      />,
-    );
+  it.each([false, true])(
+    'should call onWebSearchToggle on click when forceWebSearch is %s',
+    async (forceWebSearch) => {
+      const user = userEvent.setup();
+      const onWebSearchToggle = vi.fn();
+      render(
+        <InputChatActions
+          {...defaultProps}
+          forceWebSearch={forceWebSearch}
+          onWebSearchToggle={onWebSearchToggle}
+        />,
+      );
 
-    expect(
-      screen.getByRole('menuitemcheckbox', { name: 'Research on the web' }),
-    ).toBeInTheDocument();
+      await user.click(
+        screen.getByRole('button', { name: 'Research on the web' }),
+      );
 
-    await user.click(
-      screen.getByRole('button', { name: 'Research on the web' }),
-    );
-
-    expect(onWebSearchToggle).toHaveBeenCalledTimes(1);
-  });
+      expect(onWebSearchToggle).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('should render model selector when onModelSelect is provided', () => {
     const onModelSelect = vi.fn();
@@ -351,11 +399,8 @@ describe('InputChatActions', () => {
     );
 
     expect(
-      screen.getByRole('menuitemcheckbox', { name: 'Research on the web' }),
-    ).toHaveAttribute('aria-checked', 'false');
-    expect(
-      screen.queryByRole('button', { name: 'Research on the web' }),
-    ).not.toBeInTheDocument();
+      screen.getByRole('button', { name: 'Research on the web' }),
+    ).toHaveAttribute('aria-pressed', 'false');
     expect(
       screen.getByRole('button', { name: 'DataGouv' }),
     ).toBeInTheDocument();

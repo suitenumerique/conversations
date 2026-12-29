@@ -6,6 +6,7 @@ from rest_framework import status
 from core.factories import UserFactory
 
 from chat.factories import ChatConversationFactory, ChatProjectFactory
+from chat.llm_configuration import LLModel, LLMProvider
 
 pytestmark = pytest.mark.django_db
 
@@ -73,3 +74,34 @@ def test_retrieve_conversation_anonymous(api_client):
     response = api_client.get(url)
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.parametrize(
+    ("model_hrid", "expected"),
+    [("searching", True), ("plain", False), ("removed", False), ("", None)],
+)
+def test_retrieve_conversation_supports_web_search(api_client, settings, model_hrid, expected):
+    """The pinned model decides, whatever model is selected or used by default."""
+    settings.LLM_CONFIGURATIONS = {
+        hrid: LLModel(
+            hrid=hrid,
+            model_name=hrid,
+            human_readable_name=hrid,
+            is_active=True,
+            system_prompt="You are an assistant.",
+            tools=[],
+            web_search=web_search,
+            provider=LLMProvider(hrid="unused", base_url="https://example.com", api_key="key"),
+        )
+        for hrid, web_search in (
+            ("searching", "chat.tools.web_search_brave.web_search_brave_llm_context"),
+            ("plain", None),
+        )
+    }
+    chat_conversation = ChatConversationFactory(model_hrid=model_hrid)
+
+    api_client.force_login(chat_conversation.owner)
+    response = api_client.get(f"/api/v1.0/chats/{chat_conversation.pk}/")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["supports_web_search"] is expected

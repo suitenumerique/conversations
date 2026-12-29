@@ -9,7 +9,11 @@ from rest_framework import status
 from chat.agents.conversation import PREVENT_URL_HALLUCINATION_INSTRUCTION
 from chat.factories import ChatConversationFactory, ChatProjectFactory, UserFactory
 from chat.tests.utils import replace_uuids_with_placeholder
-from chat.tools.descriptions import CALCULATE_SYSTEM_PROMPT, SELF_DOCUMENTATION_SYSTEM_PROMPT
+from chat.tools.descriptions import (
+    CALCULATE_SYSTEM_PROMPT,
+    SELF_DOCUMENTATION_SYSTEM_PROMPT,
+    WEB_SEARCH_UNAVAILABLE_PROMPT,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -66,6 +70,7 @@ def project_hello_data_fixture():
                 "Always reply in bullet points.",
                 SELF_DOCUMENTATION_SYSTEM_PROMPT,
                 CALCULATE_SYSTEM_PROMPT,
+                WEB_SEARCH_UNAVAILABLE_PROMPT,
             ],
         ],
         [
@@ -77,6 +82,7 @@ def project_hello_data_fixture():
                 PREVENT_URL_HALLUCINATION_INSTRUCTION,
                 SELF_DOCUMENTATION_SYSTEM_PROMPT,
                 CALCULATE_SYSTEM_PROMPT,
+                WEB_SEARCH_UNAVAILABLE_PROMPT,
             ],
         ],
     ),

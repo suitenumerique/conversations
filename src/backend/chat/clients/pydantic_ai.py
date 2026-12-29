@@ -189,7 +189,10 @@ from chat.tools.descriptions import (
     SELF_DOCUMENTATION_TOOL_DESCRIPTION,
     TABULAR_SYSTEM_PROMPT,
     UPDATE_PRESENTATION_TOOL_DESCRIPTION,
+    WEB_SEARCH_OFF_PROMPT,
+    WEB_SEARCH_ON_PROMPT,
     WEB_SEARCH_TOOL_DESCRIPTION,
+    WEB_SEARCH_UNAVAILABLE_PROMPT,
 )
 from chat.tools.document_generic_search_rag import add_document_rag_search_tool_from_setting
 from chat.tools.document_search_rag import add_document_rag_search_tool
@@ -328,7 +331,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
             conversation=conversation,
             user=user,
             session=session,
-            web_search_enabled=self._is_web_search_enabled and self._is_smart_search_enabled,
+            web_search_enabled=self._is_web_search_available and self._is_smart_search_enabled,
             language=self.language,
         )
         self._web_search_tool_registered = False
@@ -391,6 +394,10 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         """Evaluate the user's feature flags once, when the service is built."""
         self._is_document_upload_enabled = is_feature_enabled(self.user, "document_upload")
         self._is_web_search_enabled = is_feature_enabled(self.user, "web_search")
+        # The feature alone is not enough: the model may have no search backend.
+        self._is_web_search_available = self._is_web_search_enabled and bool(
+            self.model_configuration.web_search
+        )
         self._is_presentation_generation_enabled = is_feature_enabled(
             self.user, "presentation_generation"
         )
@@ -1287,9 +1294,19 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
         )(query_table)
 
     def _setup_web_search_tool(self) -> None:
-        """Register model-specific web search tool when configured."""
+        """Register the web search status, and the model-specific tool when configured."""
         if self._web_search_tool_registered:
             return
+
+        @self.conversation_agent.instructions
+        def web_search_status_prompt() -> str:
+            """Tell the model the current status, or it repeats its earlier answers."""
+            if self._context_deps.web_search_enabled:
+                return WEB_SEARCH_ON_PROMPT
+            if self._is_web_search_available:
+                return WEB_SEARCH_OFF_PROMPT
+            return WEB_SEARCH_UNAVAILABLE_PROMPT
+
         configuration = self.conversation_agent.configuration
         if not getattr(configuration, "web_search", None):
             return
@@ -1377,7 +1394,7 @@ class AIAgentService:  # pylint: disable=too-many-instance-attributes
                     model_hrid=self.model_hrid,
                     model_configuration=self.conversation_agent.configuration,
                     tools_configuration={
-                        "web_search_feature_enabled": self._is_web_search_enabled,
+                        "web_search_feature_enabled": self._is_web_search_available,
                         "smart_web_search_enabled": self._is_smart_search_enabled,
                         "document_upload_enabled": self._is_document_upload_enabled,
                         "web_search_runtime_enabled": _ctx.deps.web_search_enabled,

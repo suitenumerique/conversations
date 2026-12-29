@@ -269,6 +269,9 @@ export const Chat = ({
   // conversation (project or history). Drives the "image processing
   // unavailable" banner above the input box.
   const [imagesSkipped, setImagesSkipped] = useState<boolean>(false);
+  // The pinned model's, which the model selector no longer changes.
+  const [conversationSupportsWebSearch, setConversationSupportsWebSearch] =
+    useState<boolean | null>(null);
   const [imagesBannerDismissed, setImagesBannerDismissed] =
     useState<boolean>(false);
   const [pendingFirstMessage, setPendingFirstMessage] = useState<{
@@ -961,6 +964,7 @@ export const Chat = ({
       setMessages([]);
     }
     setImagesSkipped(false);
+    setConversationSupportsWebSearch(null);
     setIsRemotelyStreaming(false);
     // Drop the previous conversation's project so its indexing gate can't leak
     // into this one; the getConversation() success below repopulates it. Skip
@@ -1005,6 +1009,9 @@ export const Chat = ({
               setIsRemotelyStreaming(conversation.is_streaming ?? false);
             }
             setImagesSkipped(conversation.images_skipped ?? false);
+            setConversationSupportsWebSearch(
+              conversation.supports_web_search ?? null,
+            );
             setConversationProjectId(conversation.project?.id ?? null);
             setHasInitialized(true);
           }
@@ -1038,6 +1045,34 @@ export const Chat = ({
     // Only run when initialConversationId or pendingInput changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialConversationId, pendingInput]);
+
+  // The first message pins the conversation to a model, possibly not the one
+  // selected: ask which once its turn is over.
+  useEffect(() => {
+    if (
+      !initialConversationId ||
+      conversationSupportsWebSearch !== null ||
+      status !== 'ready' ||
+      !hasSentRef.current
+    ) {
+      return;
+    }
+    let ignore = false;
+    getConversation({ id: initialConversationId })
+      .then((conversation) => {
+        if (!ignore) {
+          setConversationSupportsWebSearch(
+            conversation.supports_web_search ?? null,
+          );
+        }
+      })
+      .catch(() => {
+        // Still unknown: asked again after the next turn.
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [conversationSupportsWebSearch, initialConversationId, status]);
 
   // Follow a turn that runs without us until the backend stops reporting it,
   // then show what it stored. Each poll reads the same snapshot the load path
@@ -1467,6 +1502,7 @@ export const Chat = ({
           onToggleWebSearch={toggleForceWebSearch}
           forceDatagouv={forceDatagouv}
           onToggleDatagouv={toggleForceDatagouv}
+          conversationSupportsWebSearch={conversationSupportsWebSearch}
           selectedModel={selectedModel}
           onModelSelect={handleModelSelect}
           isUploadingFiles={isUploadingFiles}

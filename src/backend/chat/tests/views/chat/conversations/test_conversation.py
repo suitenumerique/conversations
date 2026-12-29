@@ -31,7 +31,11 @@ from chat.tests.utils import (
     replace_uuids_with_placeholder,
     throttle_rates,
 )
-from chat.tools.descriptions import CALCULATE_SYSTEM_PROMPT, SELF_DOCUMENTATION_SYSTEM_PROMPT
+from chat.tools.descriptions import (
+    CALCULATE_SYSTEM_PROMPT,
+    SELF_DOCUMENTATION_SYSTEM_PROMPT,
+    WEB_SEARCH_UNAVAILABLE_PROMPT,
+)
 
 # enable database transactions for tests:
 # transaction=True ensures that the data are available in the database
@@ -44,6 +48,7 @@ ENGLISH_INSTRUCTIONS = (
     f"\n\n{PREVENT_URL_HALLUCINATION_INSTRUCTION}"
     f"\n\n{SELF_DOCUMENTATION_SYSTEM_PROMPT}"
     f"\n\n{CALCULATE_SYSTEM_PROMPT}"
+    f"\n\n{WEB_SEARCH_UNAVAILABLE_PROMPT}"
 )
 
 
@@ -132,6 +137,7 @@ def _system_messages(language="english"):
         {"content": PREVENT_URL_HALLUCINATION_INSTRUCTION, "role": "system"},
         {"content": SELF_DOCUMENTATION_SYSTEM_PROMPT, "role": "system"},
         {"content": CALCULATE_SYSTEM_PROMPT, "role": "system"},
+        {"content": WEB_SEARCH_UNAVAILABLE_PROMPT, "role": "system"},
     ]
 
 
@@ -656,6 +662,7 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
         f"\n\n{PREVENT_URL_HALLUCINATION_INSTRUCTION}"
         f"\n\n{SELF_DOCUMENTATION_SYSTEM_PROMPT}"
         f"\n\n{CALCULATE_SYSTEM_PROMPT}"
+        f"\n\n{WEB_SEARCH_UNAVAILABLE_PROMPT}"
     )
     _run_id = chat_conversation.pydantic_messages[0]["run_id"]
     assert chat_conversation.pydantic_messages == [
@@ -917,6 +924,7 @@ def test_post_conversation_data_protocol_no_stream(
                 f"\n\n{PREVENT_URL_HALLUCINATION_INSTRUCTION}"
                 f"\n\n{SELF_DOCUMENTATION_SYSTEM_PROMPT}"
                 f"\n\n{CALCULATE_SYSTEM_PROMPT}"
+                f"\n\n{WEB_SEARCH_UNAVAILABLE_PROMPT}"
             ),
             ["Why the sky is blue?"],
         ),

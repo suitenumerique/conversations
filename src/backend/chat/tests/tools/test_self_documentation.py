@@ -3,7 +3,7 @@
 import pytest
 
 from chat.llm_configuration import LLModel, LLMProvider, LLMSettings
-from chat.tools.self_documentation import build_self_documentation_payload
+from chat.tools.self_documentation import WEB_SEARCH_NOTE, build_self_documentation_payload
 
 
 @pytest.fixture(name="llm_configuration")
@@ -52,6 +52,15 @@ async def test_build_self_documentation_payload_merges_static_and_runtime(
     assert payload["runtime"]["tools"]["web_search_feature_enabled"] is True
     assert payload["runtime"]["tools"]["smart_web_search_enabled"] is False
     assert payload["runtime"]["attachments"]["max_size_bytes"] == settings.ATTACHMENT_MAX_SIZE
+    assert payload["notes"]["web_search"] == WEB_SEARCH_NOTE
+    # The note explains the runtime flags by name: they must exist in the payload.
+    for flag in (
+        "web_search_feature_enabled",
+        "smart_web_search_enabled",
+        "web_search_runtime_enabled",
+    ):
+        assert flag in WEB_SEARCH_NOTE
+        assert flag in payload["runtime"]["tools"]
 
 
 @pytest.mark.asyncio

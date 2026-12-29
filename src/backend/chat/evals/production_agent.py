@@ -121,8 +121,6 @@ def build_production_agent_service(
 
     if web_search_runtime_enabled is not None:
         service._context_deps.web_search_enabled = web_search_runtime_enabled
-    elif service._is_web_search_enabled and service._is_smart_search_enabled:
-        service._context_deps.web_search_enabled = True
 
     if rag_tools:
         service._setup_rag_tools(document_context_instruction=document_context_instruction)
