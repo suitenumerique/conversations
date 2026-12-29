@@ -121,12 +121,12 @@ def test_map_usage_with_zero_co2_does_not_add_detail(streamed_response):
 
 
 # ---------------------------------------------------------------------------
-# AlbertOpenAIChatModel._streamed_response_cls
+# AlbertOpenAIChatModel.streamed_response_cls
 # ---------------------------------------------------------------------------
 
 
 def test_albert_chat_model_uses_albert_streamed_response_cls():
-    """AlbertOpenAIChatModel._streamed_response_cls returns AlbertOpenAIStreamedResponse."""
+    """AlbertOpenAIChatModel.streamed_response_cls returns AlbertOpenAIStreamedResponse."""
     model = AlbertOpenAIChatModel(
         model_name="test-model",
         profile=None,
@@ -135,11 +135,11 @@ def test_albert_chat_model_uses_albert_streamed_response_cls():
             api_key="test-api-key",
         ),
     )
-    assert model._streamed_response_cls is AlbertOpenAIStreamedResponse
+    assert model.streamed_response_cls is AlbertOpenAIStreamedResponse
 
 
 # ---------------------------------------------------------------------------
-# AlbertOpenAIChatModel._validate_completion
+# AlbertOpenAIChatModel.validate_completion
 # ---------------------------------------------------------------------------
 
 
@@ -219,7 +219,7 @@ def _make_chat_completion(tool_call_type) -> ChatCompletion:
 def test_validate_completion_normalizes_none_tool_call_type(albert_model):
     """Tool calls with type=None are normalized to 'function' before validation."""
     response = _make_chat_completion(tool_call_type=None)
-    result = albert_model._validate_completion(response)
+    result = albert_model.validate_completion(response)
     tool_call = result.choices[0].message.tool_calls[0]
     assert tool_call.type == "function"
     assert tool_call.function.name == "final_result"
@@ -228,7 +228,7 @@ def test_validate_completion_normalizes_none_tool_call_type(albert_model):
 def test_validate_completion_preserves_function_tool_call_type(albert_model):
     """Tool calls already typed as 'function' pass through unchanged."""
     response = _make_chat_completion(tool_call_type="function")
-    result = albert_model._validate_completion(response)
+    result = albert_model.validate_completion(response)
     assert result.choices[0].message.tool_calls[0].type == "function"
 
 
@@ -270,7 +270,7 @@ def _make_custom_tool_call_completion() -> ChatCompletion:
 def test_validate_completion_preserves_custom_tool_call_type(albert_model):
     """Genuine custom tool calls (type='custom' with a `custom` payload) pass through unchanged."""
     response = _make_custom_tool_call_completion()
-    result = albert_model._validate_completion(response)
+    result = albert_model.validate_completion(response)
     tool_call = result.choices[0].message.tool_calls[0]
     assert tool_call.type == "custom"
     assert tool_call.custom.name == "final_result"
@@ -279,7 +279,7 @@ def test_validate_completion_preserves_custom_tool_call_type(albert_model):
 def test_validate_completion_normalizes_custom_type_with_function_payload(albert_model):
     """type='custom' with a function payload (Albert quirk) is normalized to 'function'."""
     response = _make_chat_completion(tool_call_type="custom")
-    result = albert_model._validate_completion(response)
+    result = albert_model.validate_completion(response)
     tool_call = result.choices[0].message.tool_calls[0]
     assert tool_call.type == "function"
     assert tool_call.function.name == "final_result"
@@ -347,7 +347,7 @@ def _make_malformed_chat_completion(object_value: str, choices_value) -> MagicMo
 def test_validate_completion_normalizes_non_standard_object(albert_model):
     """Non-standard object values are normalized to 'chat.completion'."""
     response = _make_malformed_chat_completion(object_value="list", choices_value=[])
-    result = albert_model._validate_completion(response)
+    result = albert_model.validate_completion(response)
     assert result.object == "chat.completion"
     assert result.choices == []
 
@@ -361,4 +361,4 @@ def test_validate_completion_rejects_non_list_choices(albert_model, choices_valu
         object_value="chat.completion", choices_value=choices_value
     )
     with pytest.raises(ValidationError):
-        albert_model._validate_completion(response)
+        albert_model.validate_completion(response)

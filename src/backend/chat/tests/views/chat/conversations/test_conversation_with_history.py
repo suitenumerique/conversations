@@ -907,6 +907,7 @@ def history_conversation_with_tool_fixture():
                     },
                     "metadata": None,
                     "part_kind": "tool-return",
+                    "answered_by": None,
                     "timestamp": "2025-06-15T10:31:15.000000Z",
                     "tool_call_id": "previous-tool-call-123",
                     "tool_name": "get_current_weather",
@@ -989,6 +990,7 @@ def history_conversation_with_tool_fixture():
                     },
                     "metadata": None,
                     "part_kind": "tool-return",
+                    "answered_by": None,
                     "timestamp": "2025-06-15T10:32:45.000000Z",
                     "tool_call_id": "previous-tool-call-456",
                     "tool_name": "get_current_weather",
@@ -1285,6 +1287,9 @@ def test_post_conversation_with_existing_tool_history(
         "canonical_system": "openai",
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": "2025-07-25T10:36:35.297675Z",
+        "duration": "PT0S",
     }
 
     assert history_conversation_with_tool.pydantic_messages[10] == {
@@ -1305,6 +1310,7 @@ def test_post_conversation_with_existing_tool_history(
                 "metadata": None,
                 "outcome": "success",
                 "part_kind": "tool-return",
+                "answered_by": None,
                 "timestamp": "2025-07-25T10:36:35.297675Z",
                 "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                 "tool_kind": None,
@@ -1364,6 +1370,9 @@ def test_post_conversation_with_existing_tool_history(
         "canonical_system": "openai",
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": "2025-07-25T10:36:35.297675Z",
+        "duration": "PT0S",
     }
 
 

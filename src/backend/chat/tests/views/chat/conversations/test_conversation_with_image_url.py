@@ -253,6 +253,9 @@ def test_post_conversation_with_local_image_url(
             "canonical_system": None,
             "history_digest": None,
             "failed_attempts": None,
+            "pricing_provider": None,
+            "request_timestamp": "2025-10-18T20:48:20.286204Z",
+            "duration": "PT0S",
         },
     ]
 
@@ -839,5 +842,8 @@ def test_post_conversation_with_local_image_url_in_history(
             "canonical_system": None,
             "history_digest": None,
             "failed_attempts": None,
+            "pricing_provider": None,
+            "request_timestamp": "2025-10-18T20:48:20.286204Z",
+            "duration": "PT0S",
         },
     ]

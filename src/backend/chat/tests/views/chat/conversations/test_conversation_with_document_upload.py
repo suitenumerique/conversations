@@ -530,6 +530,9 @@ def test_post_conversation_with_document_upload(
         "canonical_system": None,
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timezone_now,
+        "duration": "PT0S",
     }
     instruction_2 = chat_conversation.pydantic_messages[2]["instructions"]
     _assert_document_instructions(instruction_2, today_prompt_date, "sample.pdf")
@@ -550,6 +553,7 @@ def test_post_conversation_with_document_upload(
                 "metadata": {"sources": ["sample.pdf"]},
                 "outcome": "success",
                 "part_kind": "tool-return",
+                "answered_by": None,
                 "timestamp": timezone_now,
                 "tool_call_id": chat_conversation.pydantic_messages[2]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
@@ -605,6 +609,9 @@ def test_post_conversation_with_document_upload(
         "canonical_system": None,
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timezone_now,
+        "duration": "PT0S",
     }
 
 
@@ -878,6 +885,9 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
         "canonical_system": None,
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timezone_now,
+        "duration": "PT0S",
     }
     instruction_2 = chat_conversation.pydantic_messages[2]["instructions"]
     _assert_document_instructions(instruction_2, today_prompt_date, "sample.pdf")
@@ -892,6 +902,7 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
                 "metadata": {"sources": ["sample.pdf.md"]},
                 "outcome": "success",
                 "part_kind": "tool-return",
+                "answered_by": None,
                 "timestamp": timezone_now,
                 "tool_call_id": chat_conversation.pydantic_messages[2]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
@@ -946,6 +957,9 @@ def test_post_conversation_with_document_upload_summarize(  # pylint: disable=to
         "canonical_system": None,
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timezone_now,
+        "duration": "PT0S",
     }
 
 
@@ -1152,6 +1166,9 @@ def test_post_conversation_with_odt_document_upload(
         "canonical_system": None,
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timezone_now,
+        "duration": "PT0S",
     }
     instruction_2 = chat_conversation.pydantic_messages[2]["instructions"]
     _assert_document_instructions(instruction_2, today_prompt_date, "sample.odt")
@@ -1172,6 +1189,7 @@ def test_post_conversation_with_odt_document_upload(
                 "metadata": {"sources": ["sample.odt"]},
                 "outcome": "success",
                 "part_kind": "tool-return",
+                "answered_by": None,
                 "timestamp": timezone_now,
                 "tool_call_id": chat_conversation.pydantic_messages[2]["parts"][0]["tool_call_id"],
                 "tool_kind": None,
@@ -1227,4 +1245,7 @@ def test_post_conversation_with_odt_document_upload(
         "canonical_system": None,
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timezone_now,
+        "duration": "PT0S",
     }

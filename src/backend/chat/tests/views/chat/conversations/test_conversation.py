@@ -96,6 +96,7 @@ def _make_pydantic_text_response(  # pylint: disable=too-many-arguments,too-many
     provider_url="https://www.external-ai-service.com/",
     usage=None,
     conversation_id=ANY,
+    duration="PT0S",
 ):
     return {
         "conversation_id": conversation_id,
@@ -126,6 +127,9 @@ def _make_pydantic_text_response(  # pylint: disable=too-many-arguments,too-many
         "canonical_system": "openai",
         "history_digest": None,
         "failed_attempts": None,
+        "pricing_provider": None,
+        "request_timestamp": timestamp,
+        "duration": duration,
     }
 
 
@@ -543,6 +547,9 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
             "canonical_system": "openai",
             "history_digest": None,
             "failed_attempts": None,
+            "pricing_provider": None,
+            "request_timestamp": FROZEN_TIMESTAMP,
+            "duration": "PT0S",
         },
         {
             "conversation_id": ANY,
@@ -555,6 +562,7 @@ def test_post_conversation_tool_call(api_client, mock_openai_stream_tool, settin
                     "metadata": None,
                     "outcome": "success",
                     "part_kind": "tool-return",
+                    "answered_by": None,
                     "timestamp": FROZEN_TIMESTAMP,
                     "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
                     "tool_kind": None,
@@ -702,6 +710,9 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
             "canonical_system": "openai",
             "history_digest": None,
             "failed_attempts": None,
+            "pricing_provider": None,
+            "request_timestamp": FROZEN_TIMESTAMP,
+            "duration": "PT0S",
         },
         {
             "conversation_id": ANY,
@@ -716,6 +727,7 @@ def test_post_conversation_tool_call_fails(api_client, mock_openai_stream_tool):
                     "metadata": None,
                     "outcome": "retried",
                     "part_kind": "tool-return",
+                    "answered_by": None,
                     "retry": {"attempt": 1, "cause": "unknown_tool", "max_retries": 1},
                     "timestamp": FROZEN_TIMESTAMP,
                     "tool_call_id": "xLDcIljdsDrz0idal7tATWSMm2jhMj47",
@@ -1108,7 +1120,7 @@ async def test_post_conversation_async_triggers_keepalive(
     # using ANY because time is not frozen in this api mock
     assert chat_conversation.pydantic_messages == [
         _make_pydantic_request(_run_id, ENGLISH_INSTRUCTIONS, ["Hello"], timestamp=ANY),
-        _make_pydantic_text_response(_run_id, "Hello there", timestamp=ANY),
+        _make_pydantic_text_response(_run_id, "Hello there", timestamp=ANY, duration=ANY),
     ]
 
 

@@ -4,8 +4,11 @@ from typing import Any
 
 from openai.types import chat
 from openai.types.chat import ChatCompletionChunk
-from pydantic_ai.models.openai import OpenAIChatModel, OpenAIStreamedResponse
-from pydantic_ai.models.openai._chat_completions import LenientChatCompletion
+from pydantic_ai.models.openai import (
+    LenientChatCompletion,
+    OpenAIChatModel,
+    OpenAIStreamedResponse,
+)
 from pydantic_ai.providers.openai import OpenAIProvider
 
 
@@ -85,10 +88,10 @@ class AlbertOpenAIChatModel(OpenAIChatModel):  # pylint: disable=abstract-method
     """
 
     @property
-    def _streamed_response_cls(self) -> type[OpenAIStreamedResponse]:
+    def streamed_response_cls(self) -> type[OpenAIStreamedResponse]:
         return AlbertOpenAIStreamedResponse
 
-    def _validate_completion(self, response: chat.ChatCompletion) -> LenientChatCompletion:
+    def validate_completion(self, response: chat.ChatCompletion) -> LenientChatCompletion:
         """Normalize Albert API quirks before validation.
 
         Albert's OpenAI-compatible API has two known non-conformances:
