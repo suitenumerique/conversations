@@ -23,6 +23,7 @@ import type { Mock } from 'vitest';
 import { APIError, fetchAPI } from '@/api';
 import { ToastProvider } from '@/components/ToastProvider';
 import { getConversation } from '@/features/chat/api/useConversation';
+import { useChatPreferencesStore } from '@/features/chat/stores/useChatPreferencesStore';
 import { usePendingChatStore } from '@/features/chat/stores/usePendingChatStore';
 
 import { Chat, REMOTE_STREAM_POLL_MS } from '../Chat';
@@ -68,6 +69,7 @@ vi.mock('remark-math', () => ({ default: () => {} }));
 vi.mock('@/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/core')>()),
   useConfig: () => ({ data: {} }),
+  useFeatureEnabled: (key: string) => key === 'web-search',
 }));
 vi.mock('@/core/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/core/config')>()),
@@ -76,8 +78,11 @@ vi.mock('@/core/config', async (importOriginal) => ({
 vi.mock('@/features/chat/api/useAssistantHealth', () => ({
   useAssistantHealth: () => ({ data: undefined }),
 }));
+const llmConfiguration = vi.hoisted(() => ({
+  data: { models: [] as object[] },
+}));
 vi.mock('@/features/chat/api/useLLMConfiguration', () => ({
-  useLLMConfiguration: () => ({ data: { models: [] } }),
+  useLLMConfiguration: () => llmConfiguration,
 }));
 const createChatConversationMock = vi.hoisted(() => vi.fn());
 vi.mock('@/features/chat/api/useCreateConversation', () => ({
@@ -976,6 +981,75 @@ describe('project files that failed to be indexed', () => {
     });
     expect(screen.queryAllByRole('button', { name: 'Retry' })).toHaveLength(
       canManage ? 1 : 0,
+    );
+  });
+});
+
+// A conversation keeps the model it started with: the one selected in the
+// composer says nothing about what it can do.
+describe('web search in a conversation pinned to a model', () => {
+  const webSearchButton = () =>
+    screen.findByRole('button', { name: 'Research on the web' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePendingChatStore.setState({ input: '', files: null });
+    mockFetchAPI(() => ({ ok: true, body: streamOf(ANSWER_STREAM) }));
+    llmConfiguration.data = {
+      models: [
+        { hrid: 'searching', supports_web_search: true },
+        { hrid: 'plain', supports_web_search: false },
+      ],
+    };
+  });
+
+  afterEach(() => {
+    llmConfiguration.data = { models: [] };
+    useChatPreferencesStore.setState({ selectedModelHrid: null });
+  });
+
+  it.each([
+    ['plain', true],
+    ['searching', false],
+  ])(
+    'with %s selected, follows the conversation (%s)',
+    async (selectedModelHrid, supportsWebSearch) => {
+      useChatPreferencesStore.setState({ selectedModelHrid });
+      getConversationMock.mockResolvedValue({
+        messages: HISTORY,
+        supports_web_search: supportsWebSearch,
+      });
+      renderChat();
+      await waitFor(() => expect(messageTexts()).toEqual(HISTORY_TEXTS));
+
+      const button = await webSearchButton();
+      expect(button.getAttribute('aria-disabled')).toBe(
+        supportsWebSearch ? null : 'true',
+      );
+    },
+  );
+
+  it('learns the model pinned by the first message once its turn is over', async () => {
+    useChatPreferencesStore.setState({ selectedModelHrid: 'searching' });
+    getConversationMock
+      .mockResolvedValueOnce({ messages: [], supports_web_search: null })
+      .mockResolvedValue({ messages: HISTORY, supports_web_search: false });
+    renderChat();
+    expect(await webSearchButton()).not.toHaveAttribute('aria-disabled');
+
+    await act(async () => {
+      await ask('A question');
+    });
+
+    await waitFor(async () =>
+      expect(await webSearchButton()).toHaveAttribute('aria-disabled', 'true'),
+    );
+    // Only the model is read from that answer, not its messages.
+    await waitFor(() =>
+      expect(messageTexts()).toEqual([
+        'You said: A question',
+        'Assistant IA replied: An answer.',
+      ]),
     );
   });
 });

@@ -8,6 +8,21 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('Chat page', () => {
   test('it checks the page is displayed properly', async ({ page }) => {
+    // The e2e models have no search backend, which hides the web search button.
+    await page.route('**/api/v1.0/llm-configuration/', async (route) => {
+      const response = await route.fetch();
+      const { models } = (await response.json()) as { models: object[] };
+      await route.fulfill({
+        response,
+        json: {
+          models: models.map((model) => ({
+            ...model,
+            supports_web_search: true,
+          })),
+        },
+      });
+    });
+
     await page.goto('/');
 
     const newChatButton = page.getByRole('button', { name: 'New chat' });
@@ -22,17 +37,18 @@ test.describe('Chat page', () => {
       name: 'Open input actions menu',
     });
     await expect(actionsMenuButton).toBeVisible();
+
+    const websearchButton = page.getByRole('button', {
+      name: /Research on the web|Web search: auto/,
+    });
+    await expect(websearchButton).toBeVisible();
+
     await actionsMenuButton.click();
 
     const attachmentOption = page.getByRole('menuitem', {
       name: 'Attach file',
     });
     await expect(attachmentOption).toBeVisible();
-
-    const websearchOption = page.getByRole('menuitem', {
-      name: 'Research on the web',
-    });
-    await expect(websearchOption).toBeVisible();
 
     const sendMessageButton = page.getByRole('button', { name: 'Send' });
     await expect(sendMessageButton).toBeVisible();

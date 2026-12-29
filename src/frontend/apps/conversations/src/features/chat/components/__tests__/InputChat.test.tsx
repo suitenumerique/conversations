@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { LLMModel } from '@/features/chat/api/useLLMConfiguration';
 import '@/i18n/initI18n';
 import { AppWrapper } from '@/tests/utils';
 
@@ -15,15 +16,22 @@ vi.mock('@/stores', () => ({
 }));
 
 const mockUseConfig = vi.fn();
+const mockUseFeatureEnabled = vi.fn();
+const mockShowToast = vi.fn();
+const mockUseLLMConfiguration = vi.fn();
+
+vi.mock('@/features/chat/api/useLLMConfiguration', () => ({
+  useLLMConfiguration: () => mockUseLLMConfiguration(),
+}));
 
 vi.mock('@/core', () => ({
   useConfig: () => mockUseConfig(),
-  useFeatureEnabled: () => true,
+  useFeatureEnabled: () => mockUseFeatureEnabled(),
 }));
 
 vi.mock('@/components/ToastProvider', () => ({
   useToast: () => ({
-    showToast: vi.fn(),
+    showToast: mockShowToast,
   }),
 }));
 
@@ -39,7 +47,24 @@ vi.mock('@/features/chat/hooks/useFileUrls', () => ({
 
 // Mock child components
 vi.mock('../InputChatAction', () => ({
-  InputChatActions: () => <div data-testid="input-chat-actions">Actions</div>,
+  InputChatActions: ({
+    smartWebSearch,
+    webSearchEnabled,
+    onWebSearchToggle,
+  }: {
+    smartWebSearch: boolean;
+    webSearchEnabled: boolean;
+    onWebSearchToggle?: () => void;
+  }) => (
+    <div
+      data-testid="input-chat-actions"
+      data-smart-web-search={String(smartWebSearch)}
+      data-web-search-enabled={String(webSearchEnabled)}
+    >
+      Actions
+      <button onClick={onWebSearchToggle}>Toggle web search</button>
+    </div>
+  ),
 }));
 
 vi.mock('../SuggestionCarousel', () => ({
@@ -75,6 +100,12 @@ vi.mock('../../assets/files.svg?react', () => ({
   default: () => <svg data-testid="files-icon" />,
 }));
 
+const mockUseAuthQuery = vi.fn();
+
+vi.mock('@/features/auth/api', () => ({
+  useAuthQuery: () => mockUseAuthQuery(),
+}));
+
 const mockUseAssistantHealth = vi.fn();
 
 vi.mock('@/features/chat/api/useAssistantHealth', () => ({
@@ -95,6 +126,9 @@ const defaultProps = {
 describe('InputChat', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseAuthQuery.mockReturnValue({ data: undefined });
+    mockUseFeatureEnabled.mockReturnValue(true);
+    mockUseLLMConfiguration.mockReturnValue({ data: undefined });
     mockUseAssistantHealth.mockReturnValue({
       data: {
         banners: [],
@@ -110,6 +144,103 @@ describe('InputChat', () => {
         chat_upload_accept: '.pdf,.txt,image/*',
       },
     });
+  });
+
+  it.each([
+    [undefined, 'false'],
+    [{ allow_smart_web_search: false }, 'false'],
+    [{ allow_smart_web_search: true }, 'true'],
+  ])(
+    'should pass the smart web search setting of user %o to the actions',
+    (user, expected) => {
+      mockUseAuthQuery.mockReturnValue({ data: user });
+      render(<InputChat {...defaultProps} />, { wrapper: AppWrapper });
+
+      expect(screen.getByTestId('input-chat-actions')).toHaveAttribute(
+        'data-smart-web-search',
+        expected,
+      );
+    },
+  );
+
+  describe('web search button', () => {
+    const model = (hrid: string, supports_web_search: boolean): LLMModel => ({
+      hrid,
+      human_readable_name: hrid,
+      icon: '',
+      is_default: false,
+      model_name: hrid,
+      supports_web_search,
+    });
+    const searching = model('searching', true);
+    const plain = model('plain', false);
+    const inactive = { ...searching, is_active: false };
+
+    it.each([
+      ['the model can search', true, [searching, plain], searching, 'true'],
+      ['only another model can', true, [searching, plain], plain, 'true'],
+      ['only an inactive model can', true, [inactive, plain], plain, 'false'],
+      ['no model can', true, [plain], plain, 'false'],
+      ['the feature is off', false, [searching], searching, 'false'],
+      ['the models are unknown', true, undefined, null, 'true'],
+    ])(
+      'when %s',
+      (_case, featureEnabled, models, selectedModel, expectedEnabled) => {
+        mockUseFeatureEnabled.mockReturnValue(featureEnabled);
+        mockUseLLMConfiguration.mockReturnValue({
+          data: models && { models },
+        });
+        render(<InputChat {...defaultProps} selectedModel={selectedModel} />, {
+          wrapper: AppWrapper,
+        });
+
+        expect(screen.getByTestId('input-chat-actions')).toHaveAttribute(
+          'data-web-search-enabled',
+          expectedEnabled,
+        );
+      },
+    );
+
+    it.each([
+      ['the selected model can search', searching, null, undefined],
+      [
+        'the selected model cannot',
+        plain,
+        null,
+        'Web search is not available with this model.',
+      ],
+      ['only the model of the conversation can', plain, true, undefined],
+      [
+        'the model of the conversation cannot',
+        searching,
+        false,
+        'Web search is not available with the model of this conversation.',
+      ],
+    ])(
+      'toggles, or explains why it cannot, when %s',
+      async (_case, selectedModel, conversationSupportsWebSearch, reason) => {
+        mockUseLLMConfiguration.mockReturnValue({
+          data: { models: [searching, plain] },
+        });
+        const onToggleWebSearch = vi.fn();
+        render(
+          <InputChat
+            {...defaultProps}
+            selectedModel={selectedModel}
+            conversationSupportsWebSearch={conversationSupportsWebSearch}
+            onToggleWebSearch={onToggleWebSearch}
+          />,
+          { wrapper: AppWrapper },
+        );
+
+        await userEvent.click(screen.getByText('Toggle web search'));
+
+        expect(onToggleWebSearch).toHaveBeenCalledTimes(reason ? 0 : 1);
+        expect(mockShowToast.mock.calls.map((call) => call[1])).toEqual(
+          reason ? [reason] : [],
+        );
+      },
+    );
   });
 
   it('should render the textarea', () => {

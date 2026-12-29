@@ -21,6 +21,7 @@ import {
   isFileAccepted as isFileTypeAccepted,
   withMarkdownExtensions,
 } from '@/features/attachments/utils/fileTypes';
+import { useAuthQuery } from '@/features/auth/api';
 import { useAssistantHealth } from '@/features/chat/api/useAssistantHealth';
 import { LLMModel } from '@/features/chat/api/useLLMConfiguration';
 import { ChatErrorType } from '@/features/chat/components/ChatError';
@@ -31,6 +32,7 @@ import { SuggestionCarousel } from '@/features/chat/components/SuggestionCarouse
 import { WelcomeMessage } from '@/features/chat/components/WelcomeMessage';
 import { useFileDragDrop } from '@/features/chat/hooks/useFileDragDrop';
 import { useFileUrls } from '@/features/chat/hooks/useFileUrls';
+import { useIsWebSearchAvailable } from '@/features/chat/hooks/useIsWebSearchAvailable';
 import { useResponsiveStore } from '@/stores';
 
 import FilesIcon from '../assets/files.svg?react';
@@ -63,6 +65,8 @@ interface InputChatProps {
   forceDatagouv?: boolean;
   onToggleDatagouv?: () => void;
   onStop?: () => void;
+  // Of the model the conversation is pinned to; null while there is none.
+  conversationSupportsWebSearch?: boolean | null;
   selectedModel?: LLMModel | null;
   onModelSelect?: (model: LLMModel) => void;
   isUploadingFiles?: boolean;
@@ -164,6 +168,7 @@ const InputChatComponent = ({
   forceDatagouv = false,
   onToggleDatagouv,
   onStop,
+  conversationSupportsWebSearch = null,
   selectedModel,
   onModelSelect,
   isUploadingFiles = false,
@@ -183,9 +188,29 @@ const InputChatComponent = ({
 
   const { data: conf } = useConfig();
   const fileUploadEnabled = useFeatureEnabled('document-upload');
-  const webSearchEnabled = useFeatureEnabled('web-search');
+  const webSearchFeatureEnabled = useFeatureEnabled('web-search');
+  const isWebSearchAvailable = useIsWebSearchAvailable();
+  const supportsWebSearch =
+    conversationSupportsWebSearch ?? selectedModel?.supports_web_search;
+  // Still shown when only another model can search, greyed out with the reason,
+  // and while the models are unknown: a forced search is sent all the same, so
+  // the user must be able to see it and turn it off.
+  const webSearchEnabled =
+    webSearchFeatureEnabled &&
+    (supportsWebSearch === true || isWebSearchAvailable !== false);
+  let webSearchUnsupportedReason: string | undefined;
+  if (conversationSupportsWebSearch === false) {
+    webSearchUnsupportedReason = t(
+      'Web search is not available with the model of this conversation.',
+    );
+  } else if (supportsWebSearch === false) {
+    webSearchUnsupportedReason = t(
+      'Web search is not available with this model.',
+    );
+  }
   const datagouvEnabled = useFeatureEnabled('datagouv-connector');
 
+  const { data: user } = useAuthQuery();
   const { data: assistantHealth } = useAssistantHealth();
 
   const isFileAccepted = useCallback(
@@ -413,9 +438,14 @@ const InputChatComponent = ({
   }, []);
 
   const handleWebSearchToggle = useCallback(() => {
-    onToggleWebSearch?.();
+    if (webSearchUnsupportedReason) {
+      // The button's tooltip does not exist on touch screens.
+      showToast('info', webSearchUnsupportedReason, undefined, 3000);
+    } else {
+      onToggleWebSearch?.();
+    }
     textareaRef.current?.focus();
-  }, [onToggleWebSearch]);
+  }, [onToggleWebSearch, showToast, webSearchUnsupportedReason]);
 
   const handleDatagouvToggle = useCallback(() => {
     onToggleDatagouv?.();
@@ -616,9 +646,11 @@ const InputChatComponent = ({
               <InputChatActions
                 fileUploadEnabled={fileUploadEnabled}
                 webSearchEnabled={webSearchEnabled}
+                webSearchUnsupportedReason={webSearchUnsupportedReason}
                 isUploadingFiles={isUploadingFiles}
                 isMobile={isMobile}
                 forceWebSearch={forceWebSearch}
+                smartWebSearch={user?.allow_smart_web_search ?? false}
                 onAttachClick={handleAttachClick}
                 onWebSearchToggle={
                   onToggleWebSearch ? handleWebSearchToggle : undefined
