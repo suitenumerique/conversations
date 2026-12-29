@@ -41,7 +41,8 @@ _DATASET_PATH = Path(__file__).resolve().parent.parent / "datasets" / "faithfuln
 _NO_PASSAGES = "No matching passages were found."
 
 # Referenced by dotted path from the dataset YAML `config.extra_evaluators`.
-RAN_RAG_TOOL = HasMatchingSpan(
+# pylint misreads the HasMatchingSpan dataclass, depending on the order it reads files.
+RAN_RAG_TOOL = HasMatchingSpan(  # pylint: disable=unexpected-keyword-arg
     query={"has_attributes": {"gen_ai.tool.name": "document_search_rag"}},
     evaluation_name="ran_document_search_rag",
 )
