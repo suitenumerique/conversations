@@ -23,16 +23,16 @@ const Wrapper = ({ children }: PropsWithChildren) => (
 describe('CodeBlock without a highlighter', () => {
   it('still shows the code, unhighlighted', async () => {
     const { container } = render(
-      <CompletedMarkdownBlock content={'```python\nprint("hello")\n```'} />,
+      <CompletedMarkdownBlock content={'```js\nconsole.log("hello")\n```'} />,
       { wrapper: Wrapper },
     );
 
-    await waitFor(() => expect(loadLanguage).toHaveBeenCalledWith('python'));
+    await waitFor(() => expect(loadLanguage).toHaveBeenCalledWith('js'));
     // Lets the failed load settle.
     await act(async () => {});
 
     expect(container.querySelector('code')?.textContent).toBe(
-      'print("hello")\n',
+      'console.log("hello")\n',
     );
     expect(container.querySelectorAll('code span')).toHaveLength(0);
   });
