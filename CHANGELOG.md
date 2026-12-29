@@ -67,6 +67,7 @@ and this project adheres to
 - 🐛(back) merge repeated separators when exporting to Docs
 - 🐛(back) delete decks and files with their conversation on every delete path
 - 👷(ci) rebuild the mail templates when their sources change
+- 🐛(front) keep a code block whole when the answer ends with it
 
 ## [0.0.32] - 2026-12-14
 

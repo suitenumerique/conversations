@@ -128,6 +128,19 @@ export const splitIntoBlocks = (content: string): string[] => {
   return blocks;
 };
 
+// The last double newline outside the code fences: one inside a code block is
+// part of its code, not a block boundary.
+const lastBlockBoundary = (content: string, fences: number[]) => {
+  let index = content.lastIndexOf('\n\n');
+  while (
+    index !== -1 &&
+    fences.filter((fence) => fence < index).length % 2 === 1
+  ) {
+    index = content.lastIndexOf('\n\n', index - 1);
+  }
+  return index;
+};
+
 /**
  * Splits streaming content into completed blocks (safe and ready to render as markdown)
  * + a pending content (still being streamed, repaired before it is rendered).
@@ -165,7 +178,7 @@ export const splitStreamingContent = (content: string): StreamingContent => {
     const fenceAndAfter = content.slice(lastFenceStart);
 
     // Find the last complete block boundary before the fence
-    const lastDoubleNewline = beforeFence.lastIndexOf('\n\n');
+    const lastDoubleNewline = lastBlockBoundary(beforeFence, fences);
     if (lastDoubleNewline !== -1) {
       completedContent = beforeFence.slice(0, lastDoubleNewline);
       pendingContent = beforeFence.slice(lastDoubleNewline) + fenceAndAfter;
@@ -175,7 +188,7 @@ export const splitStreamingContent = (content: string): StreamingContent => {
     }
   } else {
     // Not inside a code fence - find the last double newline as block boundary
-    const lastDoubleNewline = content.lastIndexOf('\n\n');
+    const lastDoubleNewline = lastBlockBoundary(content, fences);
     if (lastDoubleNewline === -1) {
       // No double newline yet - everything is pending
       return { completedBlocks: [], pending: content };

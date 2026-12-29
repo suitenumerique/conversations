@@ -303,6 +303,24 @@ describe('splitStreamingContent', () => {
       ]);
       expect(result.pending).toBe('Pending');
     });
+
+    it('keeps a just closed code block with a double newline inside whole', () => {
+      const result = splitStreamingContent(
+        'Text\n\n```ts\npush() {}\n\npop() {}\n```',
+      );
+      expect(result.completedBlocks).toEqual(['Text']);
+      expect(result.pending).toBe('```ts\npush() {}\n\npop() {}\n```');
+    });
+
+    it('keeps a closed code block whole when the next one opens right after', () => {
+      const result = splitStreamingContent(
+        '```js\ncode1\n\ncode2\n```\n```python\ncode3',
+      );
+      expect(result.completedBlocks).toEqual([]);
+      expect(result.pending).toBe(
+        '```js\ncode1\n\ncode2\n```\n```python\ncode3',
+      );
+    });
   });
 
   describe('streaming simulation', () => {
