@@ -69,7 +69,7 @@ def test_setup_self_documentation_tool_registers_tool(django_assert_num_queries)
 @pytest.mark.asyncio
 async def test_self_documentation_tool_reflects_runtime_web_search_enabled():
     """Tool output should include runtime web search status and model config from deps."""
-    user = await sync_to_async(UserFactory)()
+    user = await sync_to_async(UserFactory)(allow_smart_web_search=True)
     conversation = await sync_to_async(ChatConversationFactory)(owner=user)
     service = await sync_to_async(AIAgentService)(conversation, user=user)
     service._setup_self_documentation_tool()
@@ -91,3 +91,11 @@ async def test_self_documentation_tool_reflects_runtime_web_search_enabled():
     assert "model" in result.return_value["runtime"]
     assert "tools" in result.return_value["runtime"]
     assert "attachments" in result.return_value["runtime"]
+
+    # The model has no search backend: web search must not be presented as available,
+    # even though the feature flag and the user's smart web search option are on.
+    assert service._is_web_search_enabled is True
+    assert service._is_smart_search_enabled is True
+    tools = result.return_value["runtime"]["tools"]
+    assert tools["web_search_feature_enabled"] is False
+    assert tools["web_search_runtime_enabled"] is False

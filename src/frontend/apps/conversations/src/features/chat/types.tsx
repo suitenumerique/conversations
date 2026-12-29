@@ -23,6 +23,9 @@ export interface ChatConversation {
   // mid-answer keeps streaming without us: this is what tells the checkpoint
   // the backend stored apart from an answer that really was interrupted.
   is_streaming?: boolean;
+  // Whether the pinned model can search the web. Null until the first message
+  // pins one: the model selected in the composer applies until then.
+  supports_web_search?: boolean | null;
 }
 // An item of the conversation list (`chats/`). It carries no message history:
 // read it from the retrieve endpoint. Title search results nest the project

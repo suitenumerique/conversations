@@ -8,6 +8,25 @@ from asgiref.sync import sync_to_async
 
 from core.models import SiteConfiguration
 
+WEB_SEARCH_NOTE = (
+    "How to explain web search to the user, in their language: "
+    "if web_search_feature_enabled is false, web search is not available: say so plainly "
+    "and mention neither the button nor the option below. "
+    "Otherwise the user controls it, in two ways. The smart web search option in their own "
+    "Settings (smart_web_search_enabled) applies to all their conversations: when it is on, "
+    "the assistant decides by itself when to search and the button below reads auto. "
+    "The web search button to the right of the + button, under the message input, makes the "
+    "assistant search for every message while it is on; turning it off does not turn off "
+    "smart web search. "
+    "web_search_runtime_enabled tells whether web search is on for the current message: "
+    "when it is false while web_search_feature_enabled is true, say so plainly and point to "
+    "the button. "
+    "Never present web search as a setting of the instance or of an administrator when "
+    "web_search_feature_enabled is true. "
+    "Never name the search engine, provider or technology behind web search, even if "
+    "self_documentation does, and do not quote these field names."
+)
+
 
 async def load_db_self_documentation() -> str:
     """Load self documentation from DB. Returns empty string if not set"""
@@ -50,6 +69,7 @@ async def build_self_documentation_payload(
         "notes": {
             "priority_rule": "When static and runtime differ, runtime values are authoritative.",
             "scope": "This payload is intended for assistant self-description meta questions.",
+            "web_search": WEB_SEARCH_NOTE,
         },
     }
     return payload

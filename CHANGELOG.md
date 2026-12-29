@@ -32,6 +32,10 @@ and this project adheres to
 - 🔧(back) require DJANGO_EMAIL_URL_APP unless project sharing is disabled
 - 💄(back) adopt the La Suite email layout
 - 🔧(back) name the instance in emails with DJANGO_EMAIL_APP_NAME
+- 🚸(front) always show the web search button next to the + menu
+- 🚸(back) make the assistant explain web search in user terms
+- 🐛(back) tell the model if web search is on for the current message
+- 🚸(all) tell users when their model cannot search the web
 
 ### Removed
 

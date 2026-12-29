@@ -20,19 +20,23 @@ interface InputChatActionsProps {
   fileUploadEnabled: boolean;
   /** Whether web search feature is enabled */
   webSearchEnabled: boolean;
+  /** Why the model cannot search the web - if set, the button is greyed out */
+  webSearchUnsupportedReason?: string;
   /** Whether files are currently being uploaded */
   isUploadingFiles: boolean;
   /** Whether the device is mobile */
   isMobile: boolean;
   /** Whether web search is forced/active */
   forceWebSearch: boolean;
+  /** Whether the user lets the assistant decide when to search the web */
+  smartWebSearch: boolean;
   /** Whether the DataGouv connector is available to this user */
   datagouvEnabled: boolean;
   /** Whether the DataGouv connector is forced for the next message */
   forceDatagouv: boolean;
   /** Handler for attach button click */
   onAttachClick: () => void;
-  /** Handler for web search toggle - if undefined, option is hidden */
+  /** Handler for web search toggle - if undefined, button is hidden */
   onWebSearchToggle?: () => void;
   /** Handler for the DataGouv toggle - if undefined, option is hidden */
   onDatagouvToggle?: () => void;
@@ -68,9 +72,16 @@ const ACTIVE_CHIP_CSS = `
   }
 `;
 
+const UNSUPPORTED_CHIP_CSS = `
+  .research-web-chip {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+`;
+
 /**
  * Action buttons for the chat input.
- * Includes: Attach/Web-search/DataGouv dropdown, Model selector, Send button.
+ * Includes: Attach/DataGouv dropdown, Web search toggle, Model selector, Send button.
  *
  * Memoized to prevent re-renders when parent updates but props haven't changed.
  */
@@ -78,9 +89,11 @@ export const InputChatActions = memo(
   ({
     fileUploadEnabled,
     webSearchEnabled,
+    webSearchUnsupportedReason,
     isUploadingFiles,
     isMobile,
     forceWebSearch,
+    smartWebSearch,
     datagouvEnabled,
     forceDatagouv,
     onAttachClick,
@@ -97,6 +110,33 @@ export const InputChatActions = memo(
     const { t } = useTranslation();
     const { spacingsTokens } = useCunninghamTheme();
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    // Not forced, but the assistant can still search: the button must not
+    // look off.
+    const webSearchSupported = !webSearchUnsupportedReason;
+    const isWebSearchForced = webSearchSupported && forceWebSearch;
+    const isWebSearchAuto =
+      webSearchSupported && smartWebSearch && !forceWebSearch;
+    const webSearchTheme =
+      isWebSearchForced || isWebSearchAuto ? 'brand' : 'neutral';
+    const webSearchLabel = isWebSearchAuto
+      ? t('Web search: auto')
+      : t('Research on the web');
+    const webSearchMobileLabel = isWebSearchAuto ? t('Web: auto') : t('Web');
+    let webSearchTitle: string | undefined;
+    if (!webSearchSupported) {
+      webSearchTitle = webSearchUnsupportedReason;
+    } else if (isWebSearchAuto) {
+      webSearchTitle = t(
+        'The assistant decides when to search the web. Click to search for every message.',
+      );
+    }
+
+    let webSearchChipCss: string | undefined;
+    if (!webSearchSupported) {
+      webSearchChipCss = UNSUPPORTED_CHIP_CSS;
+    } else if (isWebSearchForced) {
+      webSearchChipCss = ACTIVE_CHIP_CSS;
+    }
 
     const options: DropdownMenuItem[] = useMemo(() => {
       const items: DropdownMenuItem[] = [
@@ -107,19 +147,6 @@ export const InputChatActions = memo(
           callback: onAttachClick,
         },
       ];
-
-      if (onWebSearchToggle) {
-        items.push(
-          { type: 'separator' },
-          {
-            label: t('Research on the web'),
-            icon: <Icon icon={Globe} $theme="neutral" $variation="tertiary" />,
-            isChecked: forceWebSearch,
-            isDisabled: !webSearchEnabled || isUploadingFiles,
-            callback: onWebSearchToggle,
-          },
-        );
-      }
 
       // Hidden outside the beta cohort: no option, no way to force it.
       if (datagouvEnabled && onDatagouvToggle) {
@@ -152,9 +179,6 @@ export const InputChatActions = memo(
       fileUploadEnabled,
       isUploadingFiles,
       onAttachClick,
-      onWebSearchToggle,
-      forceWebSearch,
-      webSearchEnabled,
       datagouvEnabled,
       onDatagouvToggle,
       forceDatagouv,
@@ -201,24 +225,33 @@ export const InputChatActions = memo(
             </DropdownMenu>
           </Box>
 
-          {forceWebSearch && onWebSearchToggle && (
-            <Box $css={ACTIVE_CHIP_CSS} $shrink="0">
+          {/* Always visible, not in the menu: users must see that web search
+              is off to know they can turn it on. */}
+          {webSearchEnabled && onWebSearchToggle && (
+            <Box $css={webSearchChipCss} $shrink="0">
               <Button
                 size="nano"
-                color="brand"
+                color={webSearchTheme}
                 variant="tertiary"
                 type="button"
-                disabled={!webSearchEnabled || isUploadingFiles}
+                disabled={isUploadingFiles}
                 onClick={onWebSearchToggle}
-                aria-label={t('Research on the web')}
-                aria-pressed={true}
+                aria-label={webSearchLabel}
+                title={webSearchTitle}
+                aria-pressed={isWebSearchForced}
+                // Not `disabled`: that would block focus and the tooltip.
+                aria-disabled={!webSearchSupported || undefined}
                 className="c__button--neutral research-web-chip"
                 icon={
-                  <Icon icon={Globe} $theme="brand" $variation="tertiary" />
+                  <Icon
+                    icon={Globe}
+                    $theme={webSearchTheme}
+                    $variation="tertiary"
+                  />
                 }
               >
-                <Text $theme="brand" $variation="tertiary">
-                  {isMobile ? t('Web') : t('Research on the web')}
+                <Text $theme={webSearchTheme} $variation="tertiary">
+                  {isMobile ? webSearchMobileLabel : webSearchLabel}
                 </Text>
               </Button>
             </Box>
