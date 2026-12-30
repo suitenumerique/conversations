@@ -1,5 +1,9 @@
 import { Button, ButtonElement } from '@gouvfr-lasuite/ui-components';
-import { ChevronDown, ChevronUp } from '@gouvfr-lasuite/ui-components/icons';
+import {
+  Checkmark2,
+  ChevronDown,
+  ChevronUp,
+} from '@gouvfr-lasuite/ui-components/icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -198,13 +202,14 @@ export const ModelSelector = ({
               }
             `}
           >
-            {activeModels.map((model) => (
-              <Box
-                key={model.hrid}
-                ref={
-                  currentModel?.hrid === model.hrid ? currentRowRef : undefined
-                }
-                $css={`
+            {activeModels.map((model) => {
+              const isCurrent = currentModel?.hrid === model.hrid;
+
+              return (
+                <Box
+                  key={model.hrid}
+                  ref={isCurrent ? currentRowRef : undefined}
+                  $css={`
                   padding: 8px 16px;
                   cursor: pointer;
                   display: flex;
@@ -212,69 +217,87 @@ export const ModelSelector = ({
                   justify-content: space-between;
                   transition: all 0.2s ease;
                   position: relative;
-                  
+
+                  ${
+                    isCurrent
+                      ? `
+                    background-color: var(--c--contextuals--background--semantic--brand--tertiary);
+                    box-shadow: inset 0 0 0 2px var(--c--contextuals--border--semantic--brand--primary);
+                    border-radius: 4px;
+                  `
+                      : `
                     &:hover {
                       background-color: var(--c--contextuals--background--surface--secondary);
                     }
-                  
-                  ${
-                    currentModel?.hrid === model.hrid
-                      ? `
-                    background-color: var(--c--contextuals--background--surface--secondary);
                   `
-                      : ''
                   }
-                  
                 `}
-                onClick={() => {
-                  onModelSelect(model);
-                  close();
-                }}
-                onKeyDown={(e: React.KeyboardEvent) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
+                  onClick={() => {
                     onModelSelect(model);
                     close();
-                  } else if (e.key === 'Escape') {
-                    close();
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                aria-label={`${t('Select')} ${model.human_readable_name}`}
-              >
-                <Box $align="center" $direction="row" $gap="1rem" $width="100%">
-                  {getModelIcon(model, 'medium')}
-                  <Box $css="display: flex; flex-direction: column; gap: 2px; flex: 1;">
-                    <Box
-                      $direction="row"
-                      $css="display: flex; align-items: center; justify-content: space-between; gap: 16px;"
-                    >
-                      <Text
-                        $theme="neutral"
-                        $variation="primary"
-                        $weight="500"
-                        $size="s"
+                  }}
+                  onKeyDown={(e: React.KeyboardEvent) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onModelSelect(model);
+                      close();
+                    } else if (e.key === 'Escape') {
+                      close();
+                    }
+                  }}
+                  role="button"
+                  aria-current={isCurrent ? 'true' : undefined}
+                  tabIndex={0}
+                  aria-label={`${t('Select')} ${model.human_readable_name}`}
+                >
+                  <Box
+                    $align="center"
+                    $direction="row"
+                    $gap="1rem"
+                    $width="100%"
+                  >
+                    {getModelIcon(model, 'medium')}
+                    <Box $css="display: flex; flex-direction: column; gap: 2px; flex: 1;">
+                      <Box
+                        $direction="row"
+                        $css="display: flex; align-items: center; justify-content: space-between; gap: 16px;"
                       >
-                        {model.human_readable_name}
-                      </Text>
-                      {model.is_default && (
-                        <Box>
-                          <Text
-                            $theme="neutral"
-                            $variation="tertiary"
-                            $size="xs"
-                            $weight="400"
-                          >
-                            {t('Default')}
-                          </Text>
-                        </Box>
-                      )}
+                        <Text
+                          $theme="neutral"
+                          $variation="primary"
+                          $weight="500"
+                          $size="s"
+                        >
+                          {model.human_readable_name}
+                        </Text>
+                        {model.is_default && (
+                          <Box>
+                            <Text
+                              $theme="neutral"
+                              $variation="tertiary"
+                              $size="xs"
+                              $weight="400"
+                            >
+                              {t('Default')}
+                            </Text>
+                          </Box>
+                        )}
+                      </Box>
                     </Box>
+                    {isCurrent && (
+                      <Icon
+                        icon={Checkmark2}
+                        $size="20px"
+                        $theme="brand"
+                        $variation="secondary"
+                        aria-hidden="true"
+                        data-testid="model-selected-icon"
+                      />
+                    )}
                   </Box>
                 </Box>
-              </Box>
-            ))}
+              );
+            })}
           </Box>
         </>
       )}

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { LLMModel } from '@/features/chat/api/useLLMConfiguration';
@@ -64,5 +64,32 @@ describe('ModelSelector', () => {
       screen.queryByRole('button', { name: 'Select Small' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Select model' })).toHaveFocus();
+  });
+
+  it('marks only the model in use as the current one', async () => {
+    render(<ModelSelector selectedModel={MODELS[2]} onModelSelect={vi.fn()} />);
+
+    await open();
+
+    const current = screen.getByRole('button', { name: 'Select Large' });
+    expect(current).toHaveAttribute('aria-current', 'true');
+    expect(within(current).getByTestId('model-selected-icon')).toBeVisible();
+
+    for (const name of ['Select Small', 'Select Medium']) {
+      expect(screen.getByRole('button', { name })).not.toHaveAttribute(
+        'aria-current',
+      );
+    }
+    expect(screen.getAllByTestId('model-selected-icon')).toHaveLength(1);
+  });
+
+  it('marks the default model as the current one when none was picked', async () => {
+    render(<ModelSelector selectedModel={null} onModelSelect={vi.fn()} />);
+
+    await open();
+
+    expect(
+      screen.getByRole('button', { name: 'Select Small' }),
+    ).toHaveAttribute('aria-current', 'true');
   });
 });
