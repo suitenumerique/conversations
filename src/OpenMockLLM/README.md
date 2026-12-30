@@ -16,4 +16,3 @@ docker run -p 8000:8000 openmockllm
 ## Next steps
 
 - Add more chat completion behaviors (specific text streaming, function calling, etc.)
-- Pin a specific OpenMockLLM version in the Dockerfile
