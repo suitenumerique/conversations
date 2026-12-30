@@ -1,6 +1,7 @@
 // Memoized components for a single completed markdown blocks - only re-renders when content changes
 import rehypeShikiFromHighlighter from '@shikijs/rehype/core';
-import React, { use } from 'react';
+import React, { createContext, use } from 'react';
+import { useTranslation } from 'react-i18next';
 import Markdown, { Components, ExtraProps } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkBreaks from 'remark-breaks';
@@ -63,6 +64,38 @@ const rehypePluginsLightPromise: Promise<any[]> = highlighterPromise.then(
       : [rehypeKatex],
 );
 
+const InsideLinkContext = createContext(false);
+
+const getWebHost = (url: string): string | null => {
+  try {
+    const { protocol, host } = new URL(url);
+    return protocol === 'https:' || protocol === 'http:' ? host : null;
+  } catch {
+    return null;
+  }
+};
+
+// Never an <img>: the browser would request its URL without a click, and a
+// prompt injection can make the model put conversation data in that URL.
+const ImageAsLink = ({ src, alt }: React.ComponentProps<'img'>) => {
+  const { t } = useTranslation();
+  const isInsideLink = use(InsideLinkContext);
+  const url = typeof src === 'string' ? src : '';
+  const host = getWebHost(url);
+  if (isInsideLink) {
+    // Not the image URL: the link around it opens another one.
+    return alt || t('Image');
+  }
+  if (!host) {
+    return alt || url;
+  }
+  return (
+    <a target="_blank" rel="noreferrer" href={url}>
+      {alt ? `${alt} (${host})` : url}
+    </a>
+  );
+};
+
 // Memoized markdown components - created once at module level
 const MARKDOWN_COMPONENTS: Components = {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -77,9 +110,10 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
   a: ({ children, ...props }) => (
     <a target="_blank" {...props}>
-      {children}
+      <InsideLinkContext value={true}>{children}</InsideLinkContext>
     </a>
   ),
+  img: ImageAsLink,
   // A table wider than the message scrolls inside its wrapper.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   table: ({ node, ...props }) => (
