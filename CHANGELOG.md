@@ -36,6 +36,7 @@ and this project adheres to
 - 🚸(back) make the assistant explain web search in user terms
 - 🐛(back) tell the model if web search is on for the current message
 - 🚸(all) tell users when their model cannot search the web
+- 💄(front) hide redundant horizontal rules in answers
 
 ### Removed
 

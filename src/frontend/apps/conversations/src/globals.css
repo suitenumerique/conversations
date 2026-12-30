@@ -333,6 +333,12 @@ ul a:hover {
   margin-top: 1.5em;
 }
 
+/* Models often write a rule before a heading, which already stands apart, or
+   several rules in a row: only the last one can show. */
+.mainContent-chat hr:has(+ :is(h1, h2, h3, h4, h5, h6, hr)) {
+  display: none;
+}
+
 .mainContent-chat :is(ul, ol) {
   padding-left: 2em;
 }
