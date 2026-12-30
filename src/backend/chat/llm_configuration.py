@@ -28,6 +28,8 @@ LEGACY_TOOL_NAMES = frozenset(
         "web_search_brave_with_document_backend",
         "web_search_tavily",
         "web_search_albert_rag",
+        # Never a tool name, but the README used to list it in AI_AGENT_TOOLS
+        "web_search_staan",
     }
 )
 
